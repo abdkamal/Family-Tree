@@ -5,6 +5,8 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      # شبكة المضيف أثناء البناء لتفادي بطء الشبكة داخل خطوات البناء
+      network: host
     image: family-tree-web:latest
     container_name: family-web
     restart: unless-stopped
@@ -31,7 +33,11 @@ services:
     networks:
       - family_net
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/api/health"]
+      test:
+        - "CMD"
+        - "node"
+        - "-e"
+        - "fetch('http://127.0.0.1:3000/api/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"
       interval: 30s
       timeout: 5s
       retries: 5

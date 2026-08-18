@@ -32,10 +32,14 @@ SESSION="$(rand 48 64)"
 set_kv POSTGRES_PASSWORD "${DB_PASS}"
 set_kv SESSION_SECRET "${SESSION}"
 
+# قراءة قيمة مفتاح من .env بأمان (بدون تنفيذ الملف كـ shell)
+getenv() { grep -E "^$1=" .env | head -n1 | cut -d= -f2- | sed 's/^"//;s/"$//'; }
+
 # أعِد بناء DATABASE_URL من القيم الحالية
-set -a; . ./.env; set +a
-if echo "${DATABASE_URL:-}" | grep -q "CHANGE_ME" || [ -z "${DATABASE_URL:-}" ]; then
-  NEWURL="postgresql://${POSTGRES_USER:-familytree}:${POSTGRES_PASSWORD}@family-db:5432/${POSTGRES_DB:-familytree}?schema=public"
+CUR_URL="$(getenv DATABASE_URL)"
+if echo "${CUR_URL}" | grep -q "CHANGE_ME" || [ -z "${CUR_URL}" ]; then
+  PU="$(getenv POSTGRES_USER)"; PP="$(getenv POSTGRES_PASSWORD)"; PD="$(getenv POSTGRES_DB)"
+  NEWURL="postgresql://${PU:-familytree}:${PP}@family-db:5432/${PD:-familytree}?schema=public"
   sed -i "s|^DATABASE_URL=.*|DATABASE_URL=${NEWURL}|" .env
 fi
 

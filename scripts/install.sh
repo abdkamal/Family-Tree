@@ -55,5 +55,5 @@ echo
 echo "== اكتمل التثبيت =="
 echo "لعرض كلمة مرور المدير الأولية (تظهر مرة واحدة):"
 echo "  docker compose logs family-web | grep -A4 'حساب المدير'"
-set -a; [ -f .env ] && . ./.env; set +a
-echo "الرابط: http://${APP_BIND_IP:-<host-ip>}:${APP_PORT:-8090}"
+getenv() { grep -E "^$1=" .env | head -n1 | cut -d= -f2- | sed 's/^\"//;s/\"$//'; }
+echo "الرابط: http://$(getenv APP_BIND_IP):$(getenv APP_PORT)"

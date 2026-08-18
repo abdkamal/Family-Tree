@@ -1,0 +1,32 @@
+# ============================================================
+# شجرة العائلة — صورة التشغيل من أصول مبنية مسبقًا على المضيف
+# تتجنّب npm ci داخل البناء (شبكة السيرفر داخل BuildKit غير موثوقة لمستودع npm).
+# يجب تنفيذ scripts/prebuild-host.sh قبل هذا البناء لإنتاج .next.
+# ============================================================
+FROM node:20-bookworm-slim AS runner
+WORKDIR /app
+RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-certificates gosu \
+    && rm -rf /var/lib/apt/lists/*
+ENV NODE_ENV=production \
+    NEXT_TELEMETRY_DISABLED=1 \
+    STORAGE_DIR=/app/storage \
+    PORT=3000 \
+    HOSTNAME=0.0.0.0
+
+RUN groupadd -g 1001 app && useradd -u 1001 -g app -m app
+
+COPY package.json package-lock.json next.config.mjs ./
+COPY node_modules ./node_modules
+COPY .next ./.next
+COPY public ./public
+COPY prisma ./prisma
+# إزالة اعتماديات التطوير (بلا شبكة) ثم توليد Prisma client
+RUN npm prune --omit=dev && npx prisma generate
+COPY scripts/entrypoint.sh /usr/local/bin/entrypoint.sh
+RUN chmod +x /usr/local/bin/entrypoint.sh \
+    && mkdir -p /app/storage/uploads /app/storage/backups \
+    && chown -R app:app /app/storage /app/.next
+
+EXPOSE 3000
+ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
+CMD ["npm", "run", "start"]

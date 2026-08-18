@@ -17,8 +17,9 @@ if [ -z "${ARCHIVE}" ] || [ ! -f "${ARCHIVE}" ]; then
 fi
 
 cd "$(dirname "$0")/.."
-set -a; [ -f .env ] && . ./.env; set +a
-DB="${POSTGRES_DB:-familytree}"
+getenv() { grep -E "^$1=" .env | head -n1 | cut -d= -f2- | sed 's/^"//;s/"$//'; }
+DB="$(getenv POSTGRES_DB)"; DB="${DB:-familytree}"
+POSTGRES_USER="$(getenv POSTGRES_USER)"; POSTGRES_USER="${POSTGRES_USER:-familytree}"
 
 WORK="$(mktemp -d)"
 echo "[restore] extracting archive..."

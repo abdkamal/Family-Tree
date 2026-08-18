@@ -1,0 +1,96 @@
+import { Prisma } from "@prisma/client";
+import { prisma } from "./db";
+import { AppError } from "./api";
+import {
+  normalizeArabicName,
+  normalizePhone,
+  normalizeNationalId,
+} from "./arabic";
+import type { PersonInput } from "./validation";
+
+export type Db = Prisma.TransactionClient | typeof prisma;
+
+/** يحوّل نص تاريخ YYYY-MM-DD إلى Date عند منتصف ليل UTC (Date-only). */
+export function parseDateOnly(s: string | null | undefined): Date | null {
+  if (!s) return null;
+  return new Date(s + "T00:00:00.000Z");
+}
+
+/** يبني بيانات prisma من مدخلات مُتحقَّق منها، مع تطبيع حقول البحث. */
+export function toPersonData(input: PersonInput) {
+  const nationalId = normalizeNationalId(input.nationalId ?? null);
+  return {
+    fullName: input.fullName.trim(),
+    fullNameSearch: normalizeArabicName(input.fullName),
+    gender: input.gender,
+    nationalId,
+    birthDate: parseDateOnly(input.birthDate ?? null),
+    lifeStatus: input.lifeStatus,
+    deathDate:
+      input.lifeStatus === "DECEASED"
+        ? parseDateOnly(input.deathDate ?? null)
+        : null,
+    phone: input.phone ?? null,
+    phoneSearch: normalizePhone(input.phone ?? null),
+    residence: input.residence ?? null,
+    notes: input.notes ?? null,
+  };
+}
+
+async function assertNationalIdUnique(
+  db: Db,
+  nationalId: string | null,
+  excludeId?: string,
+) {
+  if (!nationalId) return;
+  const existing = await db.person.findFirst({
+    where: { nationalId, ...(excludeId ? { id: { not: excludeId } } : {}) },
+    select: { id: true },
+  });
+  if (existing) {
+    throw new AppError("رقم الهوية مستخدم لشخص آخر", 409);
+  }
+}
+
+export interface CreatePersonOptions {
+  treeParentId?: string | null;
+}
+
+export async function createPerson(
+  input: PersonInput,
+  opts: CreatePersonOptions = {},
+  db: Db = prisma,
+) {
+  const data = toPersonData(input);
+  await assertNationalIdUnique(db, data.nationalId);
+  return db.person.create({
+    data: { ...data, treeParentId: opts.treeParentId ?? null },
+  });
+}
+
+export async function updatePerson(id: string, input: PersonInput, db: Db = prisma) {
+  const data = toPersonData(input);
+  await assertNationalIdUnique(db, data.nationalId, id);
+  const existing = await db.person.findUnique({ where: { id } });
+  if (!existing) throw new AppError("الشخص غير موجود", 404);
+  return db.person.update({ where: { id }, data });
+}
+
+/** يعثر على مطابقات محتملة (تحذير غير إلزامي) بالاسم المطبّع وتاريخ الميلاد. */
+export async function findPossibleDuplicates(
+  fullName: string,
+  birthDate: string | null | undefined,
+  db: Db = prisma,
+) {
+  const nameSearch = normalizeArabicName(fullName);
+  const bd = parseDateOnly(birthDate ?? null);
+  return db.person.findMany({
+    where: {
+      isArchived: false,
+      fullNameSearch: nameSearch,
+      ...(bd ? { birthDate: bd } : {}),
+    },
+    select: { id: true, fullName: true, birthDate: true },
+    take: 5,
+  });
+}

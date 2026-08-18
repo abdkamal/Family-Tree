@@ -1,0 +1,522 @@
+"use client";
+
+import {
+  useCallback as useCb,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import {
+  ReactFlow,
+  ReactFlowProvider,
+  Background,
+  Controls,
+  useReactFlow,
+  type Node,
+  type Edge,
+} from "@xyflow/react";
+import {
+  SlidersHorizontal,
+  Maximize2,
+  ChevronsDownUp,
+  ChevronsUpDown,
+  Home,
+  Plus,
+} from "lucide-react";
+import { PersonNode, type PersonNodeData } from "./PersonNode";
+import { layoutTree, NODE_WIDTH, NODE_HEIGHT } from "./elk-layout";
+import { SearchBox } from "@/components/SearchBox";
+import {
+  FiltersPanel,
+  emptyFilters,
+  filtersActive,
+  type TreeFilters,
+} from "@/components/FiltersPanel";
+import { PersonDrawer } from "@/components/PersonDrawer";
+import { RelationDialog, type RelationAnchor } from "@/components/RelationDialog";
+import { Modal } from "@/components/ui/Modal";
+import { PersonForm, type PersonPayload } from "@/components/PersonForm";
+import { Button } from "@/components/ui/Button";
+import { useToast } from "@/components/ui/Toast";
+import { useUser } from "@/components/UserProvider";
+import { api } from "@/lib/client-api";
+import type { TreePayload, TreeNode } from "@/lib/tree-service";
+
+const nodeTypes = { person: PersonNode };
+
+function matchesNode(n: TreeNode, f: TreeFilters): boolean {
+  if (f.gender && n.gender !== f.gender) return false;
+  if (f.lifeStatus && n.lifeStatus !== f.lifeStatus) return false;
+  if (f.residence && n.residence !== f.residence) return false;
+  const min = f.minAge === "" ? null : Number(f.minAge);
+  const max = f.maxAge === "" ? null : Number(f.maxAge);
+  if (min != null || max != null) {
+    if (n.age == null) return f.includeUnknownAge;
+    if (min != null && n.age < min) return false;
+    if (max != null && n.age > max) return false;
+  }
+  return true;
+}
+
+interface Visibility {
+  order: string[];
+  edges: { source: string; target: string }[];
+  matchSet: Set<string>;
+  hasChildren: Set<string>;
+  byId: Map<string, TreeNode>;
+}
+
+function computeVisibility(
+  data: TreePayload,
+  collapsed: Set<string>,
+  focusRootId: string | null,
+  filters: TreeFilters,
+): Visibility {
+  const byId = new Map<string, TreeNode>();
+  const childrenByParent = new Map<string, string[]>();
+  for (const n of data.nodes) {
+    byId.set(n.id, n);
+    if (n.treeParentId) {
+      const arr = childrenByParent.get(n.treeParentId) ?? [];
+      arr.push(n.id);
+      childrenByParent.set(n.treeParentId, arr);
+    }
+  }
+
+  // نطاق العرض
+  let scope: Set<string>;
+  if (focusRootId && byId.has(focusRootId)) {
+    scope = new Set<string>();
+    const stack = [focusRootId];
+    while (stack.length) {
+      const cur = stack.pop()!;
+      if (scope.has(cur)) continue;
+      scope.add(cur);
+      for (const c of childrenByParent.get(cur) ?? []) stack.push(c);
+    }
+  } else {
+    scope = new Set(byId.keys());
+  }
+
+  // الإخفاء بالطي: أحفاد أي عقدة مطويّة
+  const hidden = new Set<string>();
+  for (const cid of collapsed) {
+    if (!scope.has(cid)) continue;
+    const stack = [...(childrenByParent.get(cid) ?? [])];
+    while (stack.length) {
+      const cur = stack.pop()!;
+      if (hidden.has(cur)) continue;
+      hidden.add(cur);
+      for (const c of childrenByParent.get(cur) ?? []) stack.push(c);
+    }
+  }
+
+  const active = filtersActive(filters);
+  const visibleBase: string[] = [];
+  for (const n of data.nodes) {
+    if (!scope.has(n.id) || hidden.has(n.id)) continue;
+    visibleBase.push(n.id);
+  }
+
+  const matchSet = new Set<string>();
+  for (const id of visibleBase) {
+    const n = byId.get(id)!;
+    if (!active || matchesNode(n, filters)) matchSet.add(id);
+  }
+
+  const visible =
+    active && filters.mode === "matches"
+      ? new Set(matchSet)
+      : new Set(visibleBase);
+
+  const order = visibleBase.filter((id) => visible.has(id));
+
+  const edges: { source: string; target: string }[] = [];
+  for (const id of order) {
+    const n = byId.get(id)!;
+    if (n.treeParentId && visible.has(n.treeParentId)) {
+      edges.push({ source: n.treeParentId, target: id });
+    }
+  }
+
+  const hasChildren = new Set<string>();
+  for (const id of scope) {
+    if ((childrenByParent.get(id)?.length ?? 0) > 0) hasChildren.add(id);
+  }
+
+  return { order, edges, matchSet, hasChildren, byId };
+}
+
+function InnerTree() {
+  const user = useUser();
+  const isAdmin = user.role === "ADMIN";
+  const toast = useToast();
+  const rf = useReactFlow();
+
+  const [data, setData] = useState<TreePayload | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  const [focusRootId, setFocusRootId] = useState<string | null>(null);
+  const [filters, setFilters] = useState<TreeFilters>(emptyFilters);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
+  const [anchor, setAnchor] = useState<RelationAnchor | null>(null);
+  const [relationOpen, setRelationOpen] = useState(false);
+  const [createRootOpen, setCreateRootOpen] = useState(false);
+  const [positions, setPositions] = useState<Map<string, { x: number; y: number }>>(
+    new Map(),
+  );
+  const [highlightId, setHighlightId] = useState<string | null>(null);
+
+  const layoutToken = useRef(0);
+  const firstFit = useRef(false);
+  const pendingFocus = useRef<string | null>(null);
+
+  const reload = useCb(async () => {
+    try {
+      const payload = await api.get<TreePayload>("/api/v1/tree");
+      setData(payload);
+    } catch (err) {
+      toast.show((err as Error).message, "error");
+    } finally {
+      setLoading(false);
+    }
+  }, [toast]);
+
+  useEffect(() => {
+    reload();
+  }, [reload]);
+
+  const vis = useMemo(
+    () =>
+      data
+        ? computeVisibility(data, collapsed, focusRootId, filters)
+        : null,
+    [data, collapsed, focusRootId, filters],
+  );
+
+  const layoutKey = useMemo(() => {
+    if (!vis) return "";
+    return (
+      vis.order.join(",") +
+      "|" +
+      vis.edges.map((e) => e.source + ">" + e.target).join(",")
+    );
+  }, [vis]);
+
+  // ترتيب غير متزامن حتى لا تتجمّد الواجهة
+  useEffect(() => {
+    if (!vis) return;
+    const token = ++layoutToken.current;
+    (async () => {
+      const res = await layoutTree({ nodeIds: vis.order, edges: vis.edges });
+      if (token !== layoutToken.current) return; // تجاهل النتائج القديمة
+      setPositions(res.positions);
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [layoutKey]);
+
+  // بعد تحديث المواضع: أول ملاءمة أو التركيز المعلّق
+  useEffect(() => {
+    if (positions.size === 0) return;
+    if (pendingFocus.current && positions.has(pendingFocus.current)) {
+      const p = positions.get(pendingFocus.current)!;
+      rf.setCenter(p.x + NODE_WIDTH / 2, p.y + NODE_HEIGHT / 2, {
+        zoom: 1.1,
+        duration: 600,
+      });
+      pendingFocus.current = null;
+    } else if (!firstFit.current) {
+      firstFit.current = true;
+      setTimeout(() => rf.fitView({ padding: 0.2, duration: 400 }), 50);
+    }
+  }, [positions, rf]);
+
+  const onSelect = useCb((id: string) => setSelectedId(id), []);
+  const onAdd = useCb((id: string) => {
+    const n = vis?.byId.get(id);
+    if (!n) return;
+    setAnchor({ id: n.id, fullName: n.fullName, gender: n.gender });
+    setRelationOpen(true);
+  }, [vis]);
+  const onToggleCollapse = useCb((id: string) => {
+    setCollapsed((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
+
+  const nodes: Node<PersonNodeData>[] = useMemo(() => {
+    if (!vis) return [];
+    const active = filtersActive(filters);
+    return vis.order
+      .filter((id) => positions.has(id))
+      .map((id) => {
+        const n = vis.byId.get(id)!;
+        const pos = positions.get(id)!;
+        const matched = vis.matchSet.has(id);
+        return {
+          id,
+          type: "person",
+          position: pos,
+          selected: id === selectedId,
+          data: {
+            person: n,
+            matched: active ? matched : false,
+            dimmed: active && filters.mode === "lineage" && !matched,
+            collapsed: collapsed.has(id),
+            hasChildren: vis.hasChildren.has(id),
+            isAdmin,
+            onSelect,
+            onAdd,
+            onToggleCollapse,
+          },
+          className: highlightId === id ? "node-highlight" : undefined,
+        } as Node<PersonNodeData>;
+      });
+  }, [
+    vis,
+    positions,
+    selectedId,
+    collapsed,
+    filters,
+    isAdmin,
+    highlightId,
+    onSelect,
+    onAdd,
+    onToggleCollapse,
+  ]);
+
+  const edges: Edge[] = useMemo(() => {
+    if (!vis) return [];
+    return vis.edges.map((e) => ({
+      id: `${e.source}-${e.target}`,
+      source: e.source,
+      target: e.target,
+      type: "smoothstep",
+    }));
+  }, [vis]);
+
+  async function focusOn(id: string) {
+    // وسّع أي أسلاف مطويّين حتى يظهر الهدف
+    setCollapsed((prev) => {
+      if (prev.size === 0) return prev;
+      const next = new Set(prev);
+      let cur: string | null = id;
+      const byId = new Map(data?.nodes.map((n) => [n.id, n] as const));
+      while (cur) {
+        next.delete(cur);
+        cur = byId.get(cur)?.treeParentId ?? null;
+      }
+      return next;
+    });
+    setFocusRootId(null);
+    setSelectedId(id);
+    pendingFocus.current = id;
+    setHighlightId(id);
+    setTimeout(() => setHighlightId(null), 3400);
+  }
+
+  function onChanged() {
+    setReloadKey((k) => k + 1);
+    reload();
+  }
+
+  async function createRoot(payload: PersonPayload) {
+    const res = await api.post<{ id: string }>("/api/v1/people", payload);
+    toast.show("تمت إضافة الجد الأكبر", "success");
+    setCreateRootOpen(false);
+    await reload();
+    firstFit.current = false;
+    setSelectedId(res.id);
+  }
+
+  const residences = useMemo(() => {
+    if (!data) return [];
+    const set = new Set<string>();
+    for (const n of data.nodes) if (n.residence) set.add(n.residence);
+    return [...set].sort((a, b) => a.localeCompare(b, "ar"));
+  }, [data]);
+
+  const allWithChildren = useMemo(
+    () => (vis ? [...vis.hasChildren] : []),
+    [vis],
+  );
+
+  const isEmpty = !loading && data && data.nodes.length === 0;
+
+  return (
+    <div className="relative h-full w-full">
+      {/* شريط الأدوات */}
+      <div className="pointer-events-none absolute inset-x-0 top-0 z-20 flex flex-wrap items-center gap-2 p-3">
+        <div className="pointer-events-auto">
+          <SearchBox onPick={focusOn} />
+        </div>
+        <div className="pointer-events-auto flex items-center gap-1.5">
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => setFiltersOpen(true)}
+            className={filtersActive(filters) ? "ring-2 ring-brand-500" : ""}
+          >
+            <SlidersHorizontal className="h-4 w-4" />
+            الفلاتر
+          </Button>
+          <Button
+            size="icon"
+            variant="secondary"
+            aria-label="ملاءمة العرض"
+            onClick={() => rf.fitView({ padding: 0.2, duration: 400 })}
+          >
+            <Maximize2 className="h-4 w-4" />
+          </Button>
+          <Button
+            size="icon"
+            variant="secondary"
+            aria-label="طي الكل"
+            onClick={() => setCollapsed(new Set(allWithChildren))}
+          >
+            <ChevronsDownUp className="h-4 w-4" />
+          </Button>
+          <Button
+            size="icon"
+            variant="secondary"
+            aria-label="توسيع الكل"
+            onClick={() => setCollapsed(new Set())}
+          >
+            <ChevronsUpDown className="h-4 w-4" />
+          </Button>
+          {focusRootId && (
+            <Button size="sm" variant="secondary" onClick={() => setFocusRootId(null)}>
+              <Home className="h-4 w-4" />
+              العودة إلى الجد الأكبر
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {filtersActive(filters) && (
+        <div className="pointer-events-none absolute inset-x-0 top-16 z-10 flex justify-center">
+          <span className="pointer-events-auto rounded-full bg-brand-600 px-3 py-1 text-xs text-white shadow-card">
+            {filters.mode === "matches" ? "المطابقون فقط" : "إبراز المطابقين"} •{" "}
+            {vis?.matchSet.size ?? 0} مطابق
+          </span>
+        </div>
+      )}
+
+      <ReactFlow
+        nodes={nodes}
+        edges={edges}
+        nodeTypes={nodeTypes}
+        nodesDraggable={false}
+        nodesConnectable={false}
+        elementsSelectable
+        minZoom={0.1}
+        maxZoom={2.5}
+        proOptions={{ hideAttribution: true }}
+        onlyRenderVisibleElements
+        fitView
+      >
+        <Background gap={20} color="var(--border)" />
+        <Controls showInteractive={false} position="bottom-left" />
+      </ReactFlow>
+
+      {/* Onboarding */}
+      {isEmpty && (
+        <div className="absolute inset-0 z-20 flex items-center justify-center p-6">
+          <div className="w-full max-w-sm rounded-2xl border bg-[var(--surface)] p-8 text-center shadow-soft">
+            <h2 className="text-lg font-bold">ابدأ شجرة العائلة</h2>
+            <p className="mt-2 text-sm text-[var(--text-muted)]">
+              أضف الجد الأكبر لتبدأ، ثم أضف أبناءه بالضغط على زر +.
+            </p>
+            {isAdmin ? (
+              <Button className="mt-5 w-full" onClick={() => setCreateRootOpen(true)}>
+                <Plus className="h-4 w-4" />
+                إضافة الجد الأكبر
+              </Button>
+            ) : (
+              <p className="mt-5 text-sm text-[var(--text-muted)]">
+                لا توجد بيانات بعد.
+              </p>
+            )}
+          </div>
+        </div>
+      )}
+
+      {loading && (
+        <div className="absolute inset-0 z-10 flex items-center justify-center text-[var(--text-muted)]">
+          جارٍ التحميل...
+        </div>
+      )}
+
+      {/* لوحة الفلاتر */}
+      {filtersOpen && (
+        <div className="absolute inset-0 z-40">
+          <div
+            className="absolute inset-0 bg-black/30"
+            onClick={() => setFiltersOpen(false)}
+          />
+          <div className="absolute inset-y-0 left-0 w-full max-w-xs bg-[var(--surface)] shadow-soft">
+            <FiltersPanel
+              value={filters}
+              onChange={setFilters}
+              residences={residences}
+              onClose={() => setFiltersOpen(false)}
+              matchCount={vis?.matchSet.size ?? 0}
+            />
+          </div>
+        </div>
+      )}
+
+      <PersonDrawer
+        personId={selectedId}
+        isAdmin={isAdmin}
+        reloadKey={reloadKey}
+        onClose={() => setSelectedId(null)}
+        onNavigate={focusOn}
+        onAdd={(a) => {
+          setAnchor(a);
+          setRelationOpen(true);
+        }}
+        onFocusDescendants={(id) => {
+          setFocusRootId(id);
+          firstFit.current = false;
+        }}
+        onChanged={onChanged}
+      />
+
+      <RelationDialog
+        open={relationOpen}
+        anchor={anchor}
+        onClose={() => setRelationOpen(false)}
+        onDone={(focusId) => {
+          setRelationOpen(false);
+          onChanged();
+          if (focusId) {
+            setTimeout(() => focusOn(focusId), 300);
+          }
+        }}
+      />
+
+      <Modal
+        open={createRootOpen}
+        onClose={() => setCreateRootOpen(false)}
+        title="إضافة الجد الأكبر"
+      >
+        <PersonForm submitLabel="إضافة" onSubmit={createRoot} />
+      </Modal>
+    </div>
+  );
+}
+
+export function TreeExplorer() {
+  return (
+    <ReactFlowProvider>
+      <InnerTree />
+    </ReactFlowProvider>
+  );
+}

@@ -1,0 +1,113 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  /* خط عربي معتمد على النظام — بلا اعتماد خارجي */
+  --font-arabic: "Segoe UI", "Tahoma", "Noto Sans Arabic", "Cairo", "Dubai",
+    system-ui, -apple-system, sans-serif;
+
+  --bg: #f5f7f6;
+  --surface: #ffffff;
+  --surface-2: #f0f3f2;
+  --text: #14201b;
+  --text-muted: #5b6b64;
+  --border: #dfe6e2;
+  --edge: #9db3a8;
+  --ring: #398b69;
+}
+
+.dark {
+  --bg: #0e1613;
+  --surface: #16211d;
+  --surface-2: #1d2a25;
+  --text: #e8efeb;
+  --text-muted: #9db0a7;
+  --border: #2a3833;
+  --edge: #47605655;
+  --edge: #5b7a6d;
+  --ring: #5aa886;
+}
+
+* {
+  border-color: var(--border);
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-arabic);
+  margin: 0;
+  min-height: 100vh;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* أرقام لاتينية اتجاه LTR داخل حقول الهاتف/الهوية */
+.ltr-nums {
+  direction: ltr;
+  unicode-bidi: plaintext;
+  text-align: right;
+}
+
+.surface {
+  background: var(--surface);
+}
+
+/* React Flow: خلفية وحواف متوافقة مع الثيم */
+.react-flow__edge-path {
+  stroke: var(--edge);
+  stroke-width: 2;
+}
+.react-flow__handle {
+  opacity: 0;
+  pointer-events: none;
+}
+.react-flow__attribution {
+  display: none;
+}
+.react-flow__controls {
+  direction: ltr;
+  box-shadow: var(--shadow, 0 4px 16px rgba(16, 24, 40, 0.08));
+  border-radius: 0.6rem;
+  overflow: hidden;
+}
+.react-flow__controls-button {
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  color: var(--text);
+}
+.react-flow__controls-button:hover {
+  background: var(--surface-2);
+}
+.react-flow__controls-button svg {
+  fill: var(--text);
+}
+
+/* شريط التمرير الرفيع */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 8px;
+}
+
+@keyframes highlightPulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(57, 139, 105, 0.5);
+  }
+  70% {
+    box-shadow: 0 0 0 12px rgba(57, 139, 105, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(57, 139, 105, 0);
+  }
+}
+.node-highlight {
+  animation: highlightPulse 1.6s ease-out 2;
+}

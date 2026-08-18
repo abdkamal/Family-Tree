@@ -1,0 +1,217 @@
+"use client";
+
+import { X, RotateCcw } from "lucide-react";
+import { Input, Label, Select } from "@/components/ui/Field";
+import { Button } from "@/components/ui/Button";
+
+export interface TreeFilters {
+  gender: "" | "MALE" | "FEMALE";
+  minAge: string;
+  maxAge: string;
+  lifeStatus: "" | "ALIVE" | "DECEASED";
+  residence: string;
+  includeUnknownAge: boolean;
+  mode: "lineage" | "matches";
+}
+
+export const emptyFilters: TreeFilters = {
+  gender: "",
+  minAge: "",
+  maxAge: "",
+  lifeStatus: "",
+  residence: "",
+  includeUnknownAge: false,
+  mode: "lineage",
+};
+
+export function filtersActive(f: TreeFilters): boolean {
+  return (
+    f.gender !== "" ||
+    f.minAge !== "" ||
+    f.maxAge !== "" ||
+    f.lifeStatus !== "" ||
+    f.residence !== ""
+  );
+}
+
+interface Props {
+  value: TreeFilters;
+  onChange: (f: TreeFilters) => void;
+  residences: string[];
+  onClose: () => void;
+  matchCount: number;
+}
+
+export function FiltersPanel({
+  value,
+  onChange,
+  residences,
+  onClose,
+  matchCount,
+}: Props) {
+  const set = <K extends keyof TreeFilters>(k: K, v: TreeFilters[K]) =>
+    onChange({ ...value, [k]: v });
+
+  return (
+    <div className="flex h-full flex-col">
+      <div className="flex items-center justify-between border-b p-3">
+        <h3 className="font-semibold">الفلاتر</h3>
+        <button
+          onClick={onClose}
+          aria-label="إغلاق"
+          className="rounded-lg p-1.5 text-[var(--text-muted)] hover:bg-[var(--surface-2)]"
+        >
+          <X className="h-5 w-5" />
+        </button>
+      </div>
+
+      <div className="flex-1 space-y-4 overflow-y-auto p-4">
+        <div>
+          <Label>الجنس</Label>
+          <div className="flex gap-2">
+            {[
+              { v: "", l: "الجميع" },
+              { v: "MALE", l: "ذكر" },
+              { v: "FEMALE", l: "أنثى" },
+            ].map((o) => (
+              <button
+                key={o.v}
+                onClick={() => set("gender", o.v as TreeFilters["gender"])}
+                className={
+                  "flex-1 rounded-lg border px-2 py-2 text-sm " +
+                  (value.gender === o.v
+                    ? "border-brand-500 bg-brand-50 text-brand-700"
+                    : "hover:bg-[var(--surface-2)]")
+                }
+              >
+                {o.l}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <Label htmlFor="minAge">العمر من</Label>
+            <Input
+              id="minAge"
+              type="number"
+              min={0}
+              value={value.minAge}
+              onChange={(e) => set("minAge", e.target.value)}
+              className="ltr-nums"
+            />
+          </div>
+          <div>
+            <Label htmlFor="maxAge">إلى</Label>
+            <Input
+              id="maxAge"
+              type="number"
+              min={0}
+              value={value.maxAge}
+              onChange={(e) => set("maxAge", e.target.value)}
+              className="ltr-nums"
+            />
+          </div>
+        </div>
+
+        <div>
+          <Label>الحالة</Label>
+          <div className="flex gap-2">
+            {[
+              { v: "", l: "الجميع" },
+              { v: "ALIVE", l: "حي" },
+              { v: "DECEASED", l: "متوفى" },
+            ].map((o) => (
+              <button
+                key={o.v}
+                onClick={() =>
+                  set("lifeStatus", o.v as TreeFilters["lifeStatus"])
+                }
+                className={
+                  "flex-1 rounded-lg border px-2 py-2 text-sm " +
+                  (value.lifeStatus === o.v
+                    ? "border-brand-500 bg-brand-50 text-brand-700"
+                    : "hover:bg-[var(--surface-2)]")
+                }
+              >
+                {o.l}
+              </button>
+            ))}
+          </div>
+          <label className="mt-2 flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={value.lifeStatus === "ALIVE"}
+              onChange={(e) => set("lifeStatus", e.target.checked ? "ALIVE" : "")}
+            />
+            إخفاء المتوفين
+          </label>
+        </div>
+
+        <div>
+          <Label htmlFor="residence">مكان الإقامة</Label>
+          <Select
+            id="residence"
+            value={value.residence}
+            onChange={(e) => set("residence", e.target.value)}
+          >
+            <option value="">الجميع</option>
+            {residences.map((r) => (
+              <option key={r} value={r}>
+                {r}
+              </option>
+            ))}
+          </Select>
+        </div>
+
+        <label className="flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={value.includeUnknownAge}
+            onChange={(e) => set("includeUnknownAge", e.target.checked)}
+          />
+          تضمين من أعمارهم غير معروفة
+        </label>
+
+        <div>
+          <Label>طريقة العرض</Label>
+          <div className="flex gap-2">
+            {[
+              { v: "lineage", l: "إبقاء مسار النسب" },
+              { v: "matches", l: "المطابقون فقط" },
+            ].map((o) => (
+              <button
+                key={o.v}
+                onClick={() => set("mode", o.v as TreeFilters["mode"])}
+                className={
+                  "flex-1 rounded-lg border px-2 py-2 text-xs " +
+                  (value.mode === o.v
+                    ? "border-brand-500 bg-brand-50 text-brand-700"
+                    : "hover:bg-[var(--surface-2)]")
+                }
+              >
+                {o.l}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <p className="text-sm text-[var(--text-muted)]">
+          عدد المطابقين: <span className="font-semibold">{matchCount}</span>
+        </p>
+      </div>
+
+      <div className="border-t p-3">
+        <Button
+          variant="secondary"
+          className="w-full"
+          onClick={() => onChange(emptyFilters)}
+        >
+          <RotateCcw className="h-4 w-4" />
+          إعادة تعيين الفلاتر
+        </Button>
+      </div>
+    </div>
+  );
+}

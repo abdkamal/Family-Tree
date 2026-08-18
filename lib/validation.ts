@@ -1,0 +1,149 @@
+import { z } from "zod";
+
+// ملاحظة: رسائل الأخطاء بالعربية لتظهر مباشرة للمستخدم عند الحاجة.
+
+const dateOnly = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, "صيغة التاريخ يجب أن تكون YYYY-MM-DD")
+  .refine((s) => !Number.isNaN(Date.parse(s + "T00:00:00Z")), "تاريخ غير صالح");
+
+export const genderSchema = z.enum(["MALE", "FEMALE"], {
+  message: "الجنس مطلوب",
+});
+export const lifeStatusSchema = z.enum(["ALIVE", "DECEASED"]);
+
+export const personCreateSchema = z
+  .object({
+    fullName: z
+      .string()
+      .trim()
+      .min(2, "الاسم مطلوب (حرفان على الأقل)")
+      .max(120, "الاسم طويل جدًا"),
+    gender: genderSchema,
+    nationalId: z
+      .string()
+      .trim()
+      .max(40, "رقم الهوية طويل جدًا")
+      .optional()
+      .nullable()
+      .transform((v) => (v && v.length > 0 ? v : null)),
+    birthDate: dateOnly.optional().nullable(),
+    lifeStatus: lifeStatusSchema.default("ALIVE"),
+    deathDate: dateOnly.optional().nullable(),
+    phone: z
+      .string()
+      .trim()
+      .max(40, "رقم الهاتف طويل جدًا")
+      .optional()
+      .nullable()
+      .transform((v) => (v && v.length > 0 ? v : null)),
+    residence: z
+      .string()
+      .trim()
+      .max(120, "مكان الإقامة طويل جدًا")
+      .optional()
+      .nullable()
+      .transform((v) => (v && v.length > 0 ? v : null)),
+    notes: z
+      .string()
+      .trim()
+      .max(4000, "الملاحظات طويلة جدًا")
+      .optional()
+      .nullable()
+      .transform((v) => (v && v.length > 0 ? v : null)),
+  })
+  .refine(
+    (d) =>
+      !(d.birthDate && d.deathDate) ||
+      Date.parse(d.deathDate + "T00:00:00Z") >=
+        Date.parse(d.birthDate + "T00:00:00Z"),
+    { message: "تاريخ الوفاة لا يمكن أن يسبق تاريخ الميلاد", path: ["deathDate"] },
+  );
+
+export const personUpdateSchema = personCreateSchema;
+
+export const relationshipCreateSchema = z.discriminatedUnion("type", [
+  z.object({
+    type: z.literal("PARENT"),
+    // الشخص الذي نضيف له والدًا
+    personId: z.string().uuid(),
+    // الوالد (موجود مسبقًا)
+    relatedId: z.string().uuid(),
+  }),
+  z.object({
+    type: z.literal("CHILD"),
+    // الوالد الذي نضيف له طفلًا موجودًا
+    personId: z.string().uuid(),
+    relatedId: z.string().uuid(),
+    // هل هذا الوالد أب أم أم لهذا الطفل
+    parentRole: z.enum(["FATHER", "MOTHER"]).optional(),
+    // هل نجعل هذا الوالد هو الأب الشجري للطفل
+    setAsTreeParent: z.boolean().optional(),
+  }),
+  z.object({
+    type: z.literal("SPOUSE"),
+    personId: z.string().uuid(),
+    relatedId: z.string().uuid(),
+  }),
+  z.object({
+    type: z.literal("SIBLING"),
+    personId: z.string().uuid(),
+    relatedId: z.string().uuid(),
+  }),
+]);
+
+export const relationshipActionSchema = z
+  .object({
+    action: z.enum(["add-child", "add-parent", "add-spouse", "add-sibling"]),
+    personId: z.string().uuid(),
+    mode: z.enum(["existing", "new"]),
+    relatedId: z.string().uuid().optional(),
+    person: personCreateSchema.optional(),
+    setAsTreeParent: z.boolean().optional(),
+  })
+  .refine((d) => (d.mode === "existing" ? !!d.relatedId : !!d.person), {
+    message: "بيانات العلاقة غير مكتملة",
+  });
+
+export const loginSchema = z.object({
+  username: z.string().trim().min(1, "اسم المستخدم مطلوب").max(60),
+  password: z.string().min(1, "كلمة المرور مطلوبة").max(200),
+});
+
+export const changePasswordSchema = z.object({
+  currentPassword: z.string().min(1, "كلمة المرور الحالية مطلوبة").max(200),
+  newPassword: z
+    .string()
+    .min(10, "كلمة المرور الجديدة يجب ألا تقل عن 10 أحرف")
+    .max(200),
+});
+
+export const userCreateSchema = z.object({
+  username: z
+    .string()
+    .trim()
+    .min(3, "اسم المستخدم يجب ألا يقل عن 3 أحرف")
+    .max(60)
+    .regex(/^[A-Za-z0-9_.-]+$/, "اسم المستخدم: أحرف لاتينية وأرقام و . _ - فقط"),
+  password: z.string().min(10, "كلمة المرور يجب ألا تقل عن 10 أحرف").max(200),
+  role: z.enum(["ADMIN", "VIEWER"]),
+});
+
+export const userUpdateSchema = z.object({
+  role: z.enum(["ADMIN", "VIEWER"]).optional(),
+  isActive: z.boolean().optional(),
+  newPassword: z
+    .string()
+    .min(10, "كلمة المرور يجب ألا تقل عن 10 أحرف")
+    .max(200)
+    .optional(),
+});
+
+export const settingsUpdateSchema = z.object({
+  title: z.string().trim().min(1).max(120).optional(),
+  timezone: z.string().trim().min(1).max(60).optional(),
+  rootPersonId: z.string().uuid().nullable().optional(),
+});
+
+export type PersonInput = z.infer<typeof personCreateSchema>;
+export type RelationshipInput = z.infer<typeof relationshipCreateSchema>;

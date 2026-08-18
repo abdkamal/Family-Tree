@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# نسخة احتياطية واحدة: قاعدة البيانات + الوسائط + manifest + checksums.
+# يعمل داخل حاوية family-backup (postgres:17) حيث تتوفر pg_dump ومتغيّرات PG*.
+set -euo pipefail
+
+BACKUP_ROOT="${BACKUP_ROOT:-/data/backups}"
+UPLOADS_DIR="${UPLOADS_DIR:-/data/uploads}"
+DB="${POSTGRES_DB:-familytree}"
+RETENTION="${BACKUP_RETENTION_DAYS:-30}"
+VERSION="${APP_VERSION:-1.0.0}"
+
+TS="$(date +%Y-%m-%d-%H%M%S)"
+NAME="family-tree-${TS}"
+WORK="$(mktemp -d)"
+STAGE="${WORK}/${NAME}"
+mkdir -p "${STAGE}"
+mkdir -p "${BACKUP_ROOT}"
+
+echo "[backup] dumping database '${DB}'..."
+pg_dump -Fc -d "${DB}" -f "${STAGE}/database.dump"
+
+echo "[backup] archiving uploaded media..."
+if [ -d "${UPLOADS_DIR}" ] && [ -n "$(ls -A "${UPLOADS_DIR}" 2>/dev/null || true)" ]; then
+  tar czf "${STAGE}/uploads.tar.gz" -C "${UPLOADS_DIR}" .
+else
+  tar czf "${STAGE}/uploads.tar.gz" -T /dev/null
+fi
+
+# عدّ سريع للأشخاص (معلومة في manifest، لا بيانات حساسة)
+PERSON_COUNT="$(psql -d "${DB}" -tAc 'SELECT count(*) FROM "Person";' 2>/dev/null || echo "unknown")"
+
+cat > "${STAGE}/manifest.json" <<EOF
+{
+  "app": "family-tree",
+  "version": "${VERSION}",
+  "created_at": "$(date -Iseconds)",
+  "database": "${DB}",
+  "person_count": "${PERSON_COUNT}",
+  "postgres_major": 17,
+  "format": "pg_dump -Fc"
+}
+EOF
+
+echo "[backup] computing checksums..."
+( cd "${STAGE}" && sha256sum database.dump uploads.tar.gz manifest.json > checksums.sha256 )
+
+echo "[backup] packaging archive..."
+tar czf "${BACKUP_ROOT}/${NAME}.tar.gz" -C "${WORK}" "${NAME}"
+rm -rf "${WORK}"
+
+echo "[backup] applying retention (${RETENTION} days)..."
+find "${BACKUP_ROOT}" -maxdepth 1 -name 'family-tree-*.tar.gz' -type f -mtime "+${RETENTION}" -print -delete || true
+
+echo "[backup] done: ${BACKUP_ROOT}/${NAME}.tar.gz"

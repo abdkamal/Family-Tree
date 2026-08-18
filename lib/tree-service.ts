@@ -1,0 +1,96 @@
+import { prisma } from "./db";
+import { computeAge, yearsBetween } from "./age";
+import type { Gender } from "./labels";
+
+export interface TreeNode {
+  id: string;
+  fullName: string;
+  gender: Gender;
+  lifeStatus: "ALIVE" | "DECEASED";
+  ageLabel: string;
+  /** العمر الفعّال للفلترة (عمر الوفاة للمتوفى)، أو null إن كان مجهولًا. */
+  age: number | null;
+  residence: string | null;
+  photoId: string | null;
+  childCount: number;
+  treeParentId: string | null;
+}
+
+function effectiveAge(
+  birthDate: Date | null,
+  lifeStatus: "ALIVE" | "DECEASED",
+  deathDate: Date | null,
+  now: Date,
+): number | null {
+  if (!birthDate) return null;
+  if (lifeStatus === "DECEASED") {
+    if (!deathDate) return null;
+    return yearsBetween(birthDate, deathDate);
+  }
+  return yearsBetween(birthDate, now);
+}
+
+export interface TreePayload {
+  nodes: TreeNode[];
+  rootId: string | null;
+}
+
+/**
+ * يبني حمولة الشجرة: فقط البيانات اللازمة للرسم. الحواف تُشتق من treeParentId.
+ * يشمل الأشخاص غير المؤرشفين فقط.
+ */
+export async function buildTree(): Promise<TreePayload> {
+  const people = await prisma.person.findMany({
+    where: { isArchived: false },
+    select: {
+      id: true,
+      fullName: true,
+      gender: true,
+      lifeStatus: true,
+      birthDate: true,
+      deathDate: true,
+      residence: true,
+      photoId: true,
+      treeParentId: true,
+    },
+  });
+  const now = new Date();
+
+  // عدّ الأبناء الشجريين (العقد التي أبوها الشجري هو هذا الشخص)
+  const childCounts = new Map<string, number>();
+  for (const p of people) {
+    if (p.treeParentId) {
+      childCounts.set(p.treeParentId, (childCounts.get(p.treeParentId) ?? 0) + 1);
+    }
+  }
+
+  const nodes: TreeNode[] = people.map((p) => ({
+    id: p.id,
+    fullName: p.fullName,
+    gender: p.gender,
+    lifeStatus: p.lifeStatus,
+    ageLabel: computeAge({
+      birthDate: p.birthDate,
+      lifeStatus: p.lifeStatus,
+      deathDate: p.deathDate,
+    }).label,
+    age: effectiveAge(p.birthDate, p.lifeStatus, p.deathDate, now),
+    residence: p.residence,
+    photoId: p.photoId,
+    childCount: childCounts.get(p.id) ?? 0,
+    treeParentId: p.treeParentId,
+  }));
+
+  const settings = await prisma.appSettings.findUnique({ where: { id: 1 } });
+  let rootId = settings?.rootPersonId ?? null;
+
+  // إن لم يوجد جذر مضبوط، استخدم أول شخص بلا أب شجري (الأقدم)
+  if (!rootId || !nodes.some((n) => n.id === rootId)) {
+    const candidate = people
+      .filter((p) => !p.treeParentId)
+      .sort((a, b) => a.fullName.localeCompare(b.fullName, "ar"))[0];
+    rootId = candidate?.id ?? nodes[0]?.id ?? null;
+  }
+
+  return { nodes, rootId };
+}

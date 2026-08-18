@@ -1,0 +1,419 @@
+"use client";
+
+import { useEffect, useRef, useState, useCallback } from "react";
+import {
+  X,
+  Pencil,
+  Plus,
+  Archive,
+  GitBranch,
+  Camera,
+  Trash2,
+} from "lucide-react";
+import { Avatar } from "@/components/ui/Avatar";
+import { Button } from "@/components/ui/Button";
+import { Modal } from "@/components/ui/Modal";
+import { PersonForm } from "@/components/PersonForm";
+import { useToast } from "@/components/ui/Toast";
+import { api } from "@/lib/client-api";
+import { cn } from "@/lib/cn";
+import type { PersonDetails, PersonRef } from "@/lib/person-details";
+import type { ArchiveImpact } from "@/lib/archive";
+
+interface Props {
+  personId: string | null;
+  isAdmin: boolean;
+  reloadKey: number;
+  onClose: () => void;
+  onNavigate: (id: string) => void;
+  onAdd: (anchor: { id: string; fullName: string; gender: "MALE" | "FEMALE" }) => void;
+  onFocusDescendants: (id: string) => void;
+  onChanged: () => void;
+}
+
+function InfoRow({ label, value }: { label: string; value?: string | null }) {
+  if (!value) return null;
+  return (
+    <div className="flex justify-between gap-3 py-1.5 text-sm">
+      <span className="text-[var(--text-muted)]">{label}</span>
+      <span className="ltr-nums font-medium">{value}</span>
+    </div>
+  );
+}
+
+function RelChips({
+  label,
+  people,
+  onNavigate,
+}: {
+  label: string;
+  people: PersonRef[];
+  onNavigate: (id: string) => void;
+}) {
+  if (people.length === 0) return null;
+  return (
+    <div className="py-1.5">
+      <span className="text-sm text-[var(--text-muted)]">{label}</span>
+      <div className="mt-1 flex flex-wrap gap-1.5">
+        {people.map((p) => (
+          <button
+            key={p.id}
+            onClick={() => onNavigate(p.id)}
+            className="rounded-full bg-[var(--surface-2)] px-3 py-1 text-sm hover:bg-brand-100 hover:text-brand-700"
+          >
+            {p.fullName}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function PersonDrawer({
+  personId,
+  isAdmin,
+  reloadKey,
+  onClose,
+  onNavigate,
+  onAdd,
+  onFocusDescendants,
+  onChanged,
+}: Props) {
+  const toast = useToast();
+  const [data, setData] = useState<PersonDetails | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [impact, setImpact] = useState<ArchiveImpact | null>(null);
+  const [archiving, setArchiving] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  const load = useCallback(async () => {
+    if (!personId) return;
+    setLoading(true);
+    try {
+      const d = await api.get<PersonDetails>(`/api/v1/people/${personId}`);
+      setData(d);
+    } catch (err) {
+      toast.show((err as Error).message, "error");
+      onClose();
+    } finally {
+      setLoading(false);
+    }
+  }, [personId, toast, onClose]);
+
+  useEffect(() => {
+    if (personId) {
+      setEditing(false);
+      load();
+    } else {
+      setData(null);
+    }
+  }, [personId, reloadKey, load]);
+
+  async function uploadPhoto(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file || !personId) return;
+    const form = new FormData();
+    form.append("photo", file);
+    try {
+      await api.post(`/api/v1/people/${personId}/photo`, form);
+      toast.show("تم تحديث الصورة", "success");
+      await load();
+      onChanged();
+    } catch (err) {
+      toast.show((err as Error).message, "error");
+    } finally {
+      if (fileRef.current) fileRef.current.value = "";
+    }
+  }
+
+  async function removePhoto() {
+    if (!personId) return;
+    await api.del(`/api/v1/people/${personId}/photo`).catch(() => {});
+    await load();
+    onChanged();
+  }
+
+  async function saveEdit(payload: unknown) {
+    if (!personId) return;
+    await api.patch(`/api/v1/people/${personId}`, payload);
+    toast.show("تم حفظ التعديلات", "success");
+    setEditing(false);
+    await load();
+    onChanged();
+  }
+
+  async function openArchive() {
+    if (!personId) return;
+    try {
+      const imp = await api.get<ArchiveImpact>(
+        `/api/v1/people/${personId}/impact`,
+      );
+      setImpact(imp);
+    } catch (err) {
+      toast.show((err as Error).message, "error");
+    }
+  }
+
+  async function confirmArchive() {
+    if (!personId) return;
+    setArchiving(true);
+    try {
+      await api.del(`/api/v1/people/${personId}`);
+      toast.show("تمت الأرشفة", "success");
+      setImpact(null);
+      onChanged();
+      onClose();
+    } catch (err) {
+      toast.show((err as Error).message, "error");
+    } finally {
+      setArchiving(false);
+    }
+  }
+
+  const open = !!personId;
+
+  return (
+    <>
+      {open && (
+        <div className="fixed inset-0 z-40" role="dialog" aria-modal="true">
+          <div className="absolute inset-0 bg-black/30" onClick={onClose} />
+          <aside
+            className={cn(
+              "absolute bg-[var(--surface)] shadow-soft",
+              "inset-x-0 bottom-0 max-h-[88vh] rounded-t-2xl",
+              "sm:inset-y-0 sm:left-0 sm:right-auto sm:max-h-none sm:w-[380px] sm:rounded-none",
+              "flex flex-col",
+            )}
+          >
+            {loading && !data ? (
+              <div className="p-8 text-center text-[var(--text-muted)]">
+                جارٍ التحميل...
+              </div>
+            ) : data ? (
+              <>
+                <div className="flex items-start justify-between border-b p-4">
+                  <div className="flex items-center gap-3">
+                    <div className="relative">
+                      <Avatar
+                        photoId={data.photoId}
+                        name={data.fullName}
+                        gender={data.gender}
+                        size={56}
+                      />
+                      {isAdmin && (
+                        <button
+                          onClick={() => fileRef.current?.click()}
+                          aria-label="تغيير الصورة"
+                          className="absolute -bottom-1 -left-1 rounded-full bg-brand-600 p-1 text-white"
+                        >
+                          <Camera className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+                    <div>
+                      <h2 className="text-lg font-bold leading-tight">
+                        {data.fullName}
+                      </h2>
+                      <p className="text-sm text-[var(--text-muted)]">
+                        {data.ageLabel}
+                        {data.lifeStatus === "DECEASED" && " • متوفى"}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    onClick={onClose}
+                    aria-label="إغلاق"
+                    className="rounded-lg p-1.5 text-[var(--text-muted)] hover:bg-[var(--surface-2)]"
+                  >
+                    <X className="h-5 w-5" />
+                  </button>
+                </div>
+
+                <input
+                  ref={fileRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  className="hidden"
+                  onChange={uploadPhoto}
+                />
+
+                <div className="flex-1 overflow-y-auto p-4">
+                  <InfoRow label="رقم الهوية" value={data.nationalId} />
+                  <InfoRow label="تاريخ الميلاد" value={data.birthDate} />
+                  <InfoRow label="العمر" value={data.ageLabel} />
+                  <InfoRow label="تاريخ الوفاة" value={data.deathDate} />
+                  <InfoRow label="الهاتف" value={data.phone} />
+                  <InfoRow label="مكان الإقامة" value={data.residence} />
+
+                  <div className="my-2 border-t" />
+
+                  {data.father && (
+                    <RelChips
+                      label="الأب"
+                      people={[data.father]}
+                      onNavigate={onNavigate}
+                    />
+                  )}
+                  {data.mother && (
+                    <RelChips
+                      label="الأم"
+                      people={[data.mother]}
+                      onNavigate={onNavigate}
+                    />
+                  )}
+                  {data.spouses.length > 0 && (
+                    <RelChips
+                      label={data.gender === "MALE" ? "الزوجة" : "الزوج"}
+                      people={data.spouses}
+                      onNavigate={onNavigate}
+                    />
+                  )}
+                  <div className="py-1.5 text-sm">
+                    <span className="text-[var(--text-muted)]">
+                      الأبناء: {data.childrenCount}
+                    </span>
+                  </div>
+                  {data.children.length > 0 && (
+                    <RelChips
+                      label="قائمة الأبناء"
+                      people={data.children}
+                      onNavigate={onNavigate}
+                    />
+                  )}
+                  <RelChips
+                    label="الإخوة"
+                    people={data.brothers}
+                    onNavigate={onNavigate}
+                  />
+                  <RelChips
+                    label="الأخوات"
+                    people={data.sisters}
+                    onNavigate={onNavigate}
+                  />
+
+                  {data.notes && (
+                    <>
+                      <div className="my-2 border-t" />
+                      <div className="py-1.5">
+                        <span className="text-sm text-[var(--text-muted)]">
+                          ملاحظات
+                        </span>
+                        <p className="mt-1 whitespace-pre-wrap text-sm">
+                          {data.notes}
+                        </p>
+                      </div>
+                    </>
+                  )}
+
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => onFocusDescendants(data.id)}
+                    >
+                      <GitBranch className="h-4 w-4" />
+                      عرض ذريته
+                    </Button>
+                    {isAdmin && data.photoId && (
+                      <Button size="sm" variant="ghost" onClick={removePhoto}>
+                        <Trash2 className="h-4 w-4" />
+                        حذف الصورة
+                      </Button>
+                    )}
+                  </div>
+                </div>
+
+                {isAdmin && (
+                  <div className="grid grid-cols-3 gap-2 border-t p-3">
+                    <Button size="sm" variant="secondary" onClick={() => setEditing(true)}>
+                      <Pencil className="h-4 w-4" />
+                      تعديل
+                    </Button>
+                    <Button
+                      size="sm"
+                      onClick={() =>
+                        onAdd({
+                          id: data.id,
+                          fullName: data.fullName,
+                          gender: data.gender,
+                        })
+                      }
+                    >
+                      <Plus className="h-4 w-4" />
+                      إضافة
+                    </Button>
+                    <Button size="sm" variant="ghost" onClick={openArchive}>
+                      <Archive className="h-4 w-4" />
+                      أرشفة
+                    </Button>
+                  </div>
+                )}
+              </>
+            ) : null}
+          </aside>
+        </div>
+      )}
+
+      {/* تعديل */}
+      <Modal
+        open={editing && !!data}
+        onClose={() => setEditing(false)}
+        title="تعديل البيانات"
+      >
+        {data && (
+          <PersonForm
+            initial={{
+              fullName: data.fullName,
+              gender: data.gender,
+              nationalId: data.nationalId ?? "",
+              birthDate: data.birthDateISO ?? "",
+              lifeStatus: data.lifeStatus,
+              deathDate: data.deathDateISO ?? "",
+              phone: data.phone ?? "",
+              residence: data.residence ?? "",
+              notes: data.notes ?? "",
+            }}
+            submitLabel="حفظ التعديلات"
+            onSubmit={saveEdit}
+            onCancel={() => setEditing(false)}
+          />
+        )}
+      </Modal>
+
+      {/* تأكيد الأرشفة */}
+      <Modal
+        open={!!impact}
+        onClose={() => setImpact(null)}
+        title="أرشفة الشخص"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setImpact(null)}>
+              إلغاء
+            </Button>
+            <Button variant="danger" loading={archiving} onClick={confirmArchive}>
+              تأكيد الأرشفة
+            </Button>
+          </>
+        }
+      >
+        {impact && (
+          <div className="space-y-2 text-sm">
+            <p>سيتم إخفاء هذا الشخص من الشجرة والبحث. يمكنك استعادته لاحقًا من الأرشيف.</p>
+            <ul className="list-inside list-disc text-[var(--text-muted)]">
+              <li>الأبناء المرتبطون: {impact.childrenCount}</li>
+              <li>الوالدان: {impact.parentsCount}</li>
+              <li>الأزواج: {impact.spousesCount}</li>
+              <li>علاقات الإخوة: {impact.siblingsCount}</li>
+            </ul>
+            {impact.visibleTreeChildren > 0 && (
+              <p className="rounded-lg bg-amber-50 px-3 py-2 text-amber-700">
+                لا يمكن الأرشفة: لهذا الشخص أبناء ظاهرون في الشجرة.
+              </p>
+            )}
+          </div>
+        )}
+      </Modal>
+    </>
+  );
+}

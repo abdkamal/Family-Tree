@@ -1,0 +1,158 @@
+// شجرة العائلة — مخطط قاعدة البيانات
+// المفتاح الحقيقي لكل شخص هو UUID. رقم الهوية اختياري وفريد عند وجوده.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Gender {
+  MALE
+  FEMALE
+}
+
+enum LifeStatus {
+  ALIVE
+  DECEASED
+}
+
+enum ParentRole {
+  FATHER
+  MOTHER
+}
+
+enum UserRole {
+  ADMIN
+  VIEWER
+}
+
+model Person {
+  id             String     @id @default(uuid()) @db.Uuid
+  nationalId     String?    @unique
+  fullName       String
+  // تمثيل مُطبَّع للاسم يُستخدم في البحث العربي فقط (لا يُعرض)
+  fullNameSearch String
+  gender         Gender
+  birthDate      DateTime?  @db.Date
+  lifeStatus     LifeStatus @default(ALIVE)
+  deathDate      DateTime?  @db.Date
+  phone          String?
+  // أرقام الهاتف مُطبَّعة (أرقام فقط) للبحث
+  phoneSearch    String?
+  residence      String?
+  // اسم ملف الصورة المخزّنة (UUID) داخل storage/uploads، أو null
+  photoId        String?
+  notes          String?
+  isArchived     Boolean    @default(false)
+  archivedAt     DateTime?
+
+  // الأب/الأم الذي تظهر تحته هذه العقدة في رسم الشجرة (شجرة عرض حتمية)
+  treeParentId String? @db.Uuid
+  treeParent   Person? @relation("TreeChildren", fields: [treeParentId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  treeChildren Person[] @relation("TreeChildren")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  asParentLinks  ParentChild[]            @relation("AsParent")
+  asChildLinks   ParentChild[]            @relation("AsChild")
+  spouseLinksA   SpouseRelation[]         @relation("SpouseA")
+  spouseLinksB   SpouseRelation[]         @relation("SpouseB")
+  siblingLinksA  ExplicitSiblingRelation[] @relation("SiblingA")
+  siblingLinksB  ExplicitSiblingRelation[] @relation("SiblingB")
+
+  @@index([fullNameSearch])
+  @@index([phoneSearch])
+  @@index([residence])
+  @@index([gender])
+  @@index([lifeStatus])
+  @@index([isArchived])
+  @@index([treeParentId])
+}
+
+model ParentChild {
+  id         String     @id @default(uuid()) @db.Uuid
+  parentId   String     @db.Uuid
+  childId    String     @db.Uuid
+  parentRole ParentRole
+  createdAt  DateTime   @default(now())
+
+  parent Person @relation("AsParent", fields: [parentId], references: [id], onDelete: Cascade)
+  child  Person @relation("AsChild", fields: [childId], references: [id], onDelete: Cascade)
+
+  // لا تكرار لنفس زوج أب-ابن
+  @@unique([parentId, childId])
+  // للطفل أب واحد كحد أقصى وأم واحدة كحد أقصى
+  @@unique([childId, parentRole])
+  @@index([parentId])
+  @@index([childId])
+}
+
+model SpouseRelation {
+  id        String   @id @default(uuid()) @db.Uuid
+  // نخزّن الزوجين بترتيب ثابت (personAId < personBId) لمنع التكرار
+  personAId String   @db.Uuid
+  personBId String   @db.Uuid
+  createdAt DateTime @default(now())
+
+  personA Person @relation("SpouseA", fields: [personAId], references: [id], onDelete: Cascade)
+  personB Person @relation("SpouseB", fields: [personBId], references: [id], onDelete: Cascade)
+
+  @@unique([personAId, personBId])
+  @@index([personAId])
+  @@index([personBId])
+}
+
+model ExplicitSiblingRelation {
+  id        String   @id @default(uuid()) @db.Uuid
+  personAId String   @db.Uuid
+  personBId String   @db.Uuid
+  createdAt DateTime @default(now())
+
+  personA Person @relation("SiblingA", fields: [personAId], references: [id], onDelete: Cascade)
+  personB Person @relation("SiblingB", fields: [personBId], references: [id], onDelete: Cascade)
+
+  @@unique([personAId, personBId])
+  @@index([personAId])
+  @@index([personBId])
+}
+
+model User {
+  id                 String   @id @default(uuid()) @db.Uuid
+  username           String   @unique
+  passwordHash       String
+  role               UserRole @default(VIEWER)
+  isActive           Boolean  @default(true)
+  mustChangePassword Boolean  @default(false)
+  failedAttempts     Int      @default(0)
+  lockedUntil        DateTime?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  sessions Session[]
+}
+
+model Session {
+  id        String   @id @default(uuid()) @db.Uuid
+  token     String   @unique
+  userId    String   @db.Uuid
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model AppSettings {
+  id           Int      @id @default(1)
+  title        String   @default("شجرة العائلة")
+  timezone     String   @default("Asia/Gaza")
+  rootPersonId String?  @db.Uuid
+  updatedAt    DateTime @updatedAt
+}

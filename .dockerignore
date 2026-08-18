@@ -1,0 +1,16 @@
+node_modules
+.next
+.git
+.gitignore
+storage
+dist
+coverage
+test-results
+playwright-report
+blob-report
+.env
+.env.*
+!.env.example
+*.log
+docs/screenshots
+README.md

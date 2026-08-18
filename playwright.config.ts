@@ -1,0 +1,31 @@
+import { defineConfig, devices } from "@playwright/test";
+
+const BASE_URL = process.env.E2E_BASE_URL || "http://127.0.0.1:3100";
+
+export default defineConfig({
+  testDir: "./tests/e2e",
+  fullyParallel: false,
+  workers: 1,
+  retries: 0,
+  timeout: 60000,
+  expect: { timeout: 10000 },
+  reporter: [["list"], ["html", { open: "never" }]],
+  use: {
+    baseURL: BASE_URL,
+    trace: "on-first-retry",
+    screenshot: "only-on-failure",
+    locale: "ar",
+  },
+  projects: [
+    {
+      name: "desktop",
+      testMatch: /acceptance\.spec\.ts/,
+      use: { ...devices["Desktop Chrome"], viewport: { width: 1366, height: 900 } },
+    },
+    {
+      name: "mobile",
+      testMatch: /mobile\.spec\.ts/,
+      use: { ...devices["Pixel 7"] },
+    },
+  ],
+});

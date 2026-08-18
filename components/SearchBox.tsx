@@ -1,0 +1,91 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { Search, X } from "lucide-react";
+import { api } from "@/lib/client-api";
+import type { SearchResult } from "@/lib/search";
+
+export function SearchBox({ onPick }: { onPick: (id: string) => void }) {
+  const [q, setQ] = useState("");
+  const [results, setResults] = useState<SearchResult[]>([]);
+  const [open, setOpen] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const boxRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    function onDocClick(e: MouseEvent) {
+      if (boxRef.current && !boxRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    }
+    document.addEventListener("mousedown", onDocClick);
+    return () => document.removeEventListener("mousedown", onDocClick);
+  }, []);
+
+  useEffect(() => {
+    if (timer.current) clearTimeout(timer.current);
+    if (q.trim().length === 0) {
+      setResults([]);
+      return;
+    }
+    timer.current = setTimeout(async () => {
+      try {
+        const res = await api.get<{ results: SearchResult[] }>(
+          `/api/v1/search?q=${encodeURIComponent(q)}`,
+        );
+        setResults(res.results);
+        setOpen(true);
+      } catch {
+        setResults([]);
+      }
+    }, 250);
+    return () => {
+      if (timer.current) clearTimeout(timer.current);
+    };
+  }, [q]);
+
+  return (
+    <div ref={boxRef} className="relative w-full max-w-xs">
+      <Search className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]" />
+      <input
+        value={q}
+        onChange={(e) => setQ(e.target.value)}
+        onFocus={() => results.length && setOpen(true)}
+        placeholder="ابحث عن شخص..."
+        className="w-full rounded-xl border bg-[var(--surface)] py-2.5 pr-9 pl-8 text-sm outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/30"
+      />
+      {q && (
+        <button
+          onClick={() => {
+            setQ("");
+            setResults([]);
+          }}
+          aria-label="مسح"
+          className="absolute left-2 top-1/2 -translate-y-1/2 rounded p-1 text-[var(--text-muted)] hover:bg-[var(--surface-2)]"
+        >
+          <X className="h-4 w-4" />
+        </button>
+      )}
+      {open && results.length > 0 && (
+        <div className="absolute z-20 mt-1 max-h-72 w-full overflow-y-auto rounded-xl border bg-[var(--surface)] shadow-soft">
+          {results.map((r) => (
+            <button
+              key={r.id}
+              onClick={() => {
+                onPick(r.id);
+                setOpen(false);
+              }}
+              className="flex w-full flex-col items-start border-b px-3 py-2.5 text-right text-sm last:border-0 hover:bg-[var(--surface-2)]"
+            >
+              <span className="font-medium">{r.fullName}</span>
+              <span className="text-xs text-[var(--text-muted)]">
+                {r.birthYear ? `مواليد ${r.birthYear}` : "الميلاد غير معروف"}
+                {r.fatherName ? ` — الأب: ${r.fatherName}` : ""}
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

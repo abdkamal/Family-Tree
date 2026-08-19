@@ -127,6 +127,8 @@ export const relationshipCreateSchema = z.discriminatedUnion("type", [
 export const relationshipActionSchema = z
   .object({
     action: z.enum(["add-child", "add-parent", "add-spouse", "add-sibling"]),
+    // استبدال الأب/الأم الحالي عند إضافة والد (لتصحيح ربط خاطئ)
+    replace: z.boolean().optional(),
     personId: z.string().uuid(),
     mode: z.enum(["existing", "new"]),
     relatedId: z.string().uuid().optional(),

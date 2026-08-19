@@ -98,16 +98,44 @@ async function linkParentChild(
  * إضافة والد لشخص. مع setAsTreeParent=true يصبح هذا الوالد هو الأب الشجري
  * (يُستخدم لدمج فرع مستقل تحت أحد الأشخاص) فينتقل الشخص وذريّته تحته.
  */
+/**
+ * يزيل والدًا مسجَّلًا من نفس الدور (أب/أم) لهذا الطفل إن كان شخصًا مختلفًا،
+ * ويُفرغ الأب الشجري إن كان يشير إليه — تمهيدًا لاستبدال الأب. يعيد معرّف الأب القديم.
+ */
+async function clearSameRoleParent(
+  db: Db,
+  childId: string,
+  role: ParentRole,
+  newParentId: string,
+): Promise<string | null> {
+  const existing = await db.parentChild.findUnique({
+    where: { childId_parentRole: { childId, parentRole: role } },
+  });
+  if (!existing || existing.parentId === newParentId) return null;
+  await db.person.updateMany({
+    where: { id: childId, treeParentId: existing.parentId },
+    data: { treeParentId: null },
+  });
+  await db.parentChild.delete({ where: { id: existing.id } });
+  return existing.parentId;
+}
+
 export async function addParent(
   personId: string,
   parentId: string,
-  opts: { setAsTreeParent?: boolean } = {},
+  opts: { setAsTreeParent?: boolean; replace?: boolean } = {},
 ) {
   return prisma.$transaction(async (tx) => {
     const parent = await getPerson(tx, parentId);
     await getPerson(tx, personId);
     const role = parentRoleFromGender(parent.gender);
+    // استبدال: أزل الأب/الأم الحالي من نفس الدور قبل الربط بالجديد
+    const oldParentId = opts.replace
+      ? await clearSameRoleParent(tx, personId, role, parentId)
+      : null;
     const link = await linkParentChild(tx, parentId, personId, role);
+    if (oldParentId) await recomputeKunyaFor(oldParentId, tx);
+    await recomputeKunyaFor(parentId, tx);
     if (opts.setAsTreeParent) {
       if (await treeChainReaches(tx, parentId, personId)) {
         throw new AppError(
@@ -184,12 +212,17 @@ export async function createChildOf(
 export async function createParentOf(
   childId: string,
   input: PersonInput,
+  opts: { replace?: boolean } = {},
 ): Promise<{ id: string }> {
   return prisma.$transaction(async (tx) => {
     await getPerson(tx, childId);
     const parent = await createPerson(input, {}, tx);
     const role = parentRoleFromGender(parent.gender);
+    const oldParentId = opts.replace
+      ? await clearSameRoleParent(tx, childId, role, parent.id)
+      : null;
     await linkParentChild(tx, parent.id, childId, role);
+    if (oldParentId) await recomputeKunyaFor(oldParentId, tx);
     await recomputeKunyaFor(parent.id, tx);
     return { id: parent.id };
   });

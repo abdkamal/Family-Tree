@@ -33,9 +33,12 @@ export async function POST(req: NextRequest) {
       if (d.mode === "existing") {
         await addParent(d.personId, d.relatedId!, {
           setAsTreeParent: d.setAsTreeParent,
+          replace: d.replace,
         });
       } else {
-        const r = await createParentOf(d.personId, d.person!);
+        const r = await createParentOf(d.personId, d.person!, {
+          replace: d.replace,
+        });
         createdId = r.id;
       }
     } else if (d.action === "add-spouse") {

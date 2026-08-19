@@ -188,8 +188,10 @@ export function PersonDrawer({
         mode: "existing",
         relatedId: parentId,
         setAsTreeParent: true,
+        // يستبدل الأب/الأم الحالي إن وُجد (لتصحيح ربط خاطئ)
+        replace: true,
       });
-      toast.show("تم ربط الفرع", "success");
+      toast.show("تم تحديث الأب", "success");
       setMerging(false);
       await load();
       onChanged();
@@ -397,10 +399,16 @@ export function PersonDrawer({
                       </Button>
                     )}
                     {isAdmin && data.treeParentId && (
-                      <Button size="sm" variant="ghost" onClick={doDetach}>
-                        <Unlink className="h-4 w-4" />
-                        فك من الشجرة
-                      </Button>
+                      <>
+                        <Button size="sm" variant="secondary" onClick={() => setMerging(true)}>
+                          <Link2 className="h-4 w-4" />
+                          تغيير الأب
+                        </Button>
+                        <Button size="sm" variant="ghost" onClick={doDetach}>
+                          <Unlink className="h-4 w-4" />
+                          فك من الشجرة
+                        </Button>
+                      </>
                     )}
                   </div>
                 </div>

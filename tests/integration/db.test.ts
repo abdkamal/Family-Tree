@@ -97,6 +97,30 @@ describe("Parent/Child constraints", () => {
     await expect(addParent(son.id, dad2.id)).rejects.toThrow(/أب/);
   });
 
+  it("استبدال الأب: replace يزيل الأب القديم ويربط الجديد ويحدّث الأب الشجري", async () => {
+    const son = await createPerson(base({ firstName: "ابن" }));
+    const dad1 = await createPerson(base({ firstName: "أب1", gender: "MALE" }));
+    const dad2 = await createPerson(base({ firstName: "أب2", gender: "MALE" }));
+    // ربط أولي بالأب الخاطئ + جعله الأب الشجري
+    await addParent(son.id, dad1.id, { setAsTreeParent: true });
+    // "فك من الشجرة" يعزل العرض فقط ويُبقي علاقة الأب — المحاكاة:
+    await prisma.person.update({
+      where: { id: son.id },
+      data: { treeParentId: null, isBranchRoot: true },
+    });
+    // استبدال الأب بالصحيح يجب أن ينجح رغم وجود أب مسجّل
+    await addParent(son.id, dad2.id, { setAsTreeParent: true, replace: true });
+
+    const fatherLinks = await prisma.parentChild.findMany({
+      where: { childId: son.id, parentRole: "FATHER" },
+    });
+    expect(fatherLinks).toHaveLength(1);
+    expect(fatherLinks[0]!.parentId).toBe(dad2.id);
+    const fresh = await prisma.person.findUnique({ where: { id: son.id } });
+    expect(fresh!.treeParentId).toBe(dad2.id);
+    expect(fresh!.isBranchRoot).toBe(false);
+  });
+
   it("أم واحدة كحد أقصى", async () => {
     const son = await createPerson(base({ firstName: "ابن" }));
     const mom1 = await createPerson(base({ firstName: "أم1", gender: "FEMALE" }));

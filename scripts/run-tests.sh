@@ -9,7 +9,7 @@ TDB=family-test-db
 TWEB=family-test-web
 IMG=family-tree-web:latest
 TEST_DB_URL="postgresql://test:testpass@${TDB}:5432/familytest?schema=public"
-NODE_IMG=node:20-bookworm-slim
+NODE_IMG=family-testnode:latest
 RESULT=0
 
 cleanup() {
@@ -33,14 +33,14 @@ for i in $(seq 1 30); do
 done
 
 echo "[test] applying migrations to test DB..."
-docker run --rm --network "${NET}" -v /opt/npm-cache:/root/.npm \
+docker run --rm --network "${NET}" \
   -v /opt/family-tree:/app -w /app -e DATABASE_URL="${TEST_DB_URL}" \
-  "${NODE_IMG}" bash -lc '(apt-get update -qq && apt-get install -y -qq openssl) >/dev/null 2>&1; npx prisma migrate deploy'
+  "${NODE_IMG}" bash -lc 'npx prisma migrate deploy'
 
 echo "[test] running integration tests..."
-docker run --rm --network "${NET}" -v /opt/npm-cache:/root/.npm \
+docker run --rm --network "${NET}" \
   -v /opt/family-tree:/app -w /app -e DATABASE_URL="${TEST_DB_URL}" \
-  "${NODE_IMG}" bash -lc '(apt-get update -qq && apt-get install -y -qq openssl) >/dev/null 2>&1; npm run test:integration'
+  "${NODE_IMG}" bash -lc 'npm run test:integration'
 RESULT=$(( RESULT + $? ))
 
 echo "[test] starting test app instance..."

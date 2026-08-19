@@ -56,41 +56,59 @@ export async function buildTree(): Promise<TreePayload> {
   });
   const now = new Date();
 
-  // عدّ الأبناء الشجريين (العقد التي أبوها الشجري هو هذا الشخص)
-  const childCounts = new Map<string, number>();
+  const byId = new Map(people.map((p) => [p.id, p] as const));
+
+  // عدّ الأبناء الشجريين + خريطة الأبناء لكل أب
+  const childrenByParent = new Map<string, string[]>();
   for (const p of people) {
     if (p.treeParentId) {
-      childCounts.set(p.treeParentId, (childCounts.get(p.treeParentId) ?? 0) + 1);
+      const arr = childrenByParent.get(p.treeParentId) ?? [];
+      arr.push(p.id);
+      childrenByParent.set(p.treeParentId, arr);
     }
   }
 
-  const nodes: TreeNode[] = people.map((p) => ({
-    id: p.id,
-    fullName: p.fullName,
-    gender: p.gender,
-    lifeStatus: p.lifeStatus,
-    ageLabel: computeAge({
-      birthDate: p.birthDate,
-      lifeStatus: p.lifeStatus,
-      deathDate: p.deathDate,
-    }).label,
-    age: effectiveAge(p.birthDate, p.lifeStatus, p.deathDate, now),
-    residence: p.residence,
-    photoId: p.photoId,
-    childCount: childCounts.get(p.id) ?? 0,
-    treeParentId: p.treeParentId,
-  }));
-
+  // تحديد الجذر
   const settings = await prisma.appSettings.findUnique({ where: { id: 1 } });
   let rootId = settings?.rootPersonId ?? null;
-
-  // إن لم يوجد جذر مضبوط، استخدم أول شخص بلا أب شجري (الأقدم)
-  if (!rootId || !nodes.some((n) => n.id === rootId)) {
+  if (!rootId || !byId.has(rootId)) {
     const candidate = people
       .filter((p) => !p.treeParentId)
       .sort((a, b) => a.fullName.localeCompare(b.fullName, "ar"))[0];
-    rootId = candidate?.id ?? nodes[0]?.id ?? null;
+    rootId = candidate?.id ?? people[0]?.id ?? null;
   }
+
+  // الشجرة = الجذر وذريّته فقط عبر treeParentId.
+  // هذا يستبعد الأزواج والأشخاص غير المرتبطين من الرسم (يبقون في البحث/التفاصيل).
+  const subtree = new Set<string>();
+  if (rootId) {
+    const stack = [rootId];
+    while (stack.length) {
+      const cur = stack.pop()!;
+      if (subtree.has(cur)) continue;
+      subtree.add(cur);
+      for (const c of childrenByParent.get(cur) ?? []) stack.push(c);
+    }
+  }
+
+  const nodes: TreeNode[] = people
+    .filter((p) => subtree.has(p.id))
+    .map((p) => ({
+      id: p.id,
+      fullName: p.fullName,
+      gender: p.gender,
+      lifeStatus: p.lifeStatus,
+      ageLabel: computeAge({
+        birthDate: p.birthDate,
+        lifeStatus: p.lifeStatus,
+        deathDate: p.deathDate,
+      }).label,
+      age: effectiveAge(p.birthDate, p.lifeStatus, p.deathDate, now),
+      residence: p.residence,
+      photoId: p.photoId,
+      childCount: (childrenByParent.get(p.id) ?? []).length,
+      treeParentId: p.treeParentId,
+    }));
 
   return { nodes, rootId };
 }

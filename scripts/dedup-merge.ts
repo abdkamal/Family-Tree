@@ -1,0 +1,151 @@
+/**
+ * دمج النسخ المكرّرة الناتجة عن الاستيراد (بسبب أشخاص أُضيفوا بعد لقطة المطابقة).
+ * لكل مجموعة بنفس الاسم المطبّع (الاسم|الأب|الجد): نُبقي الأقدم إنشاءً (الأصل المبني يدويًا)
+ * وندمج فيه النسخة الأحدث (نقل الهوية/الميلاد/الجوال + إعادة ربط الأبناء + treeParent) ثم نحذفها.
+ * بعدها نعيد ربط الأشخاص المستوردين المستقلين الذين صار لهم أب فريد.
+ * DRY=1 للتشغيل التجريبي (تراجع).
+ */
+import { prisma } from "../lib/db";
+
+const DRY = process.env.DRY === "1";
+function norm(s: string | null | undefined): string {
+  if (!s) return "";
+  return s
+    .normalize("NFKC")
+    .replace(/[أإآٱ]/g, "ا")
+    .replace(/ة/g, "ه")
+    .replace(/ى/g, "ي")
+    .replace(/ـ/g, "")
+    .replace(/\s+/g, "")
+    .trim();
+}
+const key3 = (f: string | null, fa: string | null, g: string | null) =>
+  `${norm(f)}|${norm(fa)}|${norm(g)}`;
+const key2 = (f: string | null, fa: string | null) => `${norm(f)}|${norm(fa)}`;
+
+async function main() {
+  const summary = { groups: 0, merged: 0, relinked: 0 };
+  const log: string[] = [];
+
+  await prisma.$transaction(
+    async (tx) => {
+      const all = await tx.person.findMany({
+        orderBy: { createdAt: "asc" },
+      });
+
+      // 1) مجموعات التكرار
+      const groups = new Map<string, typeof all>();
+      for (const p of all) {
+        const k = key3(p.firstName, p.fatherName, p.grandfatherName);
+        if (!groups.has(k)) groups.set(k, []);
+        groups.get(k)!.push(p);
+      }
+
+      for (const [k, members] of groups) {
+        if (members.length < 2) continue;
+        summary.groups++;
+        const keeper = members[0]!; // الأقدم
+        const dups = members.slice(1);
+        for (const dup of dups) {
+          // نقل البيانات القياسية للأصل إن كانت ناقصة
+          const data: Record<string, unknown> = {};
+          const freshKeep = await tx.person.findUnique({ where: { id: keeper.id } });
+          if (!freshKeep) continue;
+          if (dup.nationalId && !freshKeep.nationalId) {
+            await tx.person.update({ where: { id: dup.id }, data: { nationalId: null } });
+            data.nationalId = dup.nationalId;
+          }
+          if (dup.birthDate && !freshKeep.birthDate) data.birthDate = dup.birthDate;
+          if (dup.phone && !freshKeep.phone) {
+            data.phone = dup.phone;
+            data.phoneSearch = dup.phoneSearch;
+          }
+          if (dup.notes && !freshKeep.notes) data.notes = dup.notes;
+          if (!freshKeep.treeParentId && dup.treeParentId && dup.treeParentId !== keeper.id) {
+            data.treeParentId = dup.treeParentId;
+            data.isBranchRoot = false;
+          }
+          if (Object.keys(data).length) await tx.person.update({ where: { id: keeper.id }, data });
+
+          // أبناء المكرّرة (كأب) → الأصل
+          const childLinks = await tx.parentChild.findMany({ where: { parentId: dup.id } });
+          for (const l of childLinks) {
+            const clash = await tx.parentChild.findFirst({
+              where: {
+                OR: [
+                  { parentId: keeper.id, childId: l.childId },
+                  { childId: l.childId, parentRole: l.parentRole, NOT: { parentId: keeper.id } },
+                ],
+              },
+            });
+            if (clash) await tx.parentChild.delete({ where: { id: l.id } });
+            else await tx.parentChild.update({ where: { id: l.id }, data: { parentId: keeper.id } });
+          }
+          // من كان أبوه الشجري = المكرّرة → الأصل
+          await tx.person.updateMany({
+            where: { treeParentId: dup.id },
+            data: { treeParentId: keeper.id },
+          });
+          // حذف المكرّرة (بقية علاقاتها تُحذف Cascade)
+          await tx.person.delete({ where: { id: dup.id } });
+          summary.merged++;
+          log.push(`دمج: ${dup.fullName}  →  الأصل ${keeper.fullName}`);
+        }
+      }
+
+      // 2) إعادة ربط المستوردين المستقلين الذين صار أبوهم فريدًا
+      const after = await tx.person.findMany();
+      const fatherIndex = new Map<string, string[]>();
+      for (const p of after) {
+        const kk = key2(p.firstName, p.fatherName);
+        if (!fatherIndex.has(kk)) fatherIndex.set(kk, []);
+        fatherIndex.get(kk)!.push(p.id);
+      }
+      for (const p of after) {
+        if (p.treeParentId || !p.isBranchRoot || !p.nationalId) continue; // مستورد مستقل فقط
+        if (!p.fatherName) continue;
+        const fkey = key2(p.fatherName, p.grandfatherName);
+        const cands = (fatherIndex.get(fkey) ?? []).filter((id) => id !== p.id);
+        if (cands.length === 1) {
+          const fatherId = cands[0]!;
+          const exists = await tx.parentChild.findFirst({
+            where: { parentId: fatherId, childId: p.id },
+          });
+          if (!exists) {
+            await tx.parentChild.create({
+              data: { parentId: fatherId, childId: p.id, parentRole: "FATHER" },
+            });
+          }
+          await tx.person.update({
+            where: { id: p.id },
+            data: { treeParentId: fatherId, isBranchRoot: false },
+          });
+          summary.relinked++;
+          log.push(`ربط: ${p.fullName}  تحت أبيه`);
+        }
+      }
+
+      console.log("=== ملخّص الدمج ===");
+      console.log(JSON.stringify(summary, null, 2));
+      log.forEach((l) => console.log("  " + l));
+
+      if (DRY) throw new Error("__DRY__");
+    },
+    { timeout: 120000 },
+  );
+}
+
+main()
+  .then(async () => {
+    await prisma.$disconnect();
+    console.log(DRY ? "DRY (تراجع)" : "تم الدمج");
+  })
+  .catch(async (e) => {
+    await prisma.$disconnect();
+    if (e instanceof Error && e.message === "__DRY__") {
+      console.log("DRY اكتمل — تراجع.");
+      process.exit(0);
+    }
+    console.error("فشل:", e);
+    process.exit(1);
+  });

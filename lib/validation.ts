@@ -20,6 +20,14 @@ const optionalNamePart = z
   .nullable()
   .transform((v) => (v && v.trim().length > 0 ? v.trim() : null));
 
+const locationPart = z
+  .string()
+  .trim()
+  .max(120, "هذا الحقل طويل جدًا")
+  .optional()
+  .nullable()
+  .transform((v) => (v && v.trim().length > 0 ? v.trim() : null));
+
 export const personCreateSchema = z
   .object({
     firstName: z
@@ -55,6 +63,19 @@ export const personCreateSchema = z
       .optional()
       .nullable()
       .transform((v) => (v && v.length > 0 ? v : null)),
+    country: locationPart,
+    districtRegion: locationPart,
+    governorate: locationPart,
+    city: locationPart,
+    neighborhood: locationPart,
+    kunya: z
+      .string()
+      .trim()
+      .max(80, "الكنية طويلة جدًا")
+      .optional()
+      .nullable()
+      .transform((v) => (v && v.trim().length > 0 ? v.trim() : null)),
+    kunyaMode: z.enum(["AUTO", "MANUAL"]).optional(),
     notes: z
       .string()
       .trim()
@@ -171,6 +192,12 @@ export const exportFiltersSchema = z.object({
   maxAge: z.number().int().min(0).max(200).nullable().optional(),
   lifeStatus: z.enum(["ALIVE", "DECEASED"]).nullable().optional(),
   residence: z.string().max(120).nullable().optional(),
+  country: z.string().max(120).nullable().optional(),
+  governorate: z.string().max(120).nullable().optional(),
+  city: z.string().max(120).nullable().optional(),
+  neighborhood: z.string().max(120).nullable().optional(),
+  // داخل/خارج الدولة الأساسية/غير معروف
+  countryScope: z.enum(["all", "inside", "outside", "unknown"]).optional(),
   includeUnknownAge: z.boolean().optional(),
   asOf: dateOnly.nullable().optional(),
 });
@@ -181,10 +208,31 @@ export const exportRequestSchema = z.object({
   filters: exportFiltersSchema.default({}),
 });
 
+const cardColorsSchema = z
+  .object({
+    deceased: z.string().max(32),
+    child: z.string().max(32),
+    female: z.string().max(32),
+    default: z.string().max(32),
+    deceasedEnabled: z.boolean().optional(),
+    childEnabled: z.boolean().optional(),
+    femaleEnabled: z.boolean().optional(),
+  })
+  .partial();
+
 export const settingsUpdateSchema = z.object({
   title: z.string().trim().min(1).max(120).optional(),
   timezone: z.string().trim().min(1).max(60).optional(),
   rootPersonId: z.string().uuid().nullable().optional(),
+  familyName: z
+    .string()
+    .trim()
+    .max(120)
+    .optional()
+    .nullable()
+    .transform((v) => (v && v.trim().length > 0 ? v.trim() : null)),
+  baseCountry: z.string().trim().min(1).max(80).optional(),
+  cardColors: cardColorsSchema.nullable().optional(),
 });
 
 export type PersonInput = z.infer<typeof personCreateSchema>;

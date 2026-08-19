@@ -26,6 +26,14 @@ import {
   GitBranch,
 } from "lucide-react";
 import { PersonNode, type PersonNodeData } from "./PersonNode";
+import {
+  DEFAULT_CARD_COLORS,
+  resolveCardColors,
+  pickCardCategory,
+  categoryColor,
+  categoryBadge,
+  type CardColorConfig,
+} from "@/lib/card-colors";
 import { layoutTree, NODE_WIDTH, NODE_HEIGHT } from "./elk-layout";
 import { SearchBox } from "@/components/SearchBox";
 import {
@@ -188,6 +196,7 @@ function InnerTree() {
     new Map(),
   );
   const [highlightId, setHighlightId] = useState<string | null>(null);
+  const [cardColors, setCardColors] = useState<CardColorConfig>(DEFAULT_CARD_COLORS);
 
   const layoutToken = useRef(0);
   const firstFit = useRef(false);
@@ -207,6 +216,14 @@ function InnerTree() {
   useEffect(() => {
     reload();
   }, [reload]);
+
+  // إعدادات ألوان البطاقات (من AppSettings)
+  useEffect(() => {
+    api
+      .get<{ cardColors?: Partial<CardColorConfig> | null }>("/api/v1/settings")
+      .then((s) => setCardColors(resolveCardColors(s.cardColors)))
+      .catch(() => {});
+  }, [reloadKey]);
 
   const vis = useMemo(
     () =>
@@ -278,6 +295,10 @@ function InnerTree() {
         const n = vis.byId.get(id)!;
         const pos = positions.get(id)!;
         const matched = vis.matchSet.has(id);
+        const cat = pickCardCategory(
+          { gender: n.gender, lifeStatus: n.lifeStatus, age: n.age },
+          cardColors,
+        );
         return {
           id,
           type: "person",
@@ -290,6 +311,8 @@ function InnerTree() {
             collapsed: collapsed.has(id),
             hasChildren: vis.hasChildren.has(id),
             isAdmin,
+            cardColor: categoryColor(cat, cardColors),
+            cardBadge: categoryBadge(cat),
             onSelect,
             onAdd,
             onToggleCollapse,
@@ -305,6 +328,7 @@ function InnerTree() {
     filters,
     isAdmin,
     highlightId,
+    cardColors,
     onSelect,
     onAdd,
     onToggleCollapse,
@@ -383,6 +407,33 @@ function InnerTree() {
         <div className="pointer-events-auto">
           <SearchBox onPick={(id) => focusOn(id, true)} />
         </div>
+        {focusRootId && (
+          <div className="pointer-events-auto flex items-center gap-2 rounded-xl border bg-[var(--surface)] px-3 py-1.5 text-sm shadow-card">
+            <button
+              onClick={() => {
+                setFocusRootId(null);
+                firstFit.current = false;
+              }}
+              className="font-medium text-brand-700 hover:underline"
+            >
+              الشجرة الكاملة
+            </button>
+            <span className="text-[var(--text-muted)]">←</span>
+            <span className="text-[var(--text-muted)]">
+              ذرية{" "}
+              {data?.nodes.find((n) => n.id === focusRootId)?.fullName ?? ""}
+            </span>
+            <button
+              onClick={() => {
+                setFocusRootId(null);
+                firstFit.current = false;
+              }}
+              className="rounded-lg bg-brand-600 px-2 py-1 text-xs text-white hover:bg-brand-700"
+            >
+              العودة إلى الشجرة الكاملة
+            </button>
+          </div>
+        )}
         <div className="pointer-events-auto flex flex-wrap items-center gap-1.5">
           {data && data.roots.length > 1 && (
             <select

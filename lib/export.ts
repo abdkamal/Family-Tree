@@ -12,6 +12,11 @@ export interface ExportFilters {
   maxAge?: number | null;
   lifeStatus?: "ALIVE" | "DECEASED" | null;
   residence?: string | null;
+  country?: string | null;
+  governorate?: string | null;
+  city?: string | null;
+  neighborhood?: string | null;
+  countryScope?: "all" | "inside" | "outside" | "unknown";
   includeUnknownAge?: boolean;
   asOf?: string | null; // YYYY-MM-DD
 }
@@ -22,17 +27,26 @@ interface Row {
   fatherName: string | null;
   grandfatherName: string | null;
   familyName: string | null;
+  kunya: string | null;
   nationalId: string | null;
   birthDate: Date | null;
   lifeStatus: "ALIVE" | "DECEASED";
   deathDate: Date | null;
   phone: string | null;
   residence: string | null;
+  country: string | null;
+  districtRegion: string | null;
+  governorate: string | null;
+  city: string | null;
+  neighborhood: string | null;
   gender: "MALE" | "FEMALE";
   ageAtRef: number | null;
   fatherRel: string | null;
   motherRel: string | null;
 }
+
+// أعمدة تُصدَّر كنص دائمًا (حفاظًا على الأصفار البادئة والأرقام الطويلة)
+const TEXT_COLUMNS = new Set(["nationalId", "phone"]);
 
 const COLUMN_LABELS: Record<string, string> = {
   fullName: "الاسم الكامل",
@@ -40,6 +54,7 @@ const COLUMN_LABELS: Record<string, string> = {
   fatherName: "الأب",
   grandfatherName: "الجد",
   familyName: "العائلة",
+  kunya: "الكنية",
   nationalId: "رقم الهوية",
   birthDate: "تاريخ الميلاد",
   age: "العمر",
@@ -47,6 +62,11 @@ const COLUMN_LABELS: Record<string, string> = {
   lifeStatus: "الحالة",
   phone: "الهاتف",
   residence: "مكان الإقامة",
+  country: "الدولة",
+  districtRegion: "المقاطعة",
+  governorate: "المحافظة",
+  city: "المدينة",
+  neighborhood: "الحي",
   fatherRel: "الأب المسجل",
   motherRel: "الأم المسجلة",
 };
@@ -75,12 +95,19 @@ function ageAt(
 export async function collectMatching(filters: ExportFilters): Promise<Row[]> {
   const ref = refDate(filters.asOf);
   const tree = await buildTree();
+  const settings = await prisma.appSettings.findUnique({ where: { id: 1 } });
   const criteria: FilterCriteria = {
     gender: filters.gender ?? null,
     minAge: filters.minAge ?? null,
     maxAge: filters.maxAge ?? null,
     lifeStatus: filters.lifeStatus ?? null,
     residence: filters.residence ?? null,
+    country: filters.country ?? null,
+    governorate: filters.governorate ?? null,
+    city: filters.city ?? null,
+    neighborhood: filters.neighborhood ?? null,
+    countryScope: filters.countryScope ?? "all",
+    baseCountry: settings?.baseCountry ?? "فلسطين",
     includeUnknownAge: filters.includeUnknownAge ?? false,
     now: ref,
   };
@@ -94,6 +121,10 @@ export async function collectMatching(filters: ExportFilters): Promise<Row[]> {
           lifeStatus: n.lifeStatus,
           deathDate: n.deathDate,
           residence: n.residence,
+          country: n.country,
+          governorate: n.governorate,
+          city: n.city,
+          neighborhood: n.neighborhood,
         },
         criteria,
       ),
@@ -127,12 +158,18 @@ export async function collectMatching(filters: ExportFilters): Promise<Row[]> {
       fatherName: p.fatherName,
       grandfatherName: p.grandfatherName,
       familyName: p.familyName,
+      kunya: p.kunya,
       nationalId: p.nationalId,
       birthDate: p.birthDate,
       lifeStatus: p.lifeStatus,
       deathDate: p.deathDate,
       phone: p.phone,
       residence: p.residence,
+      country: p.country,
+      districtRegion: p.districtRegion,
+      governorate: p.governorate,
+      city: p.city,
+      neighborhood: p.neighborhood,
       gender: p.gender,
       ageAtRef: ageAt(p.birthDate, p.lifeStatus, p.deathDate, ref),
       fatherRel: father?.parent.fullName ?? null,
@@ -148,6 +185,7 @@ function cellValue(row: Row, key: string): string | number {
     case "fatherName": return row.fatherName ?? "";
     case "grandfatherName": return row.grandfatherName ?? "";
     case "familyName": return row.familyName ?? "";
+    case "kunya": return row.kunya ?? "";
     case "nationalId": return row.nationalId ?? "";
     case "birthDate": return formatDateAr(row.birthDate) ?? "";
     case "age": return row.ageAtRef ?? "";
@@ -155,6 +193,11 @@ function cellValue(row: Row, key: string): string | number {
     case "lifeStatus": return row.lifeStatus === "ALIVE" ? "حي" : "متوفى";
     case "phone": return row.phone ?? "";
     case "residence": return row.residence ?? "";
+    case "country": return row.country ?? "";
+    case "districtRegion": return row.districtRegion ?? "";
+    case "governorate": return row.governorate ?? "";
+    case "city": return row.city ?? "";
+    case "neighborhood": return row.neighborhood ?? "";
     case "fatherRel": return row.fatherRel ?? "";
     case "motherRel": return row.motherRel ?? "";
     default: return "";
@@ -189,6 +232,8 @@ export async function generateXlsx(
     header: COLUMN_LABELS[key] ?? key,
     key,
     width: key === "fullName" ? 28 : key === "residence" ? 16 : 14,
+    // الهاتف/الهوية كنص لحفظ الأصفار البادئة والأرقام الطويلة
+    style: TEXT_COLUMNS.has(key) ? { numFmt: "@" } : undefined,
   }));
 
   // تنسيق صف الترويسة

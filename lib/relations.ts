@@ -1,6 +1,7 @@
 import { prisma } from "./db";
 import { AppError } from "./api";
 import { createPerson, type Db } from "./people";
+import { recomputeKunyaFor } from "./kunya-service";
 import { orderedPair } from "./relationships";
 import { parentRoleFromGender } from "./labels";
 import type { PersonInput } from "./validation";
@@ -159,6 +160,7 @@ export async function addExistingChild(
         data: { treeParentId: parentId, isBranchRoot: false },
       });
     }
+    await recomputeKunyaFor(parentId, tx);
     return link;
   });
 }
@@ -173,6 +175,7 @@ export async function createChildOf(
     const role = parentRoleFromGender(parent.gender);
     const child = await createPerson(input, { treeParentId: parentId }, tx);
     await linkParentChild(tx, parentId, child.id, role);
+    await recomputeKunyaFor(parentId, tx);
     return { id: child.id };
   });
 }
@@ -187,6 +190,7 @@ export async function createParentOf(
     const parent = await createPerson(input, {}, tx);
     const role = parentRoleFromGender(parent.gender);
     await linkParentChild(tx, parent.id, childId, role);
+    await recomputeKunyaFor(parent.id, tx);
     return { id: parent.id };
   });
 }

@@ -16,6 +16,13 @@ export interface PersonFormValues {
   deathDate: string;
   phone: string;
   residence: string;
+  country: string;
+  districtRegion: string;
+  governorate: string;
+  city: string;
+  neighborhood: string;
+  kunya: string;
+  kunyaMode: "AUTO" | "MANUAL";
   notes: string;
 }
 
@@ -31,6 +38,13 @@ const empty: PersonFormValues = {
   deathDate: "",
   phone: "",
   residence: "",
+  country: "",
+  districtRegion: "",
+  governorate: "",
+  city: "",
+  neighborhood: "",
+  kunya: "",
+  kunyaMode: "AUTO",
   notes: "",
 };
 
@@ -46,6 +60,13 @@ export interface PersonPayload {
   deathDate: string | null;
   phone: string | null;
   residence: string | null;
+  country: string | null;
+  districtRegion: string | null;
+  governorate: string | null;
+  city: string | null;
+  neighborhood: string | null;
+  kunya: string | null;
+  kunyaMode: "AUTO" | "MANUAL";
   notes: string | null;
 }
 
@@ -64,6 +85,13 @@ export function toPayload(v: PersonFormValues): PersonPayload {
     deathDate: v.lifeStatus === "DECEASED" ? v.deathDate || null : null,
     phone: orNull(v.phone),
     residence: orNull(v.residence),
+    country: orNull(v.country),
+    districtRegion: orNull(v.districtRegion),
+    governorate: orNull(v.governorate),
+    city: orNull(v.city),
+    neighborhood: orNull(v.neighborhood),
+    kunya: orNull(v.kunya),
+    kunyaMode: v.kunyaMode,
     notes: orNull(v.notes),
   };
 }
@@ -310,13 +338,65 @@ export function PersonForm({
           />
         </div>
         <div>
-          <Label htmlFor="residence">مكان الإقامة</Label>
+          <Label htmlFor="residence">مكان الإقامة (قديم)</Label>
           <Input
             id="residence"
             value={v.residence}
             onChange={(e) => set("residence", e.target.value)}
+            placeholder="نص حرّ سابق"
           />
         </div>
+      </div>
+
+      {/* مكان الإقامة المنظّم (كلها اختيارية) */}
+      <div className="rounded-xl border p-3">
+        <p className="mb-2 text-xs font-medium text-[var(--text-muted)]">
+          مكان الإقامة
+        </p>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div>
+            <Label htmlFor="country">الدولة</Label>
+            <Input id="country" value={v.country} onChange={(e) => set("country", e.target.value)} />
+          </div>
+          <div>
+            <Label htmlFor="districtRegion">المقاطعة</Label>
+            <Input id="districtRegion" value={v.districtRegion} onChange={(e) => set("districtRegion", e.target.value)} />
+          </div>
+          <div>
+            <Label htmlFor="governorate">المحافظة</Label>
+            <Input id="governorate" value={v.governorate} onChange={(e) => set("governorate", e.target.value)} />
+          </div>
+          <div>
+            <Label htmlFor="city">المدينة</Label>
+            <Input id="city" value={v.city} onChange={(e) => set("city", e.target.value)} />
+          </div>
+          <div>
+            <Label htmlFor="neighborhood">الحي</Label>
+            <Input id="neighborhood" value={v.neighborhood} onChange={(e) => set("neighborhood", e.target.value)} />
+          </div>
+        </div>
+      </div>
+
+      {/* الكنية */}
+      <div>
+        <div className="mb-1.5 flex items-center justify-between">
+          <Label htmlFor="kunya">الكنية</Label>
+          <label className="flex items-center gap-1.5 text-xs text-[var(--text-muted)]">
+            <input
+              type="checkbox"
+              checked={v.kunyaMode === "MANUAL"}
+              onChange={(e) => set("kunyaMode", e.target.checked ? "MANUAL" : "AUTO")}
+            />
+            تثبيت يدويًا
+          </label>
+        </div>
+        <Input
+          id="kunya"
+          value={v.kunya}
+          onChange={(e) => set("kunya", e.target.value)}
+          disabled={v.kunyaMode === "AUTO"}
+          placeholder={v.kunyaMode === "AUTO" ? "تلقائية من الابن الأكبر" : "مثال: أبو خالد"}
+        />
       </div>
 
       <div>

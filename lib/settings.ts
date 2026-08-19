@@ -1,4 +1,5 @@
 import { prisma } from "./db";
+import { Prisma } from "@prisma/client";
 
 export async function getSettings() {
   const existing = await prisma.appSettings.findUnique({ where: { id: 1 } });
@@ -16,9 +17,21 @@ export async function updateSettings(data: {
   title?: string;
   timezone?: string;
   rootPersonId?: string | null;
+  familyName?: string | null;
+  baseCountry?: string;
+  cardColors?: Prisma.InputJsonValue | null;
 }) {
   await getSettings();
-  return prisma.appSettings.update({ where: { id: 1 }, data });
+  const { cardColors, ...rest } = data;
+  return prisma.appSettings.update({
+    where: { id: 1 },
+    data: {
+      ...rest,
+      ...(cardColors !== undefined
+        ? { cardColors: cardColors === null ? Prisma.DbNull : cardColors }
+        : {}),
+    },
+  });
 }
 
 /** يضبط الجذر إذا لم يكن مضبوطًا بعد (يُستخدم عند إنشاء أول شخص). */

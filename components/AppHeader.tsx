@@ -9,7 +9,13 @@ import { ThemeToggle } from "@/components/ThemeToggle";
 import { api } from "@/lib/client-api";
 import { cn } from "@/lib/cn";
 
-export function AppHeader({ title }: { title: string }) {
+export function AppHeader({
+  title,
+  familyName,
+}: {
+  title: string;
+  familyName?: string | null;
+}) {
   const user = useUser();
   const router = useRouter();
   const pathname = usePathname();
@@ -36,7 +42,9 @@ export function AppHeader({ title }: { title: string }) {
         <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand-600 text-white">
           <TreePine className="h-5 w-5" />
         </div>
-        <span className="font-bold">{title}</span>
+        <span className="font-bold">
+          {familyName ? `${title} ${familyName}` : title}
+        </span>
       </div>
 
       <nav className="hidden items-center gap-1 md:flex">

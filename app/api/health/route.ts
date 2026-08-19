@@ -1,9 +1,10 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
+import { APP_VERSION } from "@/lib/version";
 
 export const dynamic = "force-dynamic";
 
-const VERSION = process.env.APP_VERSION || "1.0.0";
+const VERSION = APP_VERSION;
 
 export async function GET() {
   let db = false;

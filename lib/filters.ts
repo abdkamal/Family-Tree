@@ -9,6 +9,10 @@ export interface FilterablePerson {
   lifeStatus: "ALIVE" | "DECEASED";
   deathDate: Date | string | null;
   residence: string | null;
+  country?: string | null;
+  governorate?: string | null;
+  city?: string | null;
+  neighborhood?: string | null;
 }
 
 export interface FilterCriteria {
@@ -17,9 +21,20 @@ export interface FilterCriteria {
   maxAge?: number | null;
   lifeStatus?: "ALIVE" | "DECEASED" | null;
   residence?: string | null;
+  country?: string | null;
+  governorate?: string | null;
+  city?: string | null;
+  neighborhood?: string | null;
+  /** داخل/خارج الدولة الأساسية/غير معروف (يحتاج baseCountry). */
+  countryScope?: "all" | "inside" | "outside" | "unknown";
+  baseCountry?: string;
   /** تضمين مجهولي العمر رغم وجود فلتر عمر (افتراضيًا false = استبعادهم). */
   includeUnknownAge?: boolean;
   now?: Date;
+}
+
+function fieldContains(value: string | null | undefined, needle: string) {
+  return !!value && value.includes(needle.trim());
 }
 
 /** العمر الفعّال المستخدم في الفلترة (عمر الوفاة للمتوفى إن توفّر). */
@@ -44,6 +59,36 @@ export function matchesFilters(
   if (c.residence && c.residence.trim() !== "") {
     const needle = c.residence.trim();
     if (!p.residence || !p.residence.includes(needle)) return false;
+  }
+
+  // فلاتر المكان المنظّم
+  if (c.country && c.country.trim() && !fieldContains(p.country, c.country))
+    return false;
+  if (
+    c.governorate &&
+    c.governorate.trim() &&
+    !fieldContains(p.governorate, c.governorate)
+  )
+    return false;
+  if (c.city && c.city.trim() && !fieldContains(p.city, c.city)) return false;
+  if (
+    c.neighborhood &&
+    c.neighborhood.trim() &&
+    !fieldContains(p.neighborhood, c.neighborhood)
+  )
+    return false;
+
+  // داخل/خارج الدولة الأساسية
+  if (c.countryScope && c.countryScope !== "all") {
+    const base = (c.baseCountry ?? "").trim();
+    const hasCountry = !!(p.country && p.country.trim());
+    if (c.countryScope === "unknown") {
+      if (hasCountry) return false;
+    } else if (base) {
+      const inside = hasCountry && p.country!.trim() === base;
+      if (c.countryScope === "inside" && !inside) return false;
+      if (c.countryScope === "outside" && (!hasCountry || inside)) return false;
+    }
   }
 
   const hasAgeFilter =

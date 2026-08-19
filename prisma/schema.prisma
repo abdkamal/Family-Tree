@@ -30,6 +30,11 @@ enum UserRole {
   VIEWER
 }
 
+enum KunyaMode {
+  AUTO
+  MANUAL
+}
+
 model Person {
   id             String     @id @default(uuid()) @db.Uuid
   nationalId     String?    @unique
@@ -51,7 +56,21 @@ model Person {
   phone          String?
   // أرقام الهاتف مُطبَّعة (أرقام فقط) للبحث
   phoneSearch    String?
+  // الإقامة القديمة (نص واحد) — محفوظة للبيانات السابقة حتى التحويل اليدوي للبنية المنظّمة
   residence      String?
+  // مكان الإقامة المنظّم (كلها اختيارية)
+  country          String?
+  districtRegion   String?
+  governorate      String?
+  city             String?
+  neighborhood     String?
+  // الكنية (أبو خالد / أم محمد) — تلقائية من الابن الأكبر أو مثبّتة يدويًا
+  kunya          String?
+  kunyaMode      KunyaMode @default(AUTO)
+  kunyaSearch    String?
+  // موضع يدوي اختياري للعقدة في العرض (لا يؤثر على النسب)
+  posX           Float?
+  posY           Float?
   // اسم ملف الصورة المخزّنة (UUID) داخل storage/uploads، أو null
   photoId        String?
   notes          String?
@@ -85,6 +104,10 @@ model Person {
   @@index([isArchived])
   @@index([treeParentId])
   @@index([isBranchRoot])
+  @@index([country])
+  @@index([governorate])
+  @@index([city])
+  @@index([kunyaSearch])
 }
 
 model ParentChild {
@@ -167,5 +190,11 @@ model AppSettings {
   title        String   @default("شجرة العائلة")
   timezone     String   @default("Asia/Gaza")
   rootPersonId String?  @db.Uuid
+  // اسم العائلة العام (افتراضي family_name عند الإضافة، ويظهر في الشريط العلوي)
+  familyName   String?
+  // الدولة الأساسية للعائلة (يُبنى عليها فلتر داخل/خارج البلد)
+  baseCountry  String   @default("فلسطين")
+  // إعدادات ألوان بطاقات الشجرة (JSON) — null = القيم الافتراضية
+  cardColors   Json?
   updatedAt    DateTime @updatedAt
 }

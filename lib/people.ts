@@ -55,6 +55,14 @@ export function toPersonData(input: PersonInput) {
     phone: input.phone ?? null,
     phoneSearch: normalizePhone(input.phone ?? null),
     residence: input.residence ?? null,
+    country: input.country ?? null,
+    districtRegion: input.districtRegion ?? null,
+    governorate: input.governorate ?? null,
+    city: input.city ?? null,
+    neighborhood: input.neighborhood ?? null,
+    kunya: input.kunya ?? null,
+    kunyaSearch: input.kunya ? normalizeArabicName(input.kunya) : null,
+    kunyaMode: input.kunyaMode ?? "AUTO",
     notes: input.notes ?? null,
   };
 }
@@ -97,11 +105,20 @@ export async function createPerson(
 }
 
 export async function updatePerson(id: string, input: PersonInput, db: Db = prisma) {
+  const { recomputeKunyaFor } = await import("./kunya-service");
   const data = toPersonData(input);
   await assertNationalIdUnique(db, data.nationalId, id);
   const existing = await db.person.findUnique({ where: { id } });
   if (!existing) throw new AppError("الشخص غير موجود", 404);
-  return db.person.update({ where: { id }, data });
+  const result = await db.person.update({ where: { id }, data });
+  // إن كانت الكنية تلقائية أعد حسابها؛ وأعد حساب كنية الوالدين (قد يتغيّر الابن الأكبر)
+  if (result.kunyaMode === "AUTO") await recomputeKunyaFor(id, db);
+  const parents = await db.parentChild.findMany({
+    where: { childId: id },
+    select: { parentId: true },
+  });
+  for (const p of parents) await recomputeKunyaFor(p.parentId, db);
+  return result;
 }
 
 /** يعثر على مطابقات محتملة (تحذير غير إلزامي) بالاسم المطبّع وتاريخ الميلاد. */

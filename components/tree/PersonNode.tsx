@@ -14,6 +14,8 @@ export interface PersonNodeData extends Record<string, unknown> {
   collapsed: boolean;
   hasChildren: boolean;
   isAdmin: boolean;
+  cardColor?: string;
+  cardBadge?: string | null;
   onSelect: (id: string) => void;
   onAdd: (id: string) => void;
   onToggleCollapse: (id: string) => void;
@@ -27,6 +29,7 @@ function PersonNodeImpl({ data, selected }: NodeProps) {
     <div
       data-testid="person-node"
       data-person-name={p.fullName}
+      style={d.cardColor ? { backgroundColor: d.cardColor } : undefined}
       className={cn(
         "group relative w-[196px] rounded-2xl border bg-[var(--surface)] px-3 pb-3 pt-4 text-center shadow-card transition",
         selected && "ring-2 ring-brand-500",
@@ -36,6 +39,12 @@ function PersonNodeImpl({ data, selected }: NodeProps) {
       )}
     >
       <Handle type="target" position={Position.Top} />
+
+      {d.cardBadge && (
+        <span className="absolute right-2 top-1.5 rounded-full bg-black/10 px-1.5 py-0.5 text-[9px] font-medium text-[var(--text)]">
+          {d.cardBadge}
+        </span>
+      )}
 
       <button
         type="button"

@@ -35,12 +35,20 @@ interface Props {
   onChanged: () => void;
 }
 
-function InfoRow({ label, value }: { label: string; value?: string | null }) {
+function InfoRow({
+  label,
+  value,
+  ltr,
+}: {
+  label: string;
+  value?: string | null;
+  ltr?: boolean;
+}) {
   if (!value) return null;
   return (
     <div className="flex justify-between gap-3 py-1.5 text-sm">
       <span className="text-[var(--text-muted)]">{label}</span>
-      <span className="ltr-nums font-medium">{value}</span>
+      <span className={ltr ? "num-ltr font-medium" : "font-medium"}>{value}</span>
     </div>
   );
 }
@@ -294,12 +302,18 @@ export function PersonDrawer({
                       <InfoRow label="العائلة" value={data.familyName} />
                     </div>
                   )}
-                  <InfoRow label="رقم الهوية" value={data.nationalId} />
-                  <InfoRow label="تاريخ الميلاد" value={data.birthDate} />
+                  <InfoRow label="الكنية" value={data.kunya} />
+                  <InfoRow label="رقم الهوية" value={data.nationalId} ltr />
+                  <InfoRow label="تاريخ الميلاد" value={data.birthDate} ltr />
                   <InfoRow label="العمر" value={data.ageLabel} />
-                  <InfoRow label="تاريخ الوفاة" value={data.deathDate} />
-                  <InfoRow label="الهاتف" value={data.phone} />
-                  <InfoRow label="مكان الإقامة" value={data.residence} />
+                  <InfoRow label="تاريخ الوفاة" value={data.deathDate} ltr />
+                  <InfoRow label="الهاتف" value={data.phone} ltr />
+                  <InfoRow label="الدولة" value={data.country} />
+                  <InfoRow label="المقاطعة" value={data.districtRegion} />
+                  <InfoRow label="المحافظة" value={data.governorate} />
+                  <InfoRow label="المدينة" value={data.city} />
+                  <InfoRow label="الحي" value={data.neighborhood} />
+                  <InfoRow label="مكان الإقامة (قديم)" value={data.residence} />
 
                   <div className="my-2 border-t" />
 
@@ -452,6 +466,13 @@ export function PersonDrawer({
               deathDate: data.deathDateISO ?? "",
               phone: data.phone ?? "",
               residence: data.residence ?? "",
+              country: data.country ?? "",
+              districtRegion: data.districtRegion ?? "",
+              governorate: data.governorate ?? "",
+              city: data.city ?? "",
+              neighborhood: data.neighborhood ?? "",
+              kunya: data.kunya ?? "",
+              kunyaMode: data.kunyaMode,
               notes: data.notes ?? "",
             }}
             hint={

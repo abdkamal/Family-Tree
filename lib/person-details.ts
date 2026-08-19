@@ -26,6 +26,13 @@ export interface PersonDetails {
   deathDateISO: string | null;
   ageLabel: string;
   residence: string | null;
+  country: string | null;
+  districtRegion: string | null;
+  governorate: string | null;
+  city: string | null;
+  neighborhood: string | null;
+  kunya: string | null;
+  kunyaMode: "AUTO" | "MANUAL";
   notes: string | null;
   photoId: string | null;
   isArchived: boolean;
@@ -168,6 +175,13 @@ export async function getPersonDetails(
     deathDateISO: isAdmin ? toISODate(p.deathDate) : null,
     ageLabel: age.label,
     residence: p.residence,
+    country: p.country,
+    districtRegion: p.districtRegion,
+    governorate: p.governorate,
+    city: p.city,
+    neighborhood: p.neighborhood,
+    kunya: p.kunya,
+    kunyaMode: p.kunyaMode,
     notes: p.notes,
     photoId: p.photoId,
     isArchived: p.isArchived,

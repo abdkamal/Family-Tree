@@ -1,6 +1,7 @@
 import { prisma } from "./db";
 import { AppError } from "./api";
 import { createPerson } from "./people";
+import { recomputeKunyaFor } from "./kunya-service";
 import { normalizeNationalId } from "./arabic";
 import { parentRoleFromGender } from "./labels";
 import type { PersonInput } from "./validation";
@@ -88,6 +89,10 @@ export async function bulkCreateChildren(
         });
       }
     }
+
+    // إعادة حساب كنية الوالدين بعد إضافة الدفعة
+    await recomputeKunyaFor(input.parentId, tx);
+    if (secondary) await recomputeKunyaFor(secondary.id, tx);
 
     return { ids };
   });

@@ -29,6 +29,8 @@ export async function searchPeople(
 
   const or: object[] = [];
   if (nameConditions.length) or.push({ AND: nameConditions });
+  // البحث بالكنية (مثل: أبو خالد)
+  if (nameNorm) or.push({ kunyaSearch: { contains: nameNorm } });
 
   if (role === "ADMIN") {
     or.push({ nationalId: { contains: q } });

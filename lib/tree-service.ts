@@ -14,6 +14,10 @@ export interface TreeNode {
   birthDate: string | null;
   deathDate: string | null;
   residence: string | null;
+  country: string | null;
+  governorate: string | null;
+  city: string | null;
+  neighborhood: string | null;
   photoId: string | null;
   childCount: number;
   treeParentId: string | null;
@@ -62,6 +66,10 @@ export async function buildTree(): Promise<TreePayload> {
       birthDate: true,
       deathDate: true,
       residence: true,
+      country: true,
+      governorate: true,
+      city: true,
+      neighborhood: true,
       photoId: true,
       treeParentId: true,
       isBranchRoot: true,
@@ -140,6 +148,10 @@ export async function buildTree(): Promise<TreePayload> {
       birthDate: toISODate(p.birthDate),
       deathDate: toISODate(p.deathDate),
       residence: p.residence,
+      country: p.country,
+      governorate: p.governorate,
+      city: p.city,
+      neighborhood: p.neighborhood,
       photoId: p.photoId,
       childCount: (childrenByParent.get(p.id) ?? []).length,
       treeParentId: p.treeParentId,

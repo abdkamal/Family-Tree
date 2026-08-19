@@ -14,6 +14,7 @@ export async function login(page: Page, username: string, password: string) {
 }
 
 export async function logout(page: Page) {
+  await closeOverlays(page);
   await page.getByRole("button", { name: "تسجيل الخروج" }).click();
   await page.waitForURL(/\/login/, { timeout: 15000 });
 }

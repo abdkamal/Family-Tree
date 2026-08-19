@@ -68,6 +68,51 @@ export function toPayload(v: PersonFormValues): PersonPayload {
   };
 }
 
+/**
+ * حقل اسم مستقلّ بهوية ثابتة على مستوى الوحدة.
+ * تعريفه خارج PersonForm ضروري: لو عُرّف داخل المكوّن لأُعيد إنشاؤه في كل render
+ * (مع كل ضغطة مفتاح) فيعيد React تركيب الـinput ويفقد التركيز — وهو سبب الـbug.
+ */
+function NameField({
+  id,
+  label,
+  value,
+  onChange,
+  required,
+  autoFocus,
+  isAuto,
+}: {
+  id: string;
+  label: string;
+  value: string;
+  onChange: (val: string) => void;
+  required?: boolean;
+  autoFocus?: boolean;
+  isAuto?: boolean;
+}) {
+  return (
+    <div>
+      <div className="mb-1.5 flex items-center gap-2">
+        <Label htmlFor={id} required={required}>
+          {label}
+        </Label>
+        {isAuto && (
+          <span className="rounded-full bg-brand-50 px-1.5 py-0.5 text-[10px] text-brand-600">
+            تلقائي
+          </span>
+        )}
+      </div>
+      <Input
+        id={id}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        required={required}
+        autoFocus={autoFocus}
+      />
+    </div>
+  );
+}
+
 interface Props {
   initial?: Partial<PersonFormValues>;
   /** مفاتيح الحقول المعبّأة تلقائيًا من الأب (تظهر "تلقائي" حتى يعدّلها المستخدم). */
@@ -131,38 +176,6 @@ export function PersonForm({
     }
   }
 
-  const NameField = ({
-    k,
-    label,
-    required,
-    autoFocus,
-  }: {
-    k: keyof PersonFormValues;
-    label: string;
-    required?: boolean;
-    autoFocus?: boolean;
-  }) => (
-    <div>
-      <div className="mb-1.5 flex items-center gap-2">
-        <Label htmlFor={k} required={required}>
-          {label}
-        </Label>
-        {auto.has(k as string) && (
-          <span className="rounded-full bg-brand-50 px-1.5 py-0.5 text-[10px] text-brand-600">
-            تلقائي
-          </span>
-        )}
-      </div>
-      <Input
-        id={k}
-        value={v[k] as string}
-        onChange={(e) => set(k, e.target.value as PersonFormValues[typeof k])}
-        required={required}
-        autoFocus={autoFocus}
-      />
-    </div>
-  );
-
   return (
     <form onSubmit={submit} className="space-y-4" noValidate>
       {hint && (
@@ -173,10 +186,36 @@ export function PersonForm({
 
       {/* أجزاء الاسم */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <NameField k="firstName" label="الاسم" required autoFocus />
-        <NameField k="fatherName" label="الأب" />
-        <NameField k="grandfatherName" label="الجد" />
-        <NameField k="familyName" label="العائلة" />
+        <NameField
+          id="firstName"
+          label="الاسم"
+          required
+          autoFocus
+          value={v.firstName}
+          isAuto={auto.has("firstName")}
+          onChange={(val) => set("firstName", val)}
+        />
+        <NameField
+          id="fatherName"
+          label="الأب"
+          value={v.fatherName}
+          isAuto={auto.has("fatherName")}
+          onChange={(val) => set("fatherName", val)}
+        />
+        <NameField
+          id="grandfatherName"
+          label="الجد"
+          value={v.grandfatherName}
+          isAuto={auto.has("grandfatherName")}
+          onChange={(val) => set("grandfatherName", val)}
+        />
+        <NameField
+          id="familyName"
+          label="العائلة"
+          value={v.familyName}
+          isAuto={auto.has("familyName")}
+          onChange={(val) => set("familyName", val)}
+        />
       </div>
 
       <div>

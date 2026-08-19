@@ -30,7 +30,8 @@ export async function POST(req: NextRequest) {
     const input = personCreateSchema.parse(body);
 
     const count = await prisma.person.count();
-    const person = await createPerson(input);
+    // الإنشاء المستقل (الجد الأكبر أو فرع مستقل) = جذر فرع
+    const person = await createPerson(input, { isBranchRoot: true });
     if (count === 0) {
       await ensureRoot(person.id);
     }

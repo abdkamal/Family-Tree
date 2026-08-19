@@ -83,4 +83,26 @@ describe("matchesFilters", () => {
     expect(matchesFilters(deceased, { minAge: 70, now: NOW })).toBe(true);
     expect(matchesFilters(deceased, { maxAge: 50, now: NOW })).toBe(false);
   });
+
+  it("حدود العمر عند تاريخ مرجعي (18+ في 01/01/2027)", () => {
+    const ref = new Date("2027-01-01T00:00:00.000Z");
+    const bornJan1: FilterablePerson = {
+      gender: "MALE",
+      birthDate: "2009-01-01",
+      lifeStatus: "ALIVE",
+      deathDate: null,
+      residence: null,
+    };
+    const bornJan2: FilterablePerson = {
+      gender: "MALE",
+      birthDate: "2009-01-02",
+      lifeStatus: "ALIVE",
+      deathDate: null,
+      residence: null,
+    };
+    // في 2027-01-01: مواليد 01/01/2009 عمره 18 بالضبط => يدخل
+    expect(matchesFilters(bornJan1, { minAge: 18, now: ref })).toBe(true);
+    // مواليد 02/01/2009 ما زال 17 => لا يدخل
+    expect(matchesFilters(bornJan2, { minAge: 18, now: ref })).toBe(false);
+  });
 });

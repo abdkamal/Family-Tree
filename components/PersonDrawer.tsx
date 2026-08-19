@@ -9,11 +9,15 @@ import {
   GitBranch,
   Camera,
   Trash2,
+  Link2,
+  Unlink,
 } from "lucide-react";
+import { PersonPicker } from "@/components/PersonPicker";
 import { Avatar } from "@/components/ui/Avatar";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
 import { PersonForm } from "@/components/PersonForm";
+import { DeletePersonDialog } from "@/components/DeletePersonDialog";
 import { useToast } from "@/components/ui/Toast";
 import { api } from "@/lib/client-api";
 import { cn } from "@/lib/cn";
@@ -82,6 +86,8 @@ export function PersonDrawer({
   const toast = useToast();
   const [data, setData] = useState<PersonDetails | null>(null);
   const [loading, setLoading] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [merging, setMerging] = useState(false);
   const [editing, setEditing] = useState(false);
   const [impact, setImpact] = useState<ArchiveImpact | null>(null);
   const [archiving, setArchiving] = useState(false);
@@ -151,6 +157,37 @@ export function PersonDrawer({
     setEditing(false);
     await load();
     onChanged();
+  }
+
+  async function doDetach() {
+    if (!personId) return;
+    try {
+      await api.post(`/api/v1/people/${personId}/detach`);
+      toast.show("تم فك الفرع — أصبح فرعًا مستقلًا", "success");
+      await load();
+      onChanged();
+    } catch (err) {
+      toast.show((err as Error).message, "error");
+    }
+  }
+
+  async function doMerge(parentId: string) {
+    if (!personId) return;
+    try {
+      await api.post("/api/v1/relationships", {
+        action: "add-parent",
+        personId,
+        mode: "existing",
+        relatedId: parentId,
+        setAsTreeParent: true,
+      });
+      toast.show("تم ربط الفرع", "success");
+      setMerging(false);
+      await load();
+      onChanged();
+    } catch (err) {
+      toast.show((err as Error).message, "error");
+    }
   }
 
   async function openArchive() {
@@ -339,32 +376,54 @@ export function PersonDrawer({
                         حذف الصورة
                       </Button>
                     )}
+                    {isAdmin && data.isBranchRoot && (
+                      <Button size="sm" variant="secondary" onClick={() => setMerging(true)}>
+                        <Link2 className="h-4 w-4" />
+                        ربط الفرع بأب
+                      </Button>
+                    )}
+                    {isAdmin && data.treeParentId && (
+                      <Button size="sm" variant="ghost" onClick={doDetach}>
+                        <Unlink className="h-4 w-4" />
+                        فك من الشجرة
+                      </Button>
+                    )}
                   </div>
                 </div>
 
                 {isAdmin && (
-                  <div className="grid grid-cols-3 gap-2 border-t p-3">
-                    <Button size="sm" variant="secondary" onClick={() => setEditing(true)}>
-                      <Pencil className="h-4 w-4" />
-                      تعديل
-                    </Button>
-                    <Button
-                      size="sm"
-                      onClick={() =>
-                        onAdd({
-                          id: data.id,
-                          fullName: data.fullName,
-                          gender: data.gender,
-                        })
-                      }
+                  <div className="border-t p-3">
+                    <div className="grid grid-cols-3 gap-2">
+                      <Button size="sm" variant="secondary" onClick={() => setEditing(true)}>
+                        <Pencil className="h-4 w-4" />
+                        تعديل
+                      </Button>
+                      <Button
+                        size="sm"
+                        onClick={() =>
+                          onAdd({
+                            id: data.id,
+                            fullName: data.fullName,
+                            gender: data.gender,
+                          })
+                        }
+                      >
+                        <Plus className="h-4 w-4" />
+                        إضافة
+                      </Button>
+                      <Button size="sm" variant="ghost" onClick={openArchive}>
+                        <Archive className="h-4 w-4" />
+                        أرشفة
+                      </Button>
+                    </div>
+                    {/* الحذف النهائي في منطقة منفصلة بعيدًا عن الحفظ لتفادي الضغط بالخطأ */}
+                    <button
+                      onClick={() => setDeleting(true)}
+                      className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-xl border border-red-200 py-2 text-xs text-red-600 hover:bg-red-50"
                     >
-                      <Plus className="h-4 w-4" />
-                      إضافة
-                    </Button>
-                    <Button size="sm" variant="ghost" onClick={openArchive}>
-                      <Archive className="h-4 w-4" />
-                      أرشفة
-                    </Button>
+                      <Trash2 className="h-3.5 w-3.5" />
+                      حذف الشخص نهائيًا
+                    </button>
                   </div>
                 )}
               </>
@@ -443,6 +502,30 @@ export function PersonDrawer({
           </div>
         )}
       </Modal>
+
+      {/* ربط الفرع بأب (دمج) */}
+      <Modal
+        open={merging}
+        onClose={() => setMerging(false)}
+        title="ربط الفرع بأب"
+      >
+        <p className="mb-3 text-sm text-[var(--text-muted)]">
+          اختر الشخص الذي سيصبح أبًا لهذا الفرع؛ سينتقل هذا الشخص وكل ذريّته تحته.
+        </p>
+        <PersonPicker excludeId={personId ?? undefined} onPick={(p) => doMerge(p.id)} />
+      </Modal>
+
+      {/* حذف نهائي */}
+      <DeletePersonDialog
+        personId={deleting ? personId : null}
+        open={deleting}
+        onClose={() => setDeleting(false)}
+        onDeleted={() => {
+          setDeleting(false);
+          onChanged();
+          onClose();
+        }}
+      />
     </>
   );
 }

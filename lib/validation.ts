@@ -116,6 +116,21 @@ export const relationshipActionSchema = z
     message: "بيانات العلاقة غير مكتملة",
   });
 
+export const bulkChildrenSchema = z.object({
+  parentId: z.string().uuid(),
+  // والد ثانٍ اختياري (مثل الأم عند الإضافة من الأب) يُربط لكل الأبناء
+  secondaryParentId: z.string().uuid().nullable().optional(),
+  // أجزاء اسم مشتركة تُطبَّق على كل الأبناء ما لم يُخصَّص الصف
+  shared: z
+    .object({
+      fatherName: optionalNamePart,
+      grandfatherName: optionalNamePart,
+      familyName: optionalNamePart,
+    })
+    .optional(),
+  children: z.array(personCreateSchema).min(1, "أضف طفلًا واحدًا على الأقل").max(50, "الحد الأقصى 50 طفلًا في الدفعة"),
+});
+
 export const loginSchema = z.object({
   username: z.string().trim().min(1, "اسم المستخدم مطلوب").max(60),
   password: z.string().min(1, "كلمة المرور مطلوبة").max(200),
@@ -148,6 +163,22 @@ export const userUpdateSchema = z.object({
     .min(10, "كلمة المرور يجب ألا تقل عن 10 أحرف")
     .max(200)
     .optional(),
+});
+
+export const exportFiltersSchema = z.object({
+  gender: z.enum(["MALE", "FEMALE"]).nullable().optional(),
+  minAge: z.number().int().min(0).max(200).nullable().optional(),
+  maxAge: z.number().int().min(0).max(200).nullable().optional(),
+  lifeStatus: z.enum(["ALIVE", "DECEASED"]).nullable().optional(),
+  residence: z.string().max(120).nullable().optional(),
+  includeUnknownAge: z.boolean().optional(),
+  asOf: dateOnly.nullable().optional(),
+});
+
+export const exportRequestSchema = z.object({
+  format: z.enum(["xlsx", "csv"]),
+  columns: z.array(z.string()).min(1).max(30),
+  filters: exportFiltersSchema.default({}),
 });
 
 export const settingsUpdateSchema = z.object({

@@ -29,6 +29,8 @@ export interface PersonDetails {
   notes: string | null;
   photoId: string | null;
   isArchived: boolean;
+  isBranchRoot: boolean;
+  treeParentId: string | null;
   // حقول حساسة — null للمشاهد
   nationalId: string | null;
   phone: string | null;
@@ -169,6 +171,8 @@ export async function getPersonDetails(
     notes: p.notes,
     photoId: p.photoId,
     isArchived: p.isArchived,
+    isBranchRoot: p.isBranchRoot,
+    treeParentId: p.treeParentId,
     nationalId: isAdmin ? p.nationalId : null,
     phone: isAdmin ? p.phone : null,
     father,

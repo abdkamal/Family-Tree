@@ -1,0 +1,245 @@
+import ExcelJS from "exceljs";
+import { prisma } from "./db";
+import { buildTree } from "./tree-service";
+import { matchesFilters, type FilterCriteria } from "./filters";
+import { yearsBetween, formatDateAr } from "./age";
+import { genderLabel } from "./labels";
+import { parseDateOnly } from "./people";
+
+export interface ExportFilters {
+  gender?: "MALE" | "FEMALE" | null;
+  minAge?: number | null;
+  maxAge?: number | null;
+  lifeStatus?: "ALIVE" | "DECEASED" | null;
+  residence?: string | null;
+  includeUnknownAge?: boolean;
+  asOf?: string | null; // YYYY-MM-DD
+}
+
+interface Row {
+  fullName: string;
+  firstName: string | null;
+  fatherName: string | null;
+  grandfatherName: string | null;
+  familyName: string | null;
+  nationalId: string | null;
+  birthDate: Date | null;
+  lifeStatus: "ALIVE" | "DECEASED";
+  deathDate: Date | null;
+  phone: string | null;
+  residence: string | null;
+  gender: "MALE" | "FEMALE";
+  ageAtRef: number | null;
+  fatherRel: string | null;
+  motherRel: string | null;
+}
+
+const COLUMN_LABELS: Record<string, string> = {
+  fullName: "الاسم الكامل",
+  firstName: "الاسم",
+  fatherName: "الأب",
+  grandfatherName: "الجد",
+  familyName: "العائلة",
+  nationalId: "رقم الهوية",
+  birthDate: "تاريخ الميلاد",
+  age: "العمر",
+  gender: "الجنس",
+  lifeStatus: "الحالة",
+  phone: "الهاتف",
+  residence: "مكان الإقامة",
+  fatherRel: "الأب المسجل",
+  motherRel: "الأم المسجلة",
+};
+
+function refDate(asOf?: string | null): Date {
+  const d = parseDateOnly(asOf ?? null);
+  return d ?? new Date();
+}
+
+/** العمر الفعّال عند التاريخ المرجعي (عمر الوفاة للمتوفى). */
+function ageAt(
+  birthDate: Date | null,
+  lifeStatus: "ALIVE" | "DECEASED",
+  deathDate: Date | null,
+  ref: Date,
+): number | null {
+  if (!birthDate) return null;
+  if (lifeStatus === "DECEASED") {
+    if (!deathDate) return null;
+    return yearsBetween(birthDate, deathDate);
+  }
+  return yearsBetween(birthDate, ref);
+}
+
+/** يجمع الأشخاص المطابقين للفلاتر — بنفس مجموعة الشجرة ومنطق الفلاتر في الواجهة. */
+export async function collectMatching(filters: ExportFilters): Promise<Row[]> {
+  const ref = refDate(filters.asOf);
+  const tree = await buildTree();
+  const criteria: FilterCriteria = {
+    gender: filters.gender ?? null,
+    minAge: filters.minAge ?? null,
+    maxAge: filters.maxAge ?? null,
+    lifeStatus: filters.lifeStatus ?? null,
+    residence: filters.residence ?? null,
+    includeUnknownAge: filters.includeUnknownAge ?? false,
+    now: ref,
+  };
+
+  const matchIds = tree.nodes
+    .filter((n) =>
+      matchesFilters(
+        {
+          gender: n.gender,
+          birthDate: n.birthDate,
+          lifeStatus: n.lifeStatus,
+          deathDate: n.deathDate,
+          residence: n.residence,
+        },
+        criteria,
+      ),
+    )
+    .map((n) => n.id);
+
+  if (matchIds.length === 0) return [];
+
+  const people = await prisma.person.findMany({
+    where: { id: { in: matchIds } },
+    include: {
+      asChildLinks: {
+        select: {
+          parentRole: true,
+          parent: { select: { fullName: true } },
+        },
+      },
+    },
+  });
+
+  // نحافظ على ترتيب الشجرة
+  const order = new Map(matchIds.map((id, i) => [id, i]));
+  people.sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0));
+
+  return people.map((p) => {
+    const father = p.asChildLinks.find((l) => l.parentRole === "FATHER");
+    const mother = p.asChildLinks.find((l) => l.parentRole === "MOTHER");
+    return {
+      fullName: p.fullName,
+      firstName: p.firstName,
+      fatherName: p.fatherName,
+      grandfatherName: p.grandfatherName,
+      familyName: p.familyName,
+      nationalId: p.nationalId,
+      birthDate: p.birthDate,
+      lifeStatus: p.lifeStatus,
+      deathDate: p.deathDate,
+      phone: p.phone,
+      residence: p.residence,
+      gender: p.gender,
+      ageAtRef: ageAt(p.birthDate, p.lifeStatus, p.deathDate, ref),
+      fatherRel: father?.parent.fullName ?? null,
+      motherRel: mother?.parent.fullName ?? null,
+    };
+  });
+}
+
+function cellValue(row: Row, key: string): string | number {
+  switch (key) {
+    case "fullName": return row.fullName;
+    case "firstName": return row.firstName ?? "";
+    case "fatherName": return row.fatherName ?? "";
+    case "grandfatherName": return row.grandfatherName ?? "";
+    case "familyName": return row.familyName ?? "";
+    case "nationalId": return row.nationalId ?? "";
+    case "birthDate": return formatDateAr(row.birthDate) ?? "";
+    case "age": return row.ageAtRef ?? "";
+    case "gender": return genderLabel(row.gender);
+    case "lifeStatus": return row.lifeStatus === "ALIVE" ? "حي" : "متوفى";
+    case "phone": return row.phone ?? "";
+    case "residence": return row.residence ?? "";
+    case "fatherRel": return row.fatherRel ?? "";
+    case "motherRel": return row.motherRel ?? "";
+    default: return "";
+  }
+}
+
+function filtersSummary(filters: ExportFilters): string[] {
+  const s: string[] = [];
+  if (filters.gender) s.push(`الجنس: ${genderLabel(filters.gender)}`);
+  if (filters.lifeStatus)
+    s.push(`الحالة: ${filters.lifeStatus === "ALIVE" ? "حي" : "متوفى"}`);
+  if (filters.minAge != null) s.push(`العمر من: ${filters.minAge}`);
+  if (filters.maxAge != null) s.push(`العمر إلى: ${filters.maxAge}`);
+  if (filters.residence) s.push(`الإقامة: ${filters.residence}`);
+  if (filters.includeUnknownAge) s.push("يشمل مجهولي العمر");
+  return s;
+}
+
+export async function generateXlsx(
+  rows: Row[],
+  columns: string[],
+  filters: ExportFilters,
+): Promise<Buffer> {
+  const wb = new ExcelJS.Workbook();
+  wb.creator = "شجرة العائلة";
+
+  const ws = wb.addWorksheet("الأشخاص", {
+    views: [{ rightToLeft: true, state: "frozen", ySplit: 1 }],
+  });
+
+  ws.columns = columns.map((key) => ({
+    header: COLUMN_LABELS[key] ?? key,
+    key,
+    width: key === "fullName" ? 28 : key === "residence" ? 16 : 14,
+  }));
+
+  // تنسيق صف الترويسة
+  const header = ws.getRow(1);
+  header.font = { bold: true, color: { argb: "FFFFFFFF" } };
+  header.alignment = { horizontal: "center", vertical: "middle" };
+  header.height = 22;
+  header.eachCell((c) => {
+    c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF2A6F53" } };
+    c.border = { bottom: { style: "thin", color: { argb: "FF999999" } } };
+  });
+
+  for (const row of rows) {
+    const values: Record<string, string | number> = {};
+    for (const key of columns) values[key] = cellValue(row, key);
+    ws.addRow(values);
+  }
+
+  if (rows.length > 0) {
+    ws.autoFilter = {
+      from: { row: 1, column: 1 },
+      to: { row: 1, column: columns.length },
+    };
+  }
+
+  // ورقة معلومات التصدير
+  const info = wb.addWorksheet("معلومات التصدير", {
+    views: [{ rightToLeft: true }],
+  });
+  info.columns = [{ width: 22 }, { width: 40 }];
+  const ref = refDate(filters.asOf);
+  info.addRow(["عدد النتائج", rows.length]);
+  info.addRow(["التاريخ المرجعي للعمر", formatDateAr(ref) ?? ""]);
+  const summary = filtersSummary(filters);
+  info.addRow(["الفلاتر", summary.length ? summary.join(" | ") : "بلا فلاتر"]);
+  info.getColumn(1).font = { bold: true };
+
+  const buf = await wb.xlsx.writeBuffer();
+  return Buffer.from(buf);
+}
+
+export function generateCsv(rows: Row[], columns: string[]): Buffer {
+  const esc = (v: string | number) => {
+    const s = String(v ?? "");
+    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  const lines: string[] = [];
+  lines.push(columns.map((k) => esc(COLUMN_LABELS[k] ?? k)).join(","));
+  for (const row of rows) {
+    lines.push(columns.map((k) => esc(cellValue(row, k))).join(","));
+  }
+  // BOM لضمان عرض العربية في Excel
+  return Buffer.from("﻿" + lines.join("\r\n"), "utf-8");
+}

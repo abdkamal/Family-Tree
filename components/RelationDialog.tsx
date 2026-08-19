@@ -33,9 +33,10 @@ interface Props {
   anchor: RelationAnchor | null;
   onClose: () => void;
   onDone: (focusId?: string) => void;
+  onBulk?: (anchor: RelationAnchor) => void;
 }
 
-export function RelationDialog({ open, anchor, onClose, onDone }: Props) {
+export function RelationDialog({ open, anchor, onClose, onDone, onBulk }: Props) {
   const toast = useToast();
   const [step, setStep] = useState<"menu" | "mode" | "new" | "existing">("menu");
   const [option, setOption] = useState<Option | null>(null);
@@ -197,6 +198,14 @@ export function RelationDialog({ open, anchor, onClose, onDone }: Props) {
                 </button>
               ))}
             </div>
+            {onBulk && (
+              <button
+                onClick={() => onBulk(anchor)}
+                className="mt-2 w-full rounded-xl border border-brand-200 bg-brand-50/50 px-3 py-2.5 text-sm font-medium text-brand-700 hover:bg-brand-50"
+              >
+                + إضافة عدة أبناء دفعة واحدة
+              </button>
+            )}
           </div>
           <div>
             <p className="mb-2 text-xs font-medium text-[var(--text-muted)]">

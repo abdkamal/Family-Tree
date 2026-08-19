@@ -11,6 +11,8 @@ export interface TreeFilters {
   lifeStatus: "" | "ALIVE" | "DECEASED";
   residence: string;
   includeUnknownAge: boolean;
+  /** حساب العمر في هذا التاريخ (YYYY-MM-DD)، فارغ = اليوم. */
+  asOf: string;
   mode: "lineage" | "matches";
 }
 
@@ -21,6 +23,7 @@ export const emptyFilters: TreeFilters = {
   lifeStatus: "",
   residence: "",
   includeUnknownAge: false,
+  asOf: "",
   mode: "lineage",
 };
 
@@ -173,6 +176,20 @@ export function FiltersPanel({
           />
           تضمين من أعمارهم غير معروفة
         </label>
+
+        <div>
+          <Label htmlFor="asOf">العمر في تاريخ (اختياري)</Label>
+          <Input
+            id="asOf"
+            type="date"
+            value={value.asOf}
+            onChange={(e) => set("asOf", e.target.value)}
+            className="ltr-nums"
+          />
+          <p className="mt-1 text-xs text-[var(--text-muted)]">
+            يُحسب العمر في هذا التاريخ بدل اليوم (مثل قوائم أهلية بتاريخ محدّد).
+          </p>
+        </div>
 
         <div>
           <Label>طريقة العرض</Label>

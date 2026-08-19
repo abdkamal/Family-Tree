@@ -7,8 +7,12 @@ import {
   createChildOf,
   addSpouse,
   addSibling,
+  detachBranch,
 } from "@/lib/relations";
 import { archivePerson, restorePerson } from "@/lib/archive";
+import { buildTree } from "@/lib/tree-service";
+import { bulkCreateChildren } from "@/lib/bulk";
+import { hardDeletePerson } from "@/lib/delete";
 
 async function clean() {
   await prisma.parentChild.deleteMany();
@@ -172,6 +176,146 @@ describe("Structured names", () => {
     );
     const row = await prisma.person.findUnique({ where: { id: p.id } });
     expect(row?.fullName).toBe("مصطفى أبو عقول");
+  });
+});
+
+describe("Multiple roots (forest)", () => {
+  it("يسمح بعدة جذور فروع ويعرضها في الغابة", async () => {
+    const a = await createPerson(base({ firstName: "مصطفى" }), { isBranchRoot: true });
+    await createChildOf(a.id, base({ firstName: "أحمد" }));
+    const b = await createPerson(base({ firstName: "محمود" }), { isBranchRoot: true });
+    await createChildOf(b.id, base({ firstName: "خالد" }));
+
+    const tree = await buildTree();
+    const rootIds = tree.roots.map((r) => r.id).sort();
+    expect(rootIds).toEqual([a.id, b.id].sort());
+    // الغابة تشمل الجذرين وأبناءهما (4 عقد) بلا حواف بين الجذرين
+    expect(tree.nodes.length).toBe(4);
+  });
+
+  it("الأزواج (بلا جذر فرع) لا يظهرون في الشجرة", async () => {
+    const a = await createPerson(base({ firstName: "زوج", gender: "MALE" }), {
+      isBranchRoot: true,
+    });
+    // زوجة: تُنشأ بلا isBranchRoot عبر createPerson العادي + علاقة زواج
+    const w = await createPerson(base({ firstName: "زوجة", gender: "FEMALE" }));
+    await addSpouse(a.id, w.id);
+    const tree = await buildTree();
+    expect(tree.nodes.some((n) => n.id === w.id)).toBe(false);
+    expect(tree.nodes.some((n) => n.id === a.id)).toBe(true);
+  });
+});
+
+describe("Merge & detach branches", () => {
+  it("دمج فرع تحت شخص ينقل الجذر ويُلغي استقلاله", async () => {
+    const main = await createPerson(base({ firstName: "محمد" }), { isBranchRoot: true });
+    const branch = await createPerson(base({ firstName: "محمود" }), {
+      isBranchRoot: true,
+    });
+    await createChildOf(branch.id, base({ firstName: "خالد" }));
+    // اربط محمود كابن لمحمد مع جعله أبًا شجريًا
+    await addParent(branch.id, main.id, { setAsTreeParent: true });
+    const row = await prisma.person.findUnique({ where: { id: branch.id } });
+    expect(row?.treeParentId).toBe(main.id);
+    expect(row?.isBranchRoot).toBe(false);
+    // ذرية محمود بقيت
+    const tree = await buildTree();
+    expect(tree.nodes.some((n) => n.fullName.includes("خالد"))).toBe(true);
+  });
+
+  it("فك الفرع يجعله جذرًا مستقلًا دون حذف ذريته", async () => {
+    const dad = await createPerson(base({ firstName: "أب" }), { isBranchRoot: true });
+    const { id: sonId } = await createChildOf(dad.id, base({ firstName: "ابن" }));
+    await createChildOf(sonId, base({ firstName: "حفيد" }));
+    await detachBranch(sonId);
+    const row = await prisma.person.findUnique({ where: { id: sonId } });
+    expect(row?.treeParentId).toBeNull();
+    expect(row?.isBranchRoot).toBe(true);
+    const grand = await prisma.person.findFirst({ where: { firstName: "حفيد" } });
+    expect(grand?.treeParentId).toBe(sonId); // الذرية سليمة
+  });
+});
+
+describe("Bulk children", () => {
+  it("ينشئ عدة أبناء بمعاملة واحدة مع وراثة الاسم", async () => {
+    const dad = await createPerson(
+      base({ firstName: "أحمد", fatherName: "مصطفى", familyName: "أبو عقول" }),
+      { isBranchRoot: true },
+    );
+    const { ids } = await bulkCreateChildren({
+      parentId: dad.id,
+      shared: { fatherName: "أحمد", grandfatherName: "مصطفى", familyName: "أبو عقول" },
+      children: [
+        base({ firstName: "محمد" }),
+        base({ firstName: "فاطمة", gender: "FEMALE" }),
+      ],
+    });
+    expect(ids.length).toBe(2);
+    const moh = await prisma.person.findFirst({ where: { firstName: "محمد" } });
+    expect(moh?.fullName).toBe("محمد أحمد مصطفى أبو عقول");
+    expect(moh?.treeParentId).toBe(dad.id);
+    const link = await prisma.parentChild.findFirst({
+      where: { parentId: dad.id, childId: moh!.id },
+    });
+    expect(link).not.toBeNull();
+  });
+
+  it("يتراجع عن الدفعة كاملة عند رقم هوية مكرّر", async () => {
+    const dad = await createPerson(base({ firstName: "أب" }), { isBranchRoot: true });
+    await createPerson(base({ firstName: "موجود", nationalId: "555" }));
+    const before = await prisma.person.count();
+    await expect(
+      bulkCreateChildren({
+        parentId: dad.id,
+        children: [
+          base({ firstName: "أول" }),
+          base({ firstName: "ثاني", nationalId: "555" }),
+          base({ firstName: "ثالث" }),
+        ],
+      }),
+    ).rejects.toThrow();
+    const after = await prisma.person.count();
+    expect(after).toBe(before); // لم يُنشأ أي طفل
+  });
+
+  it("يمنع رقم هوية مكرّر داخل نفس الدفعة", async () => {
+    const dad = await createPerson(base({ firstName: "أب" }), { isBranchRoot: true });
+    await expect(
+      bulkCreateChildren({
+        parentId: dad.id,
+        children: [
+          base({ firstName: "أ", nationalId: "777" }),
+          base({ firstName: "ب", nationalId: "777" }),
+        ],
+      }),
+    ).rejects.toThrow(/مكرّر/);
+  });
+});
+
+describe("Hard delete", () => {
+  it("حذف شخص لا يحذف أقاربه، ويعيد ربط أبنائه كجذور مستقلة", async () => {
+    const dad = await createPerson(base({ firstName: "والد" }), { isBranchRoot: true });
+    const { id: c1 } = await createChildOf(dad.id, base({ firstName: "ابن1" }));
+    const { id: c2 } = await createChildOf(dad.id, base({ firstName: "ابن2" }));
+    await hardDeletePerson(dad.id, {});
+    // الأب حُذف، الأبناء بقوا وأصبحوا جذورًا مستقلة
+    expect(await prisma.person.findUnique({ where: { id: dad.id } })).toBeNull();
+    const r1 = await prisma.person.findUnique({ where: { id: c1 } });
+    const r2 = await prisma.person.findUnique({ where: { id: c2 } });
+    expect(r1?.treeParentId).toBeNull();
+    expect(r1?.isBranchRoot).toBe(true);
+    expect(r2?.isBranchRoot).toBe(true);
+  });
+
+  it("حذف الزوجة يبقي الزوج والأبناء", async () => {
+    const husband = await createPerson(base({ firstName: "زوج" }), { isBranchRoot: true });
+    const wife = await createPerson(base({ firstName: "زوجة", gender: "FEMALE" }));
+    await addSpouse(husband.id, wife.id);
+    await createChildOf(husband.id, base({ firstName: "ابن" }));
+    await hardDeletePerson(wife.id, {});
+    expect(await prisma.person.findUnique({ where: { id: wife.id } })).toBeNull();
+    expect(await prisma.person.findUnique({ where: { id: husband.id } })).not.toBeNull();
+    expect(await prisma.person.findFirst({ where: { firstName: "ابن" } })).not.toBeNull();
   });
 });
 

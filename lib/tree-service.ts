@@ -1,5 +1,5 @@
 import { prisma } from "./db";
-import { computeAge, yearsBetween } from "./age";
+import { computeAge, yearsBetween, toISODate } from "./age";
 import type { Gender } from "./labels";
 
 export interface TreeNode {
@@ -10,6 +10,9 @@ export interface TreeNode {
   ageLabel: string;
   /** العمر الفعّال للفلترة (عمر الوفاة للمتوفى)، أو null إن كان مجهولًا. */
   age: number | null;
+  /** تواريخ ISO لحساب العمر في تاريخ مرجعي على العميل (الفلاتر). */
+  birthDate: string | null;
+  deathDate: string | null;
   residence: string | null;
   photoId: string | null;
   childCount: number;
@@ -30,14 +33,23 @@ function effectiveAge(
   return yearsBetween(birthDate, now);
 }
 
+export interface BranchInfo {
+  id: string;
+  fullName: string;
+  isPrimary: boolean;
+}
+
 export interface TreePayload {
   nodes: TreeNode[];
+  /** الجذر الأساسي (نقطة البداية الافتراضية). */
   rootId: string | null;
+  /** جذور جميع الفروع المستقلة (للتنقّل والاختيار). */
+  roots: BranchInfo[];
 }
 
 /**
- * يبني حمولة الشجرة: فقط البيانات اللازمة للرسم. الحواف تُشتق من treeParentId.
- * يشمل الأشخاص غير المؤرشفين فقط.
+ * يبني حمولة الشجرة كـ"غابة": كل جذور الفروع المستقلة وذريّتها عبر treeParentId.
+ * يستبعد الأزواج/غير المرتبطين (ليسوا جذور فروع ولا لهم أب شجري).
  */
 export async function buildTree(): Promise<TreePayload> {
   const people = await prisma.person.findMany({
@@ -52,13 +64,12 @@ export async function buildTree(): Promise<TreePayload> {
       residence: true,
       photoId: true,
       treeParentId: true,
+      isBranchRoot: true,
     },
   });
   const now = new Date();
 
-  const byId = new Map(people.map((p) => [p.id, p] as const));
-
-  // عدّ الأبناء الشجريين + خريطة الأبناء لكل أب
+  // خريطة الأبناء لكل أب شجري
   const childrenByParent = new Map<string, string[]>();
   for (const p of people) {
     if (p.treeParentId) {
@@ -68,31 +79,53 @@ export async function buildTree(): Promise<TreePayload> {
     }
   }
 
-  // تحديد الجذر
   const settings = await prisma.appSettings.findUnique({ where: { id: 1 } });
-  let rootId = settings?.rootPersonId ?? null;
-  if (!rootId || !byId.has(rootId)) {
-    const candidate = people
-      .filter((p) => !p.treeParentId)
-      .sort((a, b) => a.fullName.localeCompare(b.fullName, "ar"))[0];
-    rootId = candidate?.id ?? people[0]?.id ?? null;
+  const primaryId = settings?.rootPersonId ?? null;
+
+  // جذور الفروع = الأشخاص المعلَّمون كجذور فرع (+ الجذر الأساسي احتياطًا)
+  const branchRoots = people.filter(
+    (p) => p.isBranchRoot || p.id === primaryId,
+  );
+  // إن لم توجد جذور معلّمة إطلاقًا، اعتبر كل من بلا أب شجري جذرًا (توافق قديم)
+  const rootSeeds =
+    branchRoots.length > 0
+      ? branchRoots
+      : people.filter((p) => !p.treeParentId);
+
+  // الغابة = كل الجذور وذريّتها
+  const forest = new Set<string>();
+  const stack = rootSeeds.map((r) => r.id);
+  while (stack.length) {
+    const cur = stack.pop()!;
+    if (forest.has(cur)) continue;
+    forest.add(cur);
+    for (const c of childrenByParent.get(cur) ?? []) stack.push(c);
   }
 
-  // الشجرة = الجذر وذريّته فقط عبر treeParentId.
-  // هذا يستبعد الأزواج والأشخاص غير المرتبطين من الرسم (يبقون في البحث/التفاصيل).
-  const subtree = new Set<string>();
-  if (rootId) {
-    const stack = [rootId];
-    while (stack.length) {
-      const cur = stack.pop()!;
-      if (subtree.has(cur)) continue;
-      subtree.add(cur);
-      for (const c of childrenByParent.get(cur) ?? []) stack.push(c);
-    }
+  // الجذر الأساسي الافتراضي
+  let rootId = primaryId && forest.has(primaryId) ? primaryId : null;
+  if (!rootId) {
+    const candidate = rootSeeds
+      .slice()
+      .sort((a, b) => a.fullName.localeCompare(b.fullName, "ar"))[0];
+    rootId = candidate?.id ?? null;
   }
+
+  // قائمة الفروع (الجذور)
+  const roots: BranchInfo[] = rootSeeds
+    .map((r) => ({
+      id: r.id,
+      fullName: r.fullName,
+      isPrimary: r.id === rootId,
+    }))
+    .sort((a, b) => {
+      if (a.isPrimary) return -1;
+      if (b.isPrimary) return 1;
+      return a.fullName.localeCompare(b.fullName, "ar");
+    });
 
   const nodes: TreeNode[] = people
-    .filter((p) => subtree.has(p.id))
+    .filter((p) => forest.has(p.id))
     .map((p) => ({
       id: p.id,
       fullName: p.fullName,
@@ -104,11 +137,13 @@ export async function buildTree(): Promise<TreePayload> {
         deathDate: p.deathDate,
       }).label,
       age: effectiveAge(p.birthDate, p.lifeStatus, p.deathDate, now),
+      birthDate: toISODate(p.birthDate),
+      deathDate: toISODate(p.deathDate),
       residence: p.residence,
       photoId: p.photoId,
       childCount: (childrenByParent.get(p.id) ?? []).length,
       treeParentId: p.treeParentId,
     }));
 
-  return { nodes, rootId };
+  return { nodes, rootId, roots };
 }

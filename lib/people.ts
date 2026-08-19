@@ -76,6 +76,8 @@ async function assertNationalIdUnique(
 
 export interface CreatePersonOptions {
   treeParentId?: string | null;
+  /** يجعل الشخص جذر فرع مستقل في الشجرة (بلا أب شجري). */
+  isBranchRoot?: boolean;
 }
 
 export async function createPerson(
@@ -86,7 +88,11 @@ export async function createPerson(
   const data = toPersonData(input);
   await assertNationalIdUnique(db, data.nationalId);
   return db.person.create({
-    data: { ...data, treeParentId: opts.treeParentId ?? null },
+    data: {
+      ...data,
+      treeParentId: opts.treeParentId ?? null,
+      isBranchRoot: opts.isBranchRoot ?? false,
+    },
   });
 }
 

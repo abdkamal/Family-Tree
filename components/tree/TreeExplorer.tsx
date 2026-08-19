@@ -21,8 +21,9 @@ import {
   Maximize2,
   ChevronsDownUp,
   ChevronsUpDown,
-  Home,
   Plus,
+  Download,
+  GitBranch,
 } from "lucide-react";
 import { PersonNode, type PersonNodeData } from "./PersonNode";
 import { layoutTree, NODE_WIDTH, NODE_HEIGHT } from "./elk-layout";
@@ -35,15 +36,29 @@ import {
 } from "@/components/FiltersPanel";
 import { PersonDrawer } from "@/components/PersonDrawer";
 import { RelationDialog, type RelationAnchor } from "@/components/RelationDialog";
+import { ExportDialog } from "@/components/ExportDialog";
+import { BulkAddDialog } from "@/components/BulkAddDialog";
 import { Modal } from "@/components/ui/Modal";
 import { PersonForm, type PersonPayload } from "@/components/PersonForm";
 import { Button } from "@/components/ui/Button";
 import { useToast } from "@/components/ui/Toast";
 import { useUser } from "@/components/UserProvider";
 import { api } from "@/lib/client-api";
+import { yearsBetween } from "@/lib/age";
 import type { TreePayload, TreeNode } from "@/lib/tree-service";
 
 const nodeTypes = { person: PersonNode };
+
+/** العمر الفعّال عند التاريخ المرجعي (أو اليوم)، من تواريخ العقدة. */
+function effectiveAgeAt(n: TreeNode, asOf: string): number | null {
+  if (!n.birthDate) return null;
+  const ref = asOf ? new Date(asOf + "T00:00:00.000Z") : new Date();
+  if (n.lifeStatus === "DECEASED") {
+    if (!n.deathDate) return null;
+    return yearsBetween(n.birthDate, n.deathDate);
+  }
+  return yearsBetween(n.birthDate, ref);
+}
 
 function matchesNode(n: TreeNode, f: TreeFilters): boolean {
   if (f.gender && n.gender !== f.gender) return false;
@@ -52,9 +67,10 @@ function matchesNode(n: TreeNode, f: TreeFilters): boolean {
   const min = f.minAge === "" ? null : Number(f.minAge);
   const max = f.maxAge === "" ? null : Number(f.maxAge);
   if (min != null || max != null) {
-    if (n.age == null) return f.includeUnknownAge;
-    if (min != null && n.age < min) return false;
-    if (max != null && n.age > max) return false;
+    const age = effectiveAgeAt(n, f.asOf);
+    if (age == null) return f.includeUnknownAge;
+    if (min != null && age < min) return false;
+    if (max != null && age > max) return false;
   }
   return true;
 }
@@ -165,6 +181,9 @@ function InnerTree() {
   const [anchor, setAnchor] = useState<RelationAnchor | null>(null);
   const [relationOpen, setRelationOpen] = useState(false);
   const [createRootOpen, setCreateRootOpen] = useState(false);
+  const [branchOpen, setBranchOpen] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [bulkAnchor, setBulkAnchor] = useState<RelationAnchor | null>(null);
   const [positions, setPositions] = useState<Map<string, { x: number; y: number }>>(
     new Map(),
   );
@@ -328,13 +347,16 @@ function InnerTree() {
     reload();
   }
 
-  async function createRoot(payload: PersonPayload) {
+  // إنشاء شخص مستقل (الجد الأكبر أو فرع مستقل) — كلاهما يستدعي POST /api/v1/people
+  async function createStandalone(payload: PersonPayload, isBranch: boolean) {
     const res = await api.post<{ id: string }>("/api/v1/people", payload);
-    toast.show("تمت إضافة الجد الأكبر", "success");
+    toast.show(isBranch ? "تمت إضافة الفرع" : "تمت إضافة الجد الأكبر", "success");
     setCreateRootOpen(false);
+    setBranchOpen(false);
     await reload();
     firstFit.current = false;
-    // نركّز على الجذر دون فتح التفاصيل (يظهر زر + مباشرة)
+    setFocusRootId(null);
+    // نركّز على الجذر الجديد دون فتح التفاصيل (يظهر زر + مباشرة)
     pendingFocus.current = res.id;
     setHighlightId(res.id);
     setTimeout(() => setHighlightId(null), 3400);
@@ -361,7 +383,26 @@ function InnerTree() {
         <div className="pointer-events-auto">
           <SearchBox onPick={(id) => focusOn(id, true)} />
         </div>
-        <div className="pointer-events-auto flex items-center gap-1.5">
+        <div className="pointer-events-auto flex flex-wrap items-center gap-1.5">
+          {data && data.roots.length > 1 && (
+            <select
+              aria-label="الفروع"
+              value={focusRootId ?? ""}
+              onChange={(e) => {
+                setFocusRootId(e.target.value || null);
+                firstFit.current = false;
+              }}
+              className="h-9 rounded-xl border bg-[var(--surface)] px-2 text-sm outline-none focus:border-brand-500"
+            >
+              <option value="">جميع الفروع</option>
+              {data.roots.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.isPrimary ? "الفرع الرئيسي — " : "فرع — "}
+                  {r.fullName}
+                </option>
+              ))}
+            </select>
+          )}
           <Button
             size="sm"
             variant="secondary"
@@ -371,6 +412,18 @@ function InnerTree() {
             <SlidersHorizontal className="h-4 w-4" />
             الفلاتر
           </Button>
+          {isAdmin && (
+            <Button size="sm" variant="secondary" onClick={() => setExportOpen(true)}>
+              <Download className="h-4 w-4" />
+              تصدير النتائج
+            </Button>
+          )}
+          {isAdmin && data && data.nodes.length > 0 && (
+            <Button size="sm" variant="secondary" onClick={() => setBranchOpen(true)}>
+              <GitBranch className="h-4 w-4" />
+              إضافة فرع مستقل
+            </Button>
+          )}
           <Button
             size="icon"
             variant="secondary"
@@ -395,23 +448,24 @@ function InnerTree() {
           >
             <ChevronsUpDown className="h-4 w-4" />
           </Button>
-          {focusRootId && (
-            <Button size="sm" variant="secondary" onClick={() => setFocusRootId(null)}>
-              <Home className="h-4 w-4" />
-              العودة إلى الجد الأكبر
-            </Button>
-          )}
         </div>
       </div>
 
-      {filtersActive(filters) && (
-        <div className="pointer-events-none absolute inset-x-0 top-16 z-10 flex justify-center">
-          <span className="pointer-events-auto rounded-full bg-brand-600 px-3 py-1 text-xs text-white shadow-card">
-            {filters.mode === "matches" ? "المطابقون فقط" : "إبراز المطابقين"} •{" "}
-            {vis?.matchSet.size ?? 0} مطابق
-          </span>
-        </div>
-      )}
+      {/* عدّاد النتائج دائمًا مرئي بجانب الفلاتر */}
+      <div className="pointer-events-none absolute inset-x-0 top-16 z-10 flex justify-center">
+        <span
+          className={
+            "pointer-events-auto rounded-full px-3 py-1 text-xs shadow-card " +
+            (filtersActive(filters)
+              ? "bg-brand-600 text-white"
+              : "border bg-[var(--surface)]")
+          }
+        >
+          {filtersActive(filters)
+            ? `${filters.mode === "matches" ? "المطابقون فقط" : "إبراز المطابقين"} • ${vis?.matchSet.size ?? 0} مطابق`
+            : `${vis?.matchSet.size ?? 0} شخص`}
+        </span>
+      </div>
 
       <ReactFlow
         nodes={nodes}
@@ -498,6 +552,10 @@ function InnerTree() {
         open={relationOpen}
         anchor={anchor}
         onClose={() => setRelationOpen(false)}
+        onBulk={(a) => {
+          setRelationOpen(false);
+          setBulkAnchor(a);
+        }}
         onDone={(focusId) => {
           setRelationOpen(false);
           onChanged();
@@ -507,12 +565,44 @@ function InnerTree() {
         }}
       />
 
+      <BulkAddDialog
+        anchor={bulkAnchor}
+        onClose={() => setBulkAnchor(null)}
+        onDone={(focusId) => {
+          setBulkAnchor(null);
+          onChanged();
+          if (focusId) setTimeout(() => focusOn(focusId), 300);
+        }}
+      />
+
+      <ExportDialog
+        open={exportOpen}
+        onClose={() => setExportOpen(false)}
+        filters={filters}
+        count={vis?.matchSet.size ?? 0}
+      />
+
       <Modal
         open={createRootOpen}
         onClose={() => setCreateRootOpen(false)}
         title="إضافة الجد الأكبر"
       >
-        <PersonForm submitLabel="إضافة" onSubmit={createRoot} />
+        <PersonForm
+          submitLabel="إضافة"
+          onSubmit={(p) => createStandalone(p, false)}
+        />
+      </Modal>
+
+      <Modal
+        open={branchOpen}
+        onClose={() => setBranchOpen(false)}
+        title="إضافة فرع مستقل"
+      >
+        <PersonForm
+          submitLabel="إضافة الفرع"
+          hint="سيظهر هذا الشخص كبداية فرع مستقل، دون ربطه بالجد الأكبر."
+          onSubmit={(p) => createStandalone(p, true)}
+        />
       </Modal>
     </div>
   );

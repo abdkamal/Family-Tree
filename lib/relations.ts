@@ -93,12 +93,41 @@ async function linkParentChild(
 }
 
 /** إضافة والد (موجود) لشخص. الدور يُشتق من جنس الوالد. */
-export async function addParent(personId: string, parentId: string) {
+/**
+ * إضافة والد لشخص. مع setAsTreeParent=true يصبح هذا الوالد هو الأب الشجري
+ * (يُستخدم لدمج فرع مستقل تحت أحد الأشخاص) فينتقل الشخص وذريّته تحته.
+ */
+export async function addParent(
+  personId: string,
+  parentId: string,
+  opts: { setAsTreeParent?: boolean } = {},
+) {
   return prisma.$transaction(async (tx) => {
     const parent = await getPerson(tx, parentId);
     await getPerson(tx, personId);
     const role = parentRoleFromGender(parent.gender);
-    return linkParentChild(tx, parentId, personId, role);
+    const link = await linkParentChild(tx, parentId, personId, role);
+    if (opts.setAsTreeParent) {
+      if (await treeChainReaches(tx, parentId, personId)) {
+        throw new AppError(
+          "لا يمكن ربط الفرع لأنه سيسبب دائرة في الشجرة",
+          409,
+        );
+      }
+      await tx.person.update({
+        where: { id: personId },
+        data: { treeParentId: parentId, isBranchRoot: false },
+      });
+    }
+    return link;
+  });
+}
+
+/** فك فرع: يجعل الشخص جذر فرع مستقل (بلا أب شجري) دون حذف ذريته. */
+export async function detachBranch(personId: string) {
+  return prisma.person.update({
+    where: { id: personId },
+    data: { treeParentId: null, isBranchRoot: true },
   });
 }
 
@@ -127,7 +156,7 @@ export async function addExistingChild(
       }
       await tx.person.update({
         where: { id: childId },
-        data: { treeParentId: parentId },
+        data: { treeParentId: parentId, isBranchRoot: false },
       });
     }
     return link;

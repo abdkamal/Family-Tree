@@ -57,6 +57,8 @@ model Person {
   notes          String?
   isArchived     Boolean    @default(false)
   archivedAt     DateTime?
+  // جذر فرع مستقل في الشجرة (بلا أب شجري). يميّز جذور الفروع عن الأزواج/غير المرتبطين.
+  isBranchRoot   Boolean    @default(false)
 
   // الأب/الأم الذي تظهر تحته هذه العقدة في رسم الشجرة (شجرة عرض حتمية)
   treeParentId String? @db.Uuid
@@ -82,6 +84,7 @@ model Person {
   @@index([lifeStatus])
   @@index([isArchived])
   @@index([treeParentId])
+  @@index([isBranchRoot])
 }
 
 model ParentChild {

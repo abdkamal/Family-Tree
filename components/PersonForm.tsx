@@ -5,7 +5,10 @@ import { Button } from "@/components/ui/Button";
 import { Input, Label, Textarea, FieldError } from "@/components/ui/Field";
 
 export interface PersonFormValues {
-  fullName: string;
+  firstName: string;
+  fatherName: string;
+  grandfatherName: string;
+  familyName: string;
   gender: "MALE" | "FEMALE";
   nationalId: string;
   birthDate: string;
@@ -17,7 +20,10 @@ export interface PersonFormValues {
 }
 
 const empty: PersonFormValues = {
-  fullName: "",
+  firstName: "",
+  fatherName: "",
+  grandfatherName: "",
+  familyName: "",
   gender: "MALE",
   nationalId: "",
   birthDate: "",
@@ -29,7 +35,10 @@ const empty: PersonFormValues = {
 };
 
 export interface PersonPayload {
-  fullName: string;
+  firstName: string;
+  fatherName: string | null;
+  grandfatherName: string | null;
+  familyName: string | null;
   gender: "MALE" | "FEMALE";
   nationalId: string | null;
   birthDate: string | null;
@@ -41,22 +50,31 @@ export interface PersonPayload {
 }
 
 export function toPayload(v: PersonFormValues): PersonPayload {
+  const t = (s: string) => s.replace(/\s+/g, " ").trim();
+  const orNull = (s: string) => (t(s).length > 0 ? t(s) : null);
   return {
-    fullName: v.fullName.trim(),
+    firstName: t(v.firstName),
+    fatherName: orNull(v.fatherName),
+    grandfatherName: orNull(v.grandfatherName),
+    familyName: orNull(v.familyName),
     gender: v.gender,
-    nationalId: v.nationalId.trim() || null,
+    nationalId: orNull(v.nationalId),
     birthDate: v.birthDate || null,
     lifeStatus: v.lifeStatus,
     deathDate: v.lifeStatus === "DECEASED" ? v.deathDate || null : null,
-    phone: v.phone.trim() || null,
-    residence: v.residence.trim() || null,
-    notes: v.notes.trim() || null,
+    phone: orNull(v.phone),
+    residence: orNull(v.residence),
+    notes: orNull(v.notes),
   };
 }
 
 interface Props {
   initial?: Partial<PersonFormValues>;
+  /** مفاتيح الحقول المعبّأة تلقائيًا من الأب (تظهر "تلقائي" حتى يعدّلها المستخدم). */
+  autofilledKeys?: Array<keyof PersonFormValues>;
   genderLocked?: boolean;
+  /** ملاحظة تظهر أعلى النموذج (مثل الاسم القديم أو اقتراح الأب). */
+  hint?: React.ReactNode;
   submitLabel?: string;
   onSubmit: (payload: PersonPayload) => Promise<void>;
   onCancel?: () => void;
@@ -64,23 +82,33 @@ interface Props {
 
 export function PersonForm({
   initial,
+  autofilledKeys = [],
   genderLocked,
+  hint,
   submitLabel = "حفظ",
   onSubmit,
   onCancel,
 }: Props) {
   const [v, setV] = useState<PersonFormValues>({ ...empty, ...initial });
+  const [auto, setAuto] = useState<Set<string>>(new Set(autofilledKeys as string[]));
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
   function set<K extends keyof PersonFormValues>(k: K, val: PersonFormValues[K]) {
     setV((prev) => ({ ...prev, [k]: val }));
+    if (auto.has(k as string)) {
+      setAuto((prev) => {
+        const n = new Set(prev);
+        n.delete(k as string);
+        return n;
+      });
+    }
   }
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
-    if (v.fullName.trim().length < 2) {
+    if (v.firstName.trim().length < 1) {
       setError("الاسم مطلوب");
       return;
     }
@@ -103,19 +131,52 @@ export function PersonForm({
     }
   }
 
+  const NameField = ({
+    k,
+    label,
+    required,
+    autoFocus,
+  }: {
+    k: keyof PersonFormValues;
+    label: string;
+    required?: boolean;
+    autoFocus?: boolean;
+  }) => (
+    <div>
+      <div className="mb-1.5 flex items-center gap-2">
+        <Label htmlFor={k} required={required}>
+          {label}
+        </Label>
+        {auto.has(k as string) && (
+          <span className="rounded-full bg-brand-50 px-1.5 py-0.5 text-[10px] text-brand-600">
+            تلقائي
+          </span>
+        )}
+      </div>
+      <Input
+        id={k}
+        value={v[k] as string}
+        onChange={(e) => set(k, e.target.value as PersonFormValues[typeof k])}
+        required={required}
+        autoFocus={autoFocus}
+      />
+    </div>
+  );
+
   return (
     <form onSubmit={submit} className="space-y-4" noValidate>
-      <div>
-        <Label htmlFor="fullName" required>
-          الاسم الكامل
-        </Label>
-        <Input
-          id="fullName"
-          value={v.fullName}
-          onChange={(e) => set("fullName", e.target.value)}
-          required
-          autoFocus
-        />
+      {hint && (
+        <div className="rounded-lg bg-[var(--surface-2)] px-3 py-2 text-xs text-[var(--text-muted)]">
+          {hint}
+        </div>
+      )}
+
+      {/* أجزاء الاسم */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <NameField k="firstName" label="الاسم" required autoFocus />
+        <NameField k="fatherName" label="الأب" />
+        <NameField k="grandfatherName" label="الجد" />
+        <NameField k="familyName" label="العائلة" />
       </div>
 
       <div>

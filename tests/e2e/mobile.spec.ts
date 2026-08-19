@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 import fs from "fs";
-import { login, expectNode, ADMIN_USER, ADMIN_PASS } from "./helpers";
+import { login, expectNode, fillNameParts, ADMIN_USER, ADMIN_PASS } from "./helpers";
 
 const SHOTS = "docs/screenshots";
 test.beforeAll(() => {
@@ -13,20 +13,20 @@ test("واجهة الهاتف تعمل — تسجيل الدخول وعرض ال
   const onboarding = page.getByRole("button", { name: "إضافة الجد الأكبر" });
   if (await onboarding.isVisible().catch(() => false)) {
     await onboarding.click();
-    await page.getByLabel("الاسم الكامل").fill("مصطفى أحمد");
+    await fillNameParts(page, { first: "مصطفى", family: "أبو عقول" });
     await page.getByRole("button", { name: "إضافة" }).click();
   }
-  await expectNode(page, "مصطفى أحمد");
+  await expectNode(page, "مصطفى أبو عقول");
   await page.screenshot({ path: `${SHOTS}/mobile-tree.png`, fullPage: true });
 
   // فتح التفاصيل كـ Bottom Sheet
   await page
-    .locator('[data-testid="person-node"]', { hasText: "مصطفى أحمد" })
+    .locator('[data-testid="person-node"]', { hasText: "مصطفى أبو عقول" })
     .first()
-    .getByText("مصطفى أحمد")
+    .getByText("مصطفى أبو عقول")
     .first()
     .click();
-  await expect(page.getByRole("heading", { name: "مصطفى أحمد" })).toBeVisible({
-    timeout: 15000,
-  });
+  await expect(
+    page.getByRole("heading", { name: "مصطفى أبو عقول" }),
+  ).toBeVisible({ timeout: 15000 });
 });

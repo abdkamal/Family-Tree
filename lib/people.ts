@@ -6,6 +6,7 @@ import {
   normalizePhone,
   normalizeNationalId,
 } from "./arabic";
+import { buildPersonDisplayName, normalizeNamePart } from "./names";
 import type { PersonInput } from "./validation";
 
 export type Db = Prisma.TransactionClient | typeof prisma;
@@ -19,9 +20,30 @@ export function parseDateOnly(s: string | null | undefined): Date | null {
 /** يبني بيانات prisma من مدخلات مُتحقَّق منها، مع تطبيع حقول البحث. */
 export function toPersonData(input: PersonInput) {
   const nationalId = normalizeNationalId(input.nationalId ?? null);
+  const firstName = normalizeNamePart(input.firstName);
+  const fatherName = normalizeNamePart(input.fatherName ?? null);
+  const grandfatherName = normalizeNamePart(input.grandfatherName ?? null);
+  const familyName = normalizeNamePart(input.familyName ?? null);
+  // الاسم المعروض مشتق من الأجزاء ويُخزَّن للقراءة السريعة.
+  const fullName = buildPersonDisplayName({
+    firstName,
+    fatherName,
+    grandfatherName,
+    familyName,
+  });
+  // البحث يشمل كل الأجزاء (مطبّعة) حتى يُطابق أي جزء منها.
+  const fullNameSearch = normalizeArabicName(
+    [firstName, fatherName, grandfatherName, familyName]
+      .filter(Boolean)
+      .join(" "),
+  );
   return {
-    fullName: input.fullName.trim(),
-    fullNameSearch: normalizeArabicName(input.fullName),
+    firstName,
+    fatherName,
+    grandfatherName,
+    familyName,
+    fullName,
+    fullNameSearch,
     gender: input.gender,
     nationalId,
     birthDate: parseDateOnly(input.birthDate ?? null),

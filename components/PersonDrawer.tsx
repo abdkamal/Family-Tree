@@ -239,6 +239,14 @@ export function PersonDrawer({
                 />
 
                 <div className="flex-1 overflow-y-auto p-4">
+                  {data.firstName && (
+                    <div className="mb-2 rounded-xl bg-[var(--surface-2)] p-2">
+                      <InfoRow label="الاسم" value={data.firstName} />
+                      <InfoRow label="الأب" value={data.fatherName} />
+                      <InfoRow label="الجد" value={data.grandfatherName} />
+                      <InfoRow label="العائلة" value={data.familyName} />
+                    </div>
+                  )}
                   <InfoRow label="رقم الهوية" value={data.nationalId} />
                   <InfoRow label="تاريخ الميلاد" value={data.birthDate} />
                   <InfoRow label="العمر" value={data.ageLabel} />
@@ -364,7 +372,10 @@ export function PersonDrawer({
         {data && (
           <PersonForm
             initial={{
-              fullName: data.fullName,
+              firstName: data.firstName ?? "",
+              fatherName: data.fatherName ?? "",
+              grandfatherName: data.grandfatherName ?? "",
+              familyName: data.familyName ?? "",
               gender: data.gender,
               nationalId: data.nationalId ?? "",
               birthDate: data.birthDateISO ?? "",
@@ -374,6 +385,14 @@ export function PersonDrawer({
               residence: data.residence ?? "",
               notes: data.notes ?? "",
             }}
+            hint={
+              !data.firstName && data.legacyFullName ? (
+                <>
+                  الاسم الحالي: <b>{data.legacyFullName}</b> — يرجى تقسيمه إلى
+                  الحقول أدناه (لن يتم التقسيم تلقائيًا).
+                </>
+              ) : undefined
+            }
             submitLabel="حفظ التعديلات"
             onSubmit={saveEdit}
             onCancel={() => setEditing(false)}

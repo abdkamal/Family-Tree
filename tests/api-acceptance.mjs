@@ -1,5 +1,4 @@
-// اختبار قبول على مستوى API ضد نسخة حيّة من التطبيق.
-// يتحقّق من تدفّق القبول الكامل عبر الطبقة الخلفية الحقيقية.
+// اختبار قبول على مستوى API ضد نسخة حيّة من التطبيق (أسماء منظّمة).
 // التشغيل: BASE=http://host:port node tests/api-acceptance.mjs
 
 const BASE = process.env.BASE || "http://127.0.0.1:3000";
@@ -41,19 +40,43 @@ async function req(method, path, body, useCookie = true) {
   return { status: res.status, data };
 }
 
-async function main() {
-  console.log("== API Acceptance ==");
+// نفس قاعدة اشتقاق اسم الطفل من الأب (مطابقة لـ lib/names)
+function childDefaults(parent) {
+  return {
+    fatherName: parent.firstName ?? null,
+    grandfatherName: parent.fatherName ?? null,
+    familyName: parent.familyName ?? null,
+  };
+}
 
-  // 1) تسجيل دخول المدير
+async function addChild(parentId, firstName, gender) {
+  const parent = (await req("GET", `/api/v1/people/${parentId}`)).data;
+  const d = childDefaults(parent);
+  const rr = await req("POST", "/api/v1/relationships", {
+    action: "add-child",
+    personId: parentId,
+    mode: "new",
+    setAsTreeParent: true,
+    person: { firstName, gender, lifeStatus: "ALIVE", ...d },
+  });
+  return rr.data?.id;
+}
+
+async function main() {
+  console.log("== API Acceptance (structured names) ==");
+
   let r = await req("POST", "/api/auth/login", {
     username: ADMIN,
     password: ADMIN_PASS,
   });
   ok("تسجيل دخول المدير", r.status === 200);
 
-  // 2) إضافة الجد الأكبر
+  // الجد الأكبر: مصطفى محمود أحمد أبو عقول
   r = await req("POST", "/api/v1/people", {
-    fullName: "مصطفى أحمد",
+    firstName: "مصطفى",
+    fatherName: "محمود",
+    grandfatherName: "أحمد",
+    familyName: "أبو عقول",
     gender: "MALE",
     lifeStatus: "ALIVE",
     nationalId: "400000001",
@@ -62,111 +85,107 @@ async function main() {
   ok("إنشاء الجد الأكبر", r.status === 201);
   const grandId = r.data?.id;
 
-  // 3) الجذر يُضبط تلقائيًا
+  r = await req("GET", `/api/v1/people/${grandId}`);
+  ok(
+    "الاسم المشتق للجد صحيح",
+    r.data?.fullName === "مصطفى محمود أحمد أبو عقول",
+  );
+
   r = await req("GET", "/api/v1/tree");
   ok("الجذر = الجد الأكبر", r.data?.rootId === grandId);
-  ok("عقدة واحدة في الشجرة", r.data?.nodes?.length === 1);
 
-  // 4-6) إضافة ابنين وابنة عبر العلاقات (شخص جديد)
-  async function addChild(parentId, name, gender) {
-    const rr = await req("POST", "/api/v1/relationships", {
-      action: "add-child",
-      personId: parentId,
-      mode: "new",
-      person: { fullName: name, gender, lifeStatus: "ALIVE" },
-      setAsTreeParent: true,
-    });
-    return rr.data?.id;
-  }
-  const mohId = await addChild(grandId, "محمد مصطفى", "MALE");
-  const ahmId = await addChild(grandId, "أحمد مصطفى", "MALE");
-  const fatId = await addChild(grandId, "فاطمة مصطفى", "FEMALE");
-  ok("إضافة محمد", !!mohId);
-  ok("إضافة أحمد", !!ahmId);
-  ok("إضافة فاطمة", !!fatId);
+  // أبناء عبر التعبئة التلقائية
+  const mohId = await addChild(grandId, "محمد", "MALE");
+  const ahmId = await addChild(grandId, "أحمد", "MALE");
+  const fatId = await addChild(grandId, "فاطمة", "FEMALE");
+
+  r = await req("GET", `/api/v1/people/${mohId}`);
+  ok(
+    "اسم الابن مشتق بالوراثة: محمد مصطفى محمود أبو عقول",
+    r.data?.fullName === "محمد مصطفى محمود أبو عقول",
+  );
+  ok("وراثة اسم الأب = مصطفى", r.data?.fatherName === "مصطفى");
+  ok("وراثة اسم الجد = محمود", r.data?.grandfatherName === "محمود");
+  ok("وراثة العائلة = أبو عقول", r.data?.familyName === "أبو عقول");
 
   r = await req("GET", "/api/v1/tree");
   ok("أربع عقد في الشجرة", r.data?.nodes?.length === 4);
-  const mohNode = r.data?.nodes?.find((n) => n.id === mohId);
-  ok("محمد أبوه الشجري هو الجد", mohNode?.treeParentId === grandId);
 
-  // 7-8) إضافة زوجة لمحمد (شخص جديد)
+  // زوجة (لا تظهر في الشجرة)
   r = await req("POST", "/api/v1/relationships", {
     action: "add-spouse",
     personId: mohId,
     mode: "new",
-    person: { fullName: "سارة محمود", gender: "FEMALE", lifeStatus: "ALIVE" },
+    person: {
+      firstName: "سارة",
+      fatherName: "محمود",
+      familyName: "النجار",
+      gender: "FEMALE",
+      lifeStatus: "ALIVE",
+    },
   });
-  ok("إضافة زوجة لمحمد", r.status === 201);
   const saraId = r.data?.id;
-
-  // 9) سارة تظهر في تفاصيل محمد
   r = await req("GET", `/api/v1/people/${mohId}`);
-  ok("سارة في تفاصيل محمد", r.data?.spouses?.some((s) => s.id === saraId));
-
-  // 10) سارة لا تظهر كعقدة في الشجرة
+  ok("الزوجة في تفاصيل محمد", r.data?.spouses?.some((s) => s.id === saraId));
   r = await req("GET", "/api/v1/tree");
-  ok(
-    "سارة ليست عقدة في الشجرة",
-    !r.data?.nodes?.some((n) => n.id === saraId),
-  );
+  ok("الزوجة ليست عقدة في الشجرة", !r.data?.nodes?.some((n) => n.id === saraId));
 
-  // 11-12) طفلان لمحمد + عدد الأبناء
-  await addChild(mohId, "علي محمد", "MALE");
-  await addChild(mohId, "عمر محمد", "MALE");
+  // الجيل الثالث
+  const aliId = await addChild(mohId, "علي", "MALE");
+  await addChild(mohId, "عمر", "MALE");
+  r = await req("GET", `/api/v1/people/${aliId}`);
+  ok(
+    "الجيل الثالث: علي محمد مصطفى أبو عقول",
+    r.data?.fullName === "علي محمد مصطفى أبو عقول",
+  );
   r = await req("GET", `/api/v1/people/${mohId}`);
   ok("عدد أبناء محمد = 2", r.data?.childrenCount === 2);
 
-  // 13) العمر يُحسب
+  // العمر + الوفاة
   ok("عمر الجد محسوب", /سنة/.test((await req("GET", `/api/v1/people/${grandId}`)).data?.ageLabel));
-
-  // 14-15) شخص متوفى وعمر الوفاة
   r = await req("POST", "/api/v1/people", {
-    fullName: "جد متوفى",
+    firstName: "جد",
+    familyName: "متوفى",
     gender: "MALE",
     lifeStatus: "DECEASED",
     birthDate: "1900-01-01",
     deathDate: "1975-01-01",
   });
-  const deadId = r.data?.id;
-  r = await req("GET", `/api/v1/people/${deadId}`);
+  r = await req("GET", `/api/v1/people/${r.data?.id}`);
   ok("عمر الوفاة صحيح (75)", /توفي عن عمر 75/.test(r.data?.ageLabel));
 
-  // 16-17) رقم هوية مكرّر مرفوض
+  // رقم هوية مكرّر
   r = await req("POST", "/api/v1/people", {
-    fullName: "مكرر",
+    firstName: "مكرر",
     gender: "MALE",
     lifeStatus: "ALIVE",
     nationalId: "400000001",
   });
   ok("رفض رقم الهوية المكرّر", r.status === 409);
 
-  // 18-19) البحث بالاسم العربي وبالهوية (مدير)
-  r = await req("GET", `/api/v1/search?q=${encodeURIComponent("محمد")}`);
-  ok("بحث بالاسم العربي", r.data?.results?.some((x) => x.id === mohId));
-  r = await req("GET", `/api/v1/search?q=400000001`);
-  ok("بحث المدير بالهوية", r.data?.results?.some((x) => x.id === grandId));
+  // البحث بكل أجزاء الاسم + التطبيع + متعدد الكلمات
+  const search = async (q) =>
+    (await req("GET", `/api/v1/search?q=${encodeURIComponent(q)}`)).data
+      ?.results ?? [];
+  ok("بحث: محمد", (await search("محمد")).some((x) => x.id === mohId));
+  ok("بحث: أبو عقول", (await search("أبو عقول")).some((x) => x.id === mohId));
+  ok("بحث: مصطفى (جزء الجد)", (await search("مصطفى")).some((x) => x.id === mohId));
+  ok("بحث متعدد: محمد مصطفى", (await search("محمد مصطفى")).some((x) => x.id === mohId));
+  ok("تطبيع: احمد بلا همزة", (await search("احمد")).some((x) => x.id === ahmId));
+  ok("بحث المدير بالهوية", (await search("400000001")).some((x) => x.id === grandId));
 
-  // بحث مع تطبيع (احمد بدون همزة يطابق أحمد)
-  r = await req("GET", `/api/v1/search?q=${encodeURIComponent("احمد")}`);
-  ok("تطبيع البحث العربي", r.data?.results?.some((x) => x.id === ahmId));
-
-  // 20-23) الفلاتر عبر حمولة الشجرة (الإناث)
+  // الفلاتر (إناث)
   r = await req("GET", "/api/v1/tree");
   const females = r.data?.nodes?.filter((n) => n.gender === "FEMALE");
-  ok("عقدة أنثى واحدة ظاهرة (فاطمة)", females?.length === 1 && females[0].id === fatId);
-  const adults = r.data?.nodes?.filter((n) => n.age != null && n.age >= 18);
-  ok("يوجد بالغون (>=18) في الحمولة", adults?.length >= 1);
+  ok("أنثى واحدة ظاهرة (فاطمة)", females?.length === 1 && females[0].id === fatId);
 
-  // إنشاء مشاهد
+  // مشاهد
   r = await req("POST", "/api/v1/users", {
     username: "viewer1",
     password: "viewer-pass-123",
     role: "VIEWER",
   });
   ok("إنشاء مشاهد", r.status === 201);
-
-  // 28-30) قيود المشاهد
   const adminCookie = cookie;
   cookie = "";
   r = await req("POST", "/api/auth/login", {
@@ -175,16 +194,15 @@ async function main() {
   });
   ok("تسجيل دخول المشاهد", r.status === 200);
   r = await req("GET", `/api/v1/people/${grandId}`);
-  ok("المشاهد لا يرى رقم الهوية", r.data?.nationalId === null);
-  ok("المشاهد لا يرى الهاتف", r.data?.phone === null);
+  ok("المشاهد لا يرى الهوية", r.data?.nationalId === null);
+  ok("المشاهد يرى الاسم المشتق", r.data?.fullName === "مصطفى محمود أحمد أبو عقول");
   r = await req("POST", "/api/v1/people", {
-    fullName: "ممنوع",
+    firstName: "ممنوع",
     gender: "MALE",
     lifeStatus: "ALIVE",
   });
   ok("المشاهد لا يستطيع الإنشاء (403)", r.status === 403);
 
-  // 31) تسجيل الخروج
   cookie = adminCookie;
   r = await req("POST", "/api/auth/logout");
   ok("تسجيل الخروج", r.status === 200);

@@ -18,33 +18,43 @@ export async function logout(page: Page) {
   await page.waitForURL(/\/login/, { timeout: 15000 });
 }
 
-export function node(page: Page, name: string) {
-  return page.locator('[data-testid="person-node"]', { hasText: name }).first();
+export function node(page: Page, displayName: string) {
+  return page
+    .locator('[data-testid="person-node"]', { hasText: displayName })
+    .first();
 }
 
-export async function expectNode(page: Page, name: string) {
-  await expect(node(page, name)).toBeVisible({ timeout: 15000 });
+export async function expectNode(page: Page, displayName: string) {
+  await expect(node(page, displayName)).toBeVisible({ timeout: 15000 });
 }
 
-export async function openPerson(page: Page, name: string) {
-  await node(page, name).getByText(name).first().click();
-  // ينتظر ظهور اللوحة الجانبية (عنوان الاسم)
-  await expect(page.getByRole("heading", { name })).toBeVisible({
+export async function openPerson(page: Page, displayName: string) {
+  await node(page, displayName).getByText(displayName).first().click();
+  await expect(page.getByRole("heading", { name: displayName })).toBeVisible({
     timeout: 15000,
   });
 }
 
-/** يضيف شخصًا جديدًا عبر زر + على عقدة والد. kind: ابن | ابنة | زوجة | زوج ... */
-export async function addNewViaNode(
-  page: Page,
-  parentName: string,
-  kind: string,
-  childName: string,
-) {
+/** يفتح نموذج "شخص جديد" عبر زر + على عقدة الأب لنوع محدّد (ابن/ابنة/...). */
+export async function openAddNew(page: Page, parentName: string, kind: string) {
   await node(page, parentName).getByTestId("node-add").click({ force: true });
   await page.getByRole("button", { name: kind, exact: true }).click();
   await page.getByRole("button", { name: "شخص جديد" }).click();
-  await page.getByLabel("الاسم الكامل").fill(childName);
-  await page.getByRole("button", { name: "إضافة" }).click();
-  await expectNode(page, childName);
+  await expect(page.getByLabel("الاسم", { exact: true })).toBeVisible({
+    timeout: 10000,
+  });
+}
+
+export async function fillNameParts(
+  page: Page,
+  parts: { first?: string; father?: string; grand?: string; family?: string },
+) {
+  if (parts.first !== undefined)
+    await page.getByLabel("الاسم", { exact: true }).fill(parts.first);
+  if (parts.father !== undefined)
+    await page.getByLabel("الأب", { exact: true }).fill(parts.father);
+  if (parts.grand !== undefined)
+    await page.getByLabel("الجد", { exact: true }).fill(parts.grand);
+  if (parts.family !== undefined)
+    await page.getByLabel("العائلة", { exact: true }).fill(parts.family);
 }

@@ -12,13 +12,24 @@ export const genderSchema = z.enum(["MALE", "FEMALE"], {
 });
 export const lifeStatusSchema = z.enum(["ALIVE", "DECEASED"]);
 
+const optionalNamePart = z
+  .string()
+  .trim()
+  .max(150, "هذا الجزء من الاسم طويل جدًا")
+  .optional()
+  .nullable()
+  .transform((v) => (v && v.trim().length > 0 ? v.trim() : null));
+
 export const personCreateSchema = z
   .object({
-    fullName: z
+    firstName: z
       .string()
       .trim()
-      .min(2, "الاسم مطلوب (حرفان على الأقل)")
-      .max(120, "الاسم طويل جدًا"),
+      .min(1, "الاسم مطلوب")
+      .max(150, "الاسم طويل جدًا"),
+    fatherName: optionalNamePart,
+    grandfatherName: optionalNamePart,
+    familyName: optionalNamePart,
     gender: genderSchema,
     nationalId: z
       .string()

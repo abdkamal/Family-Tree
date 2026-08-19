@@ -21,7 +21,10 @@ async function clean() {
 }
 
 const base = (over: Partial<Parameters<typeof createPerson>[0]> = {}) => ({
-  fullName: "شخص",
+  firstName: "شخص",
+  fatherName: null,
+  grandfatherName: null,
+  familyName: null,
   gender: "MALE" as const,
   lifeStatus: "ALIVE" as const,
   nationalId: null,
@@ -43,20 +46,20 @@ afterAll(async () => {
 
 describe("Person + constraints", () => {
   it("يولّد UUID كمفتاح", async () => {
-    const p = await createPerson(base({ fullName: "جد" }));
+    const p = await createPerson(base({ firstName: "جد" }));
     expect(p.id).toMatch(/^[0-9a-f-]{36}$/i);
   });
 
   it("رقم الهوية فريد عند وجوده", async () => {
-    await createPerson(base({ fullName: "أ", nationalId: "111" }));
+    await createPerson(base({ firstName: "أ", nationalId: "111" }));
     await expect(
-      createPerson(base({ fullName: "ب", nationalId: "111" })),
+      createPerson(base({ firstName: "ب", nationalId: "111" })),
     ).rejects.toThrow(/مستخدم/);
   });
 
   it("يسمح بعدة أشخاص بلا رقم هوية", async () => {
-    await createPerson(base({ fullName: "أ", nationalId: null }));
-    await createPerson(base({ fullName: "ب", nationalId: null }));
+    await createPerson(base({ firstName: "أ", nationalId: null }));
+    await createPerson(base({ firstName: "ب", nationalId: null }));
     const c = await prisma.person.count();
     expect(c).toBe(2);
   });
@@ -64,38 +67,38 @@ describe("Person + constraints", () => {
 
 describe("Parent/Child constraints", () => {
   it("يمنع العلاقة المكرّرة", async () => {
-    const dad = await createPerson(base({ fullName: "أب" }));
-    const son = await createPerson(base({ fullName: "ابن" }));
+    const dad = await createPerson(base({ firstName: "أب" }));
+    const son = await createPerson(base({ firstName: "ابن" }));
     await addExistingChild(dad.id, son.id);
     await expect(addExistingChild(dad.id, son.id)).rejects.toThrow(/موجودة/);
   });
 
   it("يمنع ربط الشخص بنفسه", async () => {
-    const p = await createPerson(base({ fullName: "أ" }));
+    const p = await createPerson(base({ firstName: "أ" }));
     await expect(addParent(p.id, p.id)).rejects.toThrow(/بنفسه/);
   });
 
   it("أب واحد كحد أقصى", async () => {
-    const son = await createPerson(base({ fullName: "ابن" }));
-    const dad1 = await createPerson(base({ fullName: "أب1", gender: "MALE" }));
-    const dad2 = await createPerson(base({ fullName: "أب2", gender: "MALE" }));
+    const son = await createPerson(base({ firstName: "ابن" }));
+    const dad1 = await createPerson(base({ firstName: "أب1", gender: "MALE" }));
+    const dad2 = await createPerson(base({ firstName: "أب2", gender: "MALE" }));
     await addParent(son.id, dad1.id);
     await expect(addParent(son.id, dad2.id)).rejects.toThrow(/أب/);
   });
 
   it("أم واحدة كحد أقصى", async () => {
-    const son = await createPerson(base({ fullName: "ابن" }));
-    const mom1 = await createPerson(base({ fullName: "أم1", gender: "FEMALE" }));
-    const mom2 = await createPerson(base({ fullName: "أم2", gender: "FEMALE" }));
+    const son = await createPerson(base({ firstName: "ابن" }));
+    const mom1 = await createPerson(base({ firstName: "أم1", gender: "FEMALE" }));
+    const mom2 = await createPerson(base({ firstName: "أم2", gender: "FEMALE" }));
     await addParent(son.id, mom1.id);
     await expect(addParent(son.id, mom2.id)).rejects.toThrow(/أم/);
   });
 
   it("يمنع دائرة النسب", async () => {
-    const grand = await createPerson(base({ fullName: "جد" }));
-    const dad = await createPerson(base({ fullName: "أب" }));
+    const grand = await createPerson(base({ firstName: "جد" }));
+    const dad = await createPerson(base({ firstName: "أب" }));
     await addExistingChild(grand.id, dad.id);
-    const me = await createPerson(base({ fullName: "أنا" }));
+    const me = await createPerson(base({ firstName: "أنا" }));
     await addExistingChild(dad.id, me.id);
     // محاولة جعل "أنا" والدًا لـ "جد" => دائرة
     await expect(addExistingChild(me.id, grand.id)).rejects.toThrow(/دائرة/);
@@ -104,20 +107,20 @@ describe("Parent/Child constraints", () => {
 
 describe("Spouse & Sibling", () => {
   it("يمنع تكرار الزوج", async () => {
-    const a = await createPerson(base({ fullName: "أ", gender: "MALE" }));
-    const b = await createPerson(base({ fullName: "ب", gender: "FEMALE" }));
+    const a = await createPerson(base({ firstName: "أ", gender: "MALE" }));
+    const b = await createPerson(base({ firstName: "ب", gender: "FEMALE" }));
     await addSpouse(a.id, b.id);
     await expect(addSpouse(b.id, a.id)).rejects.toThrow(/موجودة/);
   });
 
   it("يمنع الزواج من النفس", async () => {
-    const a = await createPerson(base({ fullName: "أ" }));
+    const a = await createPerson(base({ firstName: "أ" }));
     await expect(addSpouse(a.id, a.id)).rejects.toThrow(/بنفسه/);
   });
 
   it("يمنع تكرار الأخ الصريح", async () => {
-    const a = await createPerson(base({ fullName: "أ" }));
-    const b = await createPerson(base({ fullName: "ب" }));
+    const a = await createPerson(base({ firstName: "أ" }));
+    const b = await createPerson(base({ firstName: "ب" }));
     await addSibling(a.id, b.id);
     await expect(addSibling(b.id, a.id)).rejects.toThrow(/موجودة/);
   });
@@ -125,8 +128,8 @@ describe("Spouse & Sibling", () => {
 
 describe("Transactions & tree parent", () => {
   it("createChildOf يضبط الأب الشجري ويُنشئ العلاقة", async () => {
-    const dad = await createPerson(base({ fullName: "أب" }));
-    const { id } = await createChildOf(dad.id, base({ fullName: "ابن" }));
+    const dad = await createPerson(base({ firstName: "أب" }));
+    const { id } = await createChildOf(dad.id, base({ firstName: "ابن" }));
     const child = await prisma.person.findUnique({ where: { id } });
     expect(child?.treeParentId).toBe(dad.id);
     const link = await prisma.parentChild.findFirst({
@@ -136,21 +139,46 @@ describe("Transactions & tree parent", () => {
   });
 
   it("يتراجع عند فشل رقم هوية مكرّر داخل معاملة", async () => {
-    const dad = await createPerson(base({ fullName: "أب" }));
-    await createPerson(base({ fullName: "موجود", nationalId: "999" }));
+    const dad = await createPerson(base({ firstName: "أب" }));
+    await createPerson(base({ firstName: "موجود", nationalId: "999" }));
     const before = await prisma.person.count();
     await expect(
-      createChildOf(dad.id, base({ fullName: "ابن", nationalId: "999" })),
+      createChildOf(dad.id, base({ firstName: "ابن", nationalId: "999" })),
     ).rejects.toThrow();
     const after = await prisma.person.count();
     expect(after).toBe(before); // لم يُنشأ شيء
   });
 });
 
+describe("Structured names", () => {
+  it("يشتقّ الاسم الكامل من الأجزاء ويخزّنه", async () => {
+    const p = await createPerson(
+      base({
+        firstName: "محمد",
+        fatherName: "أحمد",
+        grandfatherName: "مصطفى",
+        familyName: "أبو عقول",
+      }),
+    );
+    const row = await prisma.person.findUnique({ where: { id: p.id } });
+    expect(row?.fullName).toBe("محمد أحمد مصطفى أبو عقول");
+    expect(row?.firstName).toBe("محمد");
+    expect(row?.familyName).toBe("أبو عقول");
+  });
+
+  it("يتجاهل الأجزاء الفارغة في الاسم المشتق", async () => {
+    const p = await createPerson(
+      base({ firstName: "مصطفى", familyName: "أبو عقول" }),
+    );
+    const row = await prisma.person.findUnique({ where: { id: p.id } });
+    expect(row?.fullName).toBe("مصطفى أبو عقول");
+  });
+});
+
 describe("Archive", () => {
   it("يمنع أرشفة من له أبناء ظاهرون ثم يسمح بعد إزالتهم", async () => {
-    const dad = await createPerson(base({ fullName: "أب" }));
-    const { id: childId } = await createChildOf(dad.id, base({ fullName: "ابن" }));
+    const dad = await createPerson(base({ firstName: "أب" }));
+    const { id: childId } = await createChildOf(dad.id, base({ firstName: "ابن" }));
     await expect(archivePerson(dad.id)).rejects.toThrow(/أبناء/);
     // أرشفة الابن أولًا (لا أبناء له)
     await archivePerson(childId);

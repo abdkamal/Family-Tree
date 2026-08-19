@@ -13,6 +13,11 @@ export interface PersonRef {
 export interface PersonDetails {
   id: string;
   fullName: string;
+  firstName: string | null;
+  fatherName: string | null;
+  grandfatherName: string | null;
+  familyName: string | null;
+  legacyFullName: string | null;
   gender: Gender;
   lifeStatus: "ALIVE" | "DECEASED";
   birthDate: string | null;
@@ -148,6 +153,11 @@ export async function getPersonDetails(
   return {
     id: p.id,
     fullName: p.fullName,
+    firstName: p.firstName,
+    fatherName: p.fatherName,
+    grandfatherName: p.grandfatherName,
+    familyName: p.familyName,
+    legacyFullName: p.legacyFullName,
     gender: p.gender,
     lifeStatus: p.lifeStatus,
     birthDate: formatDateAr(p.birthDate),

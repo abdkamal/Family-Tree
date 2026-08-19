@@ -30,10 +30,15 @@ export async function expectNode(page: Page, displayName: string) {
 
 /** يغلق أي حوار/لوحة مفتوحة (drawer/modal) لتفادي اعتراض خلفيتها. */
 export async function closeOverlays(page: Page) {
-  for (let i = 0; i < 3; i++) {
-    if ((await page.locator('[role="dialog"]').count()) === 0) break;
-    await page.keyboard.press("Escape");
-    await page.waitForTimeout(200);
+  for (let i = 0; i < 5; i++) {
+    if ((await page.locator('[role="dialog"]').count()) === 0) return;
+    const close = page.getByRole("button", { name: "إغلاق" }).first();
+    if (await close.isVisible().catch(() => false)) {
+      await close.click({ force: true }).catch(() => {});
+    } else {
+      await page.keyboard.press("Escape");
+    }
+    await page.waitForTimeout(250);
   }
 }
 

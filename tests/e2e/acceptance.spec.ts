@@ -8,6 +8,7 @@ import {
   openAddNew,
   openAddFromDrawer,
   submitForm,
+  closeOverlays,
   fillNameParts,
   ADMIN_USER,
   ADMIN_PASS,
@@ -87,6 +88,7 @@ test("سيناريو القبول — الأسماء المنظّمة والتع
   await page.locator("#grandfatherName").fill("محمود");
   await page.getByRole("button", { name: "حفظ التعديلات" }).click();
   await expectNode(page, "علي محمد محمود أبو عقول");
+  await closeOverlays(page);
 
   // 8) البحث بجزء من الاسم
   await page.getByPlaceholder("ابحث عن شخص...").fill("أبو عقول");
@@ -96,6 +98,7 @@ test("سيناريو القبول — الأسماء المنظّمة والتع
 
   // 9) الفلاتر
   await page.keyboard.press("Escape");
+  await closeOverlays(page);
   await page.getByRole("button", { name: "الفلاتر" }).click();
   await page.getByRole("button", { name: "أنثى", exact: true }).click();
   await page.getByRole("button", { name: "المطابقون فقط" }).click();

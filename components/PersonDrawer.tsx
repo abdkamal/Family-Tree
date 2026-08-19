@@ -110,6 +110,16 @@ export function PersonDrawer({
     }
   }, [personId, reloadKey, load]);
 
+  // إغلاق اللوحة بمفتاح Escape (لا يغلق أثناء فتح نافذة تعديل/أرشفة)
+  useEffect(() => {
+    if (!personId) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !editing && !impact) onClose();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [personId, editing, impact, onClose]);
+
   async function uploadPhoto(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file || !personId) return;

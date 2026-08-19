@@ -171,8 +171,11 @@ export function UsersClient() {
       >
         <form onSubmit={create} className="space-y-4">
           <div>
-            <Label required>اسم المستخدم</Label>
+            <Label htmlFor="nu" required>
+              اسم المستخدم
+            </Label>
             <Input
+              id="nu"
               value={nu}
               onChange={(e) => setNu(e.target.value)}
               className="ltr-nums"
@@ -180,8 +183,11 @@ export function UsersClient() {
             />
           </div>
           <div>
-            <Label required>كلمة المرور</Label>
+            <Label htmlFor="np" required>
+              كلمة المرور
+            </Label>
             <Input
+              id="np"
               type="password"
               value={np}
               onChange={(e) => setNp(e.target.value)}
@@ -190,8 +196,8 @@ export function UsersClient() {
             />
           </div>
           <div>
-            <Label>الصلاحية</Label>
-            <Select value={nr} onChange={(e) => setNr(e.target.value as "ADMIN" | "VIEWER")}>
+            <Label htmlFor="nr">الصلاحية</Label>
+            <Select id="nr" value={nr} onChange={(e) => setNr(e.target.value as "ADMIN" | "VIEWER")}>
               <option value="VIEWER">مشاهد</option>
               <option value="ADMIN">مدير</option>
             </Select>

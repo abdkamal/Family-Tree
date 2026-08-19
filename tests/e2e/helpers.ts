@@ -28,7 +28,19 @@ export async function expectNode(page: Page, displayName: string) {
   await expect(node(page, displayName)).toBeVisible({ timeout: 15000 });
 }
 
+/** يغلق أي حوار/لوحة مفتوحة (drawer/modal) لتفادي اعتراض خلفيتها. */
+export async function closeOverlays(page: Page) {
+  for (let i = 0; i < 3; i++) {
+    if ((await page.locator('[role="dialog"]').count()) === 0) break;
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(200);
+  }
+}
+
 export async function openPerson(page: Page, displayName: string) {
+  await closeOverlays(page);
+  await page.getByRole("button", { name: "ملاءمة العرض" }).click();
+  await page.waitForTimeout(700);
   await node(page, displayName).getByText(displayName).first().click();
   await expect(page.getByRole("heading", { name: displayName })).toBeVisible({
     timeout: 15000,
@@ -37,6 +49,10 @@ export async function openPerson(page: Page, displayName: string) {
 
 /** يفتح نموذج "شخص جديد" عبر زر + على عقدة الأب لنوع محدّد (ابن/ابنة/...). */
 export async function openAddNew(page: Page, parentName: string, kind: string) {
+  await closeOverlays(page);
+  // ملاءمة العرض أولًا حتى تكون العقدة المستهدفة داخل الإطار (المكوّن يرسم المرئي فقط)
+  await page.getByRole("button", { name: "ملاءمة العرض" }).click();
+  await page.waitForTimeout(700);
   await node(page, parentName).getByTestId("node-add").click({ force: true });
   await page.getByRole("button", { name: kind, exact: true }).click();
   await page.getByRole("button", { name: "شخص جديد" }).click();

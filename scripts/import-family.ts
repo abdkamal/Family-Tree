@@ -46,7 +46,7 @@ interface Row {
 }
 
 async function main() {
-  const path = process.argv[2];
+  const path = process.argv[2]!;
   const rows: Row[] = JSON.parse(fs.readFileSync(path, "utf8"));
 
   const summary = {

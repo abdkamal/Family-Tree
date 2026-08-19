@@ -22,7 +22,7 @@ interface Row {
 }
 
 async function main() {
-  const rows: Row[] = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
+  const rows: Row[] = JSON.parse(fs.readFileSync(process.argv[2]!, "utf8"));
   const s = { enrichedById: 0, enrichedByName: 0, created: 0, linked: 0, rootsLeft: 0, setResidence: 0, setPhone: 0, setId: 0 };
   const log: string[] = [];
 

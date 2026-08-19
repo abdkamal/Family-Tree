@@ -36,6 +36,13 @@ const base = (over: Partial<Parameters<typeof createPerson>[0]> = {}) => ({
   deathDate: null,
   phone: null,
   residence: null,
+  country: null,
+  districtRegion: null,
+  governorate: null,
+  city: null,
+  neighborhood: null,
+  kunya: null,
+  kunyaMode: "AUTO" as const,
   notes: null,
   ...over,
 });

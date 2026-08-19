@@ -65,8 +65,9 @@ echo "[test] running Playwright E2E..."
 docker run --rm --network "${NET}" -v /opt/family-tree:/app -w /app \
   -e E2E_BASE_URL="http://${TWEB}:3000" \
   -e E2E_ADMIN_USER=admin -e E2E_ADMIN_PASS=admin-e2e-password \
-  mcr.microsoft.com/playwright:v1.50.1-noble \
-  bash -lc 'npx playwright test 2>&1 | tail -45'
+  -e PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
+  family-playwright:latest \
+  bash -lc 'npx playwright test 2>&1 | tail -50'
 RESULT=$(( RESULT + $? ))
 
 echo "[test] DONE. aggregate result=${RESULT}"

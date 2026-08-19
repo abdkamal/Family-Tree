@@ -301,7 +301,9 @@ function InnerTree() {
     }));
   }, [vis]);
 
-  async function focusOn(id: string) {
+  // يركّز على شخص في الشجرة. openDrawer=true يفتح التفاصيل (عند التنقّل/البحث)،
+  // بينما بعد الإضافة نبقي التفاصيل مغلقة حتى لا تعترض تدفّق زر +.
+  function focusOn(id: string, openDrawer = false) {
     // وسّع أي أسلاف مطويّين حتى يظهر الهدف
     setCollapsed((prev) => {
       if (prev.size === 0) return prev;
@@ -315,7 +317,7 @@ function InnerTree() {
       return next;
     });
     setFocusRootId(null);
-    setSelectedId(id);
+    if (openDrawer) setSelectedId(id);
     pendingFocus.current = id;
     setHighlightId(id);
     setTimeout(() => setHighlightId(null), 3400);
@@ -332,7 +334,10 @@ function InnerTree() {
     setCreateRootOpen(false);
     await reload();
     firstFit.current = false;
-    setSelectedId(res.id);
+    // نركّز على الجذر دون فتح التفاصيل (يظهر زر + مباشرة)
+    pendingFocus.current = res.id;
+    setHighlightId(res.id);
+    setTimeout(() => setHighlightId(null), 3400);
   }
 
   const residences = useMemo(() => {
@@ -354,7 +359,7 @@ function InnerTree() {
       {/* شريط الأدوات */}
       <div className="pointer-events-none absolute inset-x-0 top-0 z-20 flex flex-wrap items-center gap-2 p-3">
         <div className="pointer-events-auto">
-          <SearchBox onPick={focusOn} />
+          <SearchBox onPick={(id) => focusOn(id, true)} />
         </div>
         <div className="pointer-events-auto flex items-center gap-1.5">
           <Button
@@ -477,7 +482,7 @@ function InnerTree() {
         isAdmin={isAdmin}
         reloadKey={reloadKey}
         onClose={() => setSelectedId(null)}
-        onNavigate={focusOn}
+        onNavigate={(id) => focusOn(id, true)}
         onAdd={(a) => {
           setAnchor(a);
           setRelationOpen(true);

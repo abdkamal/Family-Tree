@@ -1,6 +1,13 @@
 import { test, expect } from "@playwright/test";
 import fs from "fs";
-import { login, expectNode, fillNameParts, ADMIN_USER, ADMIN_PASS } from "./helpers";
+import {
+  login,
+  expectNode,
+  fillNameParts,
+  submitForm,
+  ADMIN_USER,
+  ADMIN_PASS,
+} from "./helpers";
 
 const SHOTS = "docs/screenshots";
 test.beforeAll(() => {
@@ -9,24 +16,28 @@ test.beforeAll(() => {
 
 test("واجهة الهاتف تعمل — تسجيل الدخول وعرض الشجرة", async ({ page }) => {
   await login(page, ADMIN_USER, ADMIN_PASS);
-  // إن كانت القاعدة فارغة (رتّبت المشاريع بشكل مختلف)، أنشئ الجذر
+
+  // إن كانت القاعدة فارغة أنشئ جذرًا، وإلا استخدم الموجود من اختبار سطح المكتب
+  let target = "مصطفى محمود أحمد أبو عقول";
   const onboarding = page.getByRole("button", { name: "إضافة الجد الأكبر" });
   if (await onboarding.isVisible().catch(() => false)) {
     await onboarding.click();
     await fillNameParts(page, { first: "مصطفى", family: "أبو عقول" });
-    await page.getByRole("button", { name: "إضافة" }).click();
+    await submitForm(page);
+    target = "مصطفى أبو عقول";
   }
-  await expectNode(page, "مصطفى أبو عقول");
+  await expectNode(page, target);
   await page.screenshot({ path: `${SHOTS}/mobile-tree.png`, fullPage: true });
 
   // فتح التفاصيل كـ Bottom Sheet
   await page
-    .locator('[data-testid="person-node"]', { hasText: "مصطفى أبو عقول" })
+    .locator('[data-testid="person-node"]', { hasText: target })
     .first()
-    .getByText("مصطفى أبو عقول")
+    .getByText(target)
     .first()
     .click();
-  await expect(
-    page.getByRole("heading", { name: "مصطفى أبو عقول" }),
-  ).toBeVisible({ timeout: 15000 });
+  await expect(page.getByRole("heading", { name: target })).toBeVisible({
+    timeout: 15000,
+  });
+  await page.screenshot({ path: `${SHOTS}/mobile-details.png` });
 });

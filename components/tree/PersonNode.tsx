@@ -65,7 +65,10 @@ function PersonNodeImpl({ data, selected }: NodeProps) {
       {d.hasChildren && (
         <button
           type="button"
-          onClick={() => d.onToggleCollapse(p.id)}
+          onClick={(e) => {
+            e.stopPropagation();
+            d.onToggleCollapse(p.id);
+          }}
           aria-label={d.collapsed ? "توسيع" : "طي"}
           className="absolute -bottom-3 right-1/2 flex h-6 w-6 translate-x-1/2 items-center justify-center rounded-full border bg-[var(--surface)] text-[var(--text-muted)] shadow-card hover:text-brand-600"
         >
@@ -81,7 +84,10 @@ function PersonNodeImpl({ data, selected }: NodeProps) {
       {d.isAdmin && (
         <button
           type="button"
-          onClick={() => d.onAdd(p.id)}
+          onClick={(e) => {
+            e.stopPropagation();
+            d.onAdd(p.id);
+          }}
           aria-label="إضافة"
           data-testid="node-add"
           className="absolute -bottom-3 left-2 flex h-6 w-6 items-center justify-center rounded-full bg-brand-600 text-white shadow-card transition hover:bg-brand-700"

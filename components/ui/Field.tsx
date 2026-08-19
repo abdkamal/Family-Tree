@@ -24,7 +24,12 @@ export function Label({
   return (
     <label htmlFor={htmlFor} className="mb-1.5 block text-sm font-medium">
       {children}
-      {required && <span className="text-red-500"> *</span>}
+      {required && (
+        <span className="text-red-500" aria-hidden="true">
+          {" "}
+          *
+        </span>
+      )}
     </label>
   );
 }

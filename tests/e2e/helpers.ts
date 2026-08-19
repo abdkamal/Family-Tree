@@ -40,21 +40,31 @@ export async function openAddNew(page: Page, parentName: string, kind: string) {
   await node(page, parentName).getByTestId("node-add").click({ force: true });
   await page.getByRole("button", { name: kind, exact: true }).click();
   await page.getByRole("button", { name: "شخص جديد" }).click();
-  await expect(page.getByLabel("الاسم", { exact: true })).toBeVisible({
-    timeout: 10000,
-  });
+  await expect(page.locator("#firstName")).toBeVisible({ timeout: 10000 });
+}
+
+/** يضغط زر إرسال النموذج المفتوح (مقيّد بالـform لتجنّب تعارض أزرار + على العقد). */
+export async function submitForm(page: Page) {
+  await page.locator('form button[type="submit"]').click();
+}
+
+/** يفتح حوار العلاقات من داخل لوحة التفاصيل (drawer) عبر زر "إضافة". */
+export async function openAddFromDrawer(page: Page) {
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "إضافة", exact: true })
+    .click();
 }
 
 export async function fillNameParts(
   page: Page,
   parts: { first?: string; father?: string; grand?: string; family?: string },
 ) {
-  if (parts.first !== undefined)
-    await page.getByLabel("الاسم", { exact: true }).fill(parts.first);
+  if (parts.first !== undefined) await page.locator("#firstName").fill(parts.first);
   if (parts.father !== undefined)
-    await page.getByLabel("الأب", { exact: true }).fill(parts.father);
+    await page.locator("#fatherName").fill(parts.father);
   if (parts.grand !== undefined)
-    await page.getByLabel("الجد", { exact: true }).fill(parts.grand);
+    await page.locator("#grandfatherName").fill(parts.grand);
   if (parts.family !== undefined)
-    await page.getByLabel("العائلة", { exact: true }).fill(parts.family);
+    await page.locator("#familyName").fill(parts.family);
 }

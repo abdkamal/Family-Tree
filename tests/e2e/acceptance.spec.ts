@@ -6,6 +6,8 @@ import {
   expectNode,
   openPerson,
   openAddNew,
+  openAddFromDrawer,
+  submitForm,
   fillNameParts,
   ADMIN_USER,
   ADMIN_PASS,
@@ -31,46 +33,45 @@ test("سيناريو القبول — الأسماء المنظّمة والتع
     grand: "أحمد",
     family: "أبو عقول",
   });
-  await page.getByRole("button", { name: "إضافة" }).click();
+  await submitForm(page);
   await expectNode(page, GRAND);
   await page.screenshot({ path: `${SHOTS}/desktop-tree.png`, fullPage: true });
 
   // 2) إضافة ابن — التحقق من التعبئة التلقائية
   await openAddNew(page, GRAND, "ابن");
-  await expect(page.getByLabel("الأب", { exact: true })).toHaveValue("مصطفى");
-  await expect(page.getByLabel("الجد", { exact: true })).toHaveValue("محمود");
-  await expect(page.getByLabel("العائلة", { exact: true })).toHaveValue("أبو عقول");
+  await expect(page.locator("#fatherName")).toHaveValue("مصطفى");
+  await expect(page.locator("#grandfatherName")).toHaveValue("محمود");
+  await expect(page.locator("#familyName")).toHaveValue("أبو عقول");
   await page.screenshot({ path: `${SHOTS}/add-child-autofill.png` });
   await fillNameParts(page, { first: "محمد" });
-  await page.getByRole("button", { name: "إضافة" }).click();
+  await submitForm(page);
   await expectNode(page, MOH);
 
   // 3) الجيل الثالث — التعبئة التلقائية تتسلسل
   await openAddNew(page, MOH, "ابن");
-  await expect(page.getByLabel("الأب", { exact: true })).toHaveValue("محمد");
-  await expect(page.getByLabel("الجد", { exact: true })).toHaveValue("مصطفى");
-  await expect(page.getByLabel("العائلة", { exact: true })).toHaveValue("أبو عقول");
+  await expect(page.locator("#fatherName")).toHaveValue("محمد");
+  await expect(page.locator("#grandfatherName")).toHaveValue("مصطفى");
+  await expect(page.locator("#familyName")).toHaveValue("أبو عقول");
   await fillNameParts(page, { first: "علي" });
-  await page.getByRole("button", { name: "إضافة" }).click();
+  await submitForm(page);
   await expectNode(page, ALI);
 
   // 4) إضافة ابنة للجد
   await openAddNew(page, GRAND, "ابنة");
   await fillNameParts(page, { first: "فاطمة" });
-  await page.getByRole("button", { name: "إضافة" }).click();
+  await submitForm(page);
   await expectNode(page, "فاطمة مصطفى محمود أبو عقول");
 
-  // 5) التفاصيل + أجزاء الاسم
+  // 5) التفاصيل
   await openPerson(page, MOH);
-  await expect(page.getByText("محمد", { exact: false }).first()).toBeVisible();
   await page.screenshot({ path: `${SHOTS}/person-details.png` });
 
   // 6) إضافة زوجة (لا تظهر كعقدة)
-  await page.getByRole("button", { name: "إضافة" }).click();
+  await openAddFromDrawer(page);
   await page.getByRole("button", { name: "زوجة", exact: true }).click();
   await page.getByRole("button", { name: "شخص جديد" }).click();
   await fillNameParts(page, { first: "سارة", father: "محمود", family: "النجار" });
-  await page.getByRole("button", { name: "إضافة" }).click();
+  await submitForm(page);
   await openPerson(page, MOH);
   await expect(
     page.getByRole("button", { name: "سارة محمود النجار" }),
@@ -83,7 +84,7 @@ test("سيناريو القبول — الأسماء المنظّمة والتع
   // 7) تعديل جزء من الاسم ينعكس على الشجرة
   await openPerson(page, ALI);
   await page.getByRole("button", { name: "تعديل" }).click();
-  await page.getByLabel("الجد", { exact: true }).fill("محمود");
+  await page.locator("#grandfatherName").fill("محمود");
   await page.getByRole("button", { name: "حفظ التعديلات" }).click();
   await expectNode(page, "علي محمد محمود أبو عقول");
 

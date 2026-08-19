@@ -311,7 +311,8 @@ function InnerTree() {
             collapsed: collapsed.has(id),
             hasChildren: vis.hasChildren.has(id),
             isAdmin,
-            cardColor: categoryColor(cat, cardColors),
+            // الفئة الافتراضية تبقى بلون الثيم (--surface) لتفادي كسر الوضع الداكن
+            cardColor: cat === "default" ? undefined : categoryColor(cat, cardColors),
             cardBadge: categoryBadge(cat),
             onSelect,
             onAdd,

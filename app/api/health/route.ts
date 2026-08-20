@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
-import { APP_VERSION } from "@/lib/version";
+import { APP_VERSION, BUILD_COMMIT, BUILD_DATE } from "@/lib/version";
 
 export const dynamic = "force-dynamic";
 
@@ -15,7 +15,7 @@ export async function GET() {
     db = false;
   }
   return NextResponse.json(
-    { status: db ? "ok" : "degraded", version: VERSION, db },
+    { status: db ? "ok" : "degraded", version: VERSION, commit: BUILD_COMMIT, buildDate: BUILD_DATE, db },
     { status: db ? 200 : 503 },
   );
 }

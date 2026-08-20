@@ -22,6 +22,12 @@ function toExportFilters(f: TreeFilters) {
     maxAge: f.maxAge === "" ? null : Number(f.maxAge),
     lifeStatus: f.lifeStatus || null,
     residence: f.residence || null,
+    country: f.country,
+    districtRegion: f.districtRegion,
+    governorate: f.governorate,
+    city: f.city,
+    neighborhood: f.neighborhood,
+    countryScope: f.countryScope,
     includeUnknownAge: f.includeUnknownAge,
     asOf: f.asOf || null,
   };

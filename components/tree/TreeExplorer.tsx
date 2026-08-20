@@ -15,6 +15,7 @@ import {
   useReactFlow,
   type Node,
   type Edge,
+  type OnNodeDrag,
 } from "@xyflow/react";
 import {
   SlidersHorizontal,
@@ -72,6 +73,14 @@ function matchesNode(n: TreeNode, f: TreeFilters): boolean {
   if (f.gender && n.gender !== f.gender) return false;
   if (f.lifeStatus && n.lifeStatus !== f.lifeStatus) return false;
   if (f.residence && n.residence !== f.residence) return false;
+  if (f.country.length && !f.country.includes(n.country ?? "")) return false;
+  if (f.districtRegion.length && !f.districtRegion.includes(n.districtRegion ?? "")) return false;
+  if (f.governorate.length && !f.governorate.includes(n.governorate ?? "")) return false;
+  if (f.city.length && !f.city.includes(n.city ?? "")) return false;
+  if (f.neighborhood.length && !f.neighborhood.includes(n.neighborhood ?? "")) return false;
+  if (f.countryScope === "unknown" && n.country) return false;
+  if (f.countryScope === "inside" && n.country !== f.baseCountry) return false;
+  if (f.countryScope === "outside" && (!n.country || n.country === f.baseCountry)) return false;
   const min = f.minAge === "" ? null : Number(f.minAge);
   const max = f.maxAge === "" ? null : Number(f.maxAge);
   if (min != null || max != null) {
@@ -197,10 +206,14 @@ function InnerTree() {
   );
   const [highlightId, setHighlightId] = useState<string | null>(null);
   const [cardColors, setCardColors] = useState<CardColorConfig>(DEFAULT_CARD_COLORS);
+  const [layoutMode, setLayoutMode] = useState<"vertical" | "horizontal" | "radial" | "compact">("vertical");
+  const [manualLayout, setManualLayout] = useState(false);
+  const [baseCountry, setBaseCountry] = useState("فلسطين");
 
   const layoutToken = useRef(0);
   const firstFit = useRef(false);
   const pendingFocus = useRef<string | null>(null);
+  const urlNavigationDone = useRef(false);
 
   const reload = useCb(async () => {
     try {
@@ -217,11 +230,20 @@ function InnerTree() {
     reload();
   }, [reload]);
 
+  // روابط إدارة البيانات ونتائج البحث تستعمل نفس مسار التنقل ولا تغيّر أي بيانات.
+  useEffect(() => {
+    if (!data || urlNavigationDone.current) return;
+    const id = new URLSearchParams(window.location.search).get("person");
+    if (id) { urlNavigationDone.current = true; focusOn(id, true); }
+  // focusOn يعتمد على البيانات المحمّلة؛ نريد التنفيذ مرة واحدة فقط للرابط الأولي.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data]);
+
   // إعدادات ألوان البطاقات (من AppSettings)
   useEffect(() => {
     api
-      .get<{ cardColors?: Partial<CardColorConfig> | null }>("/api/v1/settings")
-      .then((s) => setCardColors(resolveCardColors(s.cardColors)))
+      .get<{ cardColors?: Partial<CardColorConfig> | null; baseCountry?: string }>("/api/v1/settings")
+      .then((s) => { const base=s.baseCountry || "فلسطين"; setCardColors(resolveCardColors(s.cardColors)); setBaseCountry(base); setFilters((f) => ({...f, baseCountry:base})); })
       .catch(() => {});
   }, [reloadKey]);
 
@@ -247,12 +269,19 @@ function InnerTree() {
     if (!vis) return;
     const token = ++layoutToken.current;
     (async () => {
-      const res = await layoutTree({ nodeIds: vis.order, edges: vis.edges });
+      const persisted = new Map(vis.order.filter(id => vis.byId.get(id)?.posX != null && vis.byId.get(id)?.posY != null).map(id => [id, { x: vis.byId.get(id)!.posX!, y: vis.byId.get(id)!.posY! }]));
+      const res = manualLayout && persisted.size === vis.order.length ? { positions: persisted, width: 0, height: 0 } : await layoutTree({ nodeIds: vis.order, edges: vis.edges, mode: layoutMode });
       if (token !== layoutToken.current) return; // تجاهل النتائج القديمة
       setPositions(res.positions);
     })();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [layoutKey]);
+  }, [layoutKey, layoutMode, manualLayout, vis]);
+
+  const onNodeDragStop: OnNodeDrag<Node<PersonNodeData>> = useCb((_event, node) => {
+    if (!isAdmin) return;
+    setManualLayout(true);
+    setPositions(prev => { const next = new Map(prev); next.set(node.id, node.position); return next; });
+    void api.patch(`/api/v1/people/${node.id}/position`, { x: node.position.x, y: node.position.y }).catch((e) => toast.show((e as Error).message, "error"));
+  }, [isAdmin, toast]);
 
   // بعد تحديث المواضع: أول ملاءمة أو التركيز المعلّق
   useEffect(() => {
@@ -394,6 +423,24 @@ function InnerTree() {
     return [...set].sort((a, b) => a.localeCompare(b, "ar"));
   }, [data]);
 
+  const locations = useMemo(() => {
+    const fields = ["country", "districtRegion", "governorate", "city", "neighborhood"] as const;
+    const out = Object.fromEntries(fields.map((k) => [k, [] as string[]])) as Record<(typeof fields)[number], string[]>;
+    if (!data) return out;
+    // Cascading: options come only from records still satisfying other selected location fields.
+    for (const key of fields) {
+      const values = new Set<string>();
+      for (const n of data.nodes) {
+        const other = { ...filters, [key]: [] };
+        if (!matchesNode(n, other)) continue;
+        const value = n[key];
+        if (value?.trim()) values.add(value.trim());
+      }
+      out[key] = [...values].sort((a, b) => a.localeCompare(b, "ar"));
+    }
+    return out;
+  }, [data, filters]);
+
   const allWithChildren = useMemo(
     () => (vis ? [...vis.hasChildren] : []),
     [vis],
@@ -476,6 +523,10 @@ function InnerTree() {
               إضافة فرع مستقل
             </Button>
           )}
+          <select aria-label="طريقة العرض" value={layoutMode} onChange={(e) => { if (manualLayout && !confirm("إعادة الترتيب ستستبدل العرض اليدوي الحالي.")) return; setManualLayout(false); setLayoutMode(e.target.value as typeof layoutMode); }} className="h-9 rounded-xl border bg-[var(--surface)] px-2 text-sm">
+            <option value="vertical">عمودي</option><option value="horizontal">أفقي</option><option value="radial">دائري</option><option value="compact">مضغوط</option>
+          </select>
+          <Button size="sm" variant="secondary" onClick={() => { if (!manualLayout || confirm("سيتم تجاهل المواضع اليدوية وإعادة ترتيب الشجرة.")) { setManualLayout(false); setLayoutMode("vertical"); } }}>إعادة الترتيب تلقائيًا</Button>
           <Button
             size="icon"
             variant="secondary"
@@ -523,7 +574,8 @@ function InnerTree() {
         nodes={nodes}
         edges={edges}
         nodeTypes={nodeTypes}
-        nodesDraggable={false}
+        nodesDraggable={isAdmin}
+        onNodeDragStop={onNodeDragStop}
         nodesConnectable={false}
         elementsSelectable
         minZoom={0.1}
@@ -576,6 +628,8 @@ function InnerTree() {
               value={filters}
               onChange={setFilters}
               residences={residences}
+              locations={locations}
+              baseCountry={baseCountry}
               onClose={() => setFiltersOpen(false)}
               matchCount={vis?.matchSet.size ?? 0}
             />

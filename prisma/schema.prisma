@@ -170,6 +170,7 @@ model User {
   updatedAt          DateTime @updatedAt
 
   sessions Session[]
+  importBatches ImportBatch[] @relation("ImportBatches")
 }
 
 model Session {
@@ -197,4 +198,23 @@ model AppSettings {
   // إعدادات ألوان بطاقات الشجرة (JSON) — null = القيم الافتراضية
   cardColors   Json?
   updatedAt    DateTime @updatedAt
+}
+
+/// سجل تدقيق مختصر لعمليات الاستيراد المعتمدة. لا يحفظ محتوى الملفات الحساسة.
+model ImportBatch {
+  id            String   @id @default(uuid()) @db.Uuid
+  filename      String
+  adminUserId   String   @db.Uuid
+  rowCount      Int
+  newPeople     Int      @default(0)
+  updatedPeople Int      @default(0)
+  skipped       Int      @default(0)
+  conflicts     Int      @default(0)
+  status        String   @default("COMPLETED")
+  createdAt     DateTime @default(now())
+
+  adminUser User @relation("ImportBatches", fields: [adminUserId], references: [id], onDelete: Restrict)
+
+  @@index([createdAt])
+  @@index([adminUserId])
 }

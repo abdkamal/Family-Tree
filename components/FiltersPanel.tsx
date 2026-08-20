@@ -10,6 +10,13 @@ export interface TreeFilters {
   maxAge: string;
   lifeStatus: "" | "ALIVE" | "DECEASED";
   residence: string;
+  country: string[];
+  districtRegion: string[];
+  governorate: string[];
+  city: string[];
+  neighborhood: string[];
+  countryScope: "all" | "inside" | "outside" | "unknown";
+  baseCountry: string;
   includeUnknownAge: boolean;
   /** حساب العمر في هذا التاريخ (YYYY-MM-DD)، فارغ = اليوم. */
   asOf: string;
@@ -22,6 +29,9 @@ export const emptyFilters: TreeFilters = {
   maxAge: "",
   lifeStatus: "",
   residence: "",
+  country: [], districtRegion: [], governorate: [], city: [], neighborhood: [],
+  countryScope: "all",
+  baseCountry: "فلسطين",
   includeUnknownAge: false,
   asOf: "",
   mode: "lineage",
@@ -33,7 +43,8 @@ export function filtersActive(f: TreeFilters): boolean {
     f.minAge !== "" ||
     f.maxAge !== "" ||
     f.lifeStatus !== "" ||
-    f.residence !== ""
+    f.residence !== "" || f.country.length > 0 || f.districtRegion.length > 0 ||
+    f.governorate.length > 0 || f.city.length > 0 || f.neighborhood.length > 0 || f.countryScope !== "all"
   );
 }
 
@@ -41,6 +52,8 @@ interface Props {
   value: TreeFilters;
   onChange: (f: TreeFilters) => void;
   residences: string[];
+  locations: { country: string[]; districtRegion: string[]; governorate: string[]; city: string[]; neighborhood: string[] };
+  baseCountry: string;
   onClose: () => void;
   matchCount: number;
 }
@@ -49,11 +62,15 @@ export function FiltersPanel({
   value,
   onChange,
   residences,
+  locations,
+  baseCountry,
   onClose,
   matchCount,
 }: Props) {
   const set = <K extends keyof TreeFilters>(k: K, v: TreeFilters[K]) =>
     onChange({ ...value, [k]: v });
+  const setMulti = (k: "country" | "districtRegion" | "governorate" | "city" | "neighborhood", e: React.ChangeEvent<HTMLSelectElement>) =>
+    set(k, Array.from(e.target.selectedOptions, (o) => o.value));
 
   return (
     <div className="flex h-full flex-col">
@@ -91,6 +108,24 @@ export function FiltersPanel({
               </button>
             ))}
           </div>
+        </div>
+
+        {([
+          ["country", "الدولة"], ["districtRegion", "المقاطعة"], ["governorate", "المحافظة"], ["city", "المدينة"], ["neighborhood", "الحي"],
+        ] as const).map(([key, label]) => (
+          <div key={key}>
+            <Label>{label} <span className="text-xs font-normal">(اختيار متعدد)</span></Label>
+            <Select multiple size={Math.min(4, Math.max(2, locations[key].length || 2))} value={value[key]} onChange={(e) => setMulti(key, e)}>
+              {locations[key].map((v) => <option key={v} value={v}>{v}</option>)}
+            </Select>
+          </div>
+        ))}
+
+        <div>
+          <Label>الدولة الأساسية</Label>
+          <Select value={value.countryScope} onChange={(e) => set("countryScope", e.target.value as TreeFilters["countryScope"])}>
+            <option value="all">الجميع</option><option value="inside">داخل {baseCountry}</option><option value="outside">خارج {baseCountry}</option><option value="unknown">غير معروف</option>
+          </Select>
         </div>
 
         <div className="grid grid-cols-2 gap-3">

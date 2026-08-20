@@ -8,6 +8,7 @@ export const NODE_HEIGHT = 138;
 export interface LayoutInput {
   nodeIds: string[];
   edges: { source: string; target: string }[];
+  mode?: "vertical" | "horizontal" | "compact" | "radial";
 }
 
 export interface Positioned {
@@ -21,13 +22,20 @@ export interface Positioned {
  * غير متزامن حتى لا تتجمّد الواجهة أثناء الحساب.
  */
 export async function layoutTree(input: LayoutInput): Promise<Positioned> {
+  // الدائري يوزّع العقد حول المركز؛ الروابط نفسها لا تتغير.
+  if (input.mode === "radial") {
+    const positions = new Map<string, { x: number; y: number }>();
+    const radius = Math.max(180, input.nodeIds.length * 24);
+    input.nodeIds.forEach((id, i) => { const a=(Math.PI*2*i)/Math.max(input.nodeIds.length,1); positions.set(id,{x:radius+Math.cos(a)*radius,y:radius+Math.sin(a)*radius}); });
+    return { positions, width: radius*2+NODE_WIDTH, height: radius*2+NODE_HEIGHT };
+  }
   const graph: ElkNode = {
     id: "root",
     layoutOptions: {
       "elk.algorithm": "layered",
-      "elk.direction": "DOWN",
-      "elk.layered.spacing.nodeNodeBetweenLayers": "64",
-      "elk.spacing.nodeNode": "36",
+      "elk.direction": input.mode === "horizontal" ? "RIGHT" : "DOWN",
+      "elk.layered.spacing.nodeNodeBetweenLayers": input.mode === "compact" ? "32" : "64",
+      "elk.spacing.nodeNode": input.mode === "compact" ? "16" : "36",
       "elk.layered.nodePlacement.strategy": "BRANDES_KOEPF",
       "elk.layered.considerModelOrder.strategy": "NODES_AND_EDGES",
     },

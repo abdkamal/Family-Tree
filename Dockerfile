@@ -5,8 +5,8 @@
 # --- 1) الاعتماديات ---
 FROM node:20-bookworm-slim AS deps
 WORKDIR /app
-# تفضيل IPv6 لتفادي بطء IPv4 على بعض الشبكات أثناء التنزيل
-ENV NODE_OPTIONS=--dns-result-order=ipv6first
+# IPv4 أولًا: الخادم الحالي لا يملك مسار IPv6 موثوقًا أثناء npm ci.
+ENV NODE_OPTIONS=--dns-result-order=ipv4first
 RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 COPY package.json package-lock.json .npmrc ./
@@ -16,10 +16,14 @@ RUN --mount=type=cache,target=/root/.npm npm ci
 # --- 2) البناء ---
 FROM node:20-bookworm-slim AS builder
 WORKDIR /app
+ARG APP_BUILD_COMMIT=unknown
+ARG APP_BUILD_DATE=unknown
 RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 ENV NEXT_TELEMETRY_DISABLED=1
-ENV NODE_OPTIONS=--dns-result-order=ipv6first
+ENV NODE_OPTIONS=--dns-result-order=ipv4first
+ENV APP_BUILD_COMMIT=${APP_BUILD_COMMIT}
+ENV APP_BUILD_DATE=${APP_BUILD_DATE}
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 RUN npx prisma generate
@@ -31,13 +35,17 @@ RUN npx prisma generate
 # --- 3) التشغيل ---
 FROM node:20-bookworm-slim AS runner
 WORKDIR /app
+ARG APP_BUILD_COMMIT=unknown
+ARG APP_BUILD_DATE=unknown
 RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-certificates gosu wget \
     && rm -rf /var/lib/apt/lists/*
 ENV NODE_ENV=production \
     NEXT_TELEMETRY_DISABLED=1 \
     STORAGE_DIR=/app/storage \
     PORT=3000 \
-    HOSTNAME=0.0.0.0
+    HOSTNAME=0.0.0.0 \
+    APP_BUILD_COMMIT=${APP_BUILD_COMMIT} \
+    APP_BUILD_DATE=${APP_BUILD_DATE}
 
 RUN groupadd -g 1001 app && useradd -u 1001 -g app -m app
 

@@ -1,0 +1,1 @@
+import { handle, ok, requireAdmin } from "@/lib/api"; import { prisma } from "@/lib/db"; export async function GET(){return handle(async()=>{await requireAdmin();return ok({batches:await prisma.importBatch.findMany({include:{adminUser:{select:{username:true}}},orderBy:{createdAt:"desc"},take:30})})})}

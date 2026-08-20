@@ -12,10 +12,11 @@ export interface ExportFilters {
   maxAge?: number | null;
   lifeStatus?: "ALIVE" | "DECEASED" | null;
   residence?: string | null;
-  country?: string | null;
-  governorate?: string | null;
-  city?: string | null;
-  neighborhood?: string | null;
+  country?: string[];
+  districtRegion?: string[];
+  governorate?: string[];
+  city?: string[];
+  neighborhood?: string[];
   countryScope?: "all" | "inside" | "outside" | "unknown";
   includeUnknownAge?: boolean;
   asOf?: string | null; // YYYY-MM-DD
@@ -102,10 +103,11 @@ export async function collectMatching(filters: ExportFilters): Promise<Row[]> {
     maxAge: filters.maxAge ?? null,
     lifeStatus: filters.lifeStatus ?? null,
     residence: filters.residence ?? null,
-    country: filters.country ?? null,
-    governorate: filters.governorate ?? null,
-    city: filters.city ?? null,
-    neighborhood: filters.neighborhood ?? null,
+    country: filters.country ?? [],
+    districtRegion: filters.districtRegion ?? [],
+    governorate: filters.governorate ?? [],
+    city: filters.city ?? [],
+    neighborhood: filters.neighborhood ?? [],
     countryScope: filters.countryScope ?? "all",
     baseCountry: settings?.baseCountry ?? "فلسطين",
     includeUnknownAge: filters.includeUnknownAge ?? false,
@@ -122,6 +124,7 @@ export async function collectMatching(filters: ExportFilters): Promise<Row[]> {
           deathDate: n.deathDate,
           residence: n.residence,
           country: n.country,
+          districtRegion: n.districtRegion,
           governorate: n.governorate,
           city: n.city,
           neighborhood: n.neighborhood,

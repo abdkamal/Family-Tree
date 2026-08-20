@@ -60,6 +60,11 @@ function PersonNodeImpl({ data, selected }: NodeProps) {
         <div className="mt-2 line-clamp-2 text-sm font-semibold leading-tight">
           {p.fullName}
         </div>
+        {p.kunya && (
+          <div className="mt-1 text-xs font-medium text-brand-700">
+            {p.kunya}
+          </div>
+        )}
         <div className="mt-0.5 text-xs text-[var(--text-muted)]">
           {p.ageLabel}
         </div>

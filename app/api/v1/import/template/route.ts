@@ -1,0 +1,2 @@
+import { NextResponse } from "next/server"; import { handle, requireAdmin } from "@/lib/api"; import { templateBuffer } from "@/lib/import-service";
+export async function GET(){return handle(async()=>{await requireAdmin();const b=await templateBuffer();return new NextResponse(new Uint8Array(b),{headers:{"Content-Type":"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet","Content-Disposition":"attachment; filename=family-tree-import-template-v1.2.xlsx"}})})}

@@ -26,7 +26,7 @@ docker compose down            # يوقف ويزيل الحاويات (يبقي 
 
 ```bash
 curl -s http://127.0.0.1:${APP_PORT:-8090}/api/health
-# {"status":"ok","version":"1.0.0","db":true}
+# {"status":"ok","version":"1.2.0","commit":"abcdef1","buildDate":"...","db":true}
 ```
 
 ## النسخ الاحتياطي

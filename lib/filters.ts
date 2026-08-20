@@ -10,6 +10,7 @@ export interface FilterablePerson {
   deathDate: Date | string | null;
   residence: string | null;
   country?: string | null;
+  districtRegion?: string | null;
   governorate?: string | null;
   city?: string | null;
   neighborhood?: string | null;
@@ -21,10 +22,11 @@ export interface FilterCriteria {
   maxAge?: number | null;
   lifeStatus?: "ALIVE" | "DECEASED" | null;
   residence?: string | null;
-  country?: string | null;
-  governorate?: string | null;
-  city?: string | null;
-  neighborhood?: string | null;
+  country?: string | string[] | null;
+  districtRegion?: string | string[] | null;
+  governorate?: string | string[] | null;
+  city?: string | string[] | null;
+  neighborhood?: string | string[] | null;
   /** داخل/خارج الدولة الأساسية/غير معروف (يحتاج baseCountry). */
   countryScope?: "all" | "inside" | "outside" | "unknown";
   baseCountry?: string;
@@ -33,8 +35,10 @@ export interface FilterCriteria {
   now?: Date;
 }
 
-function fieldContains(value: string | null | undefined, needle: string) {
-  return !!value && value.includes(needle.trim());
+function fieldMatches(value: string | null | undefined, needles?: string | string[] | null) {
+  const values = typeof needles === "string" ? [needles] : needles ?? [];
+  if (!values.length) return true;
+  return !!value && values.some((needle) => value === needle.trim());
 }
 
 /** العمر الفعّال المستخدم في الفلترة (عمر الوفاة للمتوفى إن توفّر). */
@@ -62,21 +66,11 @@ export function matchesFilters(
   }
 
   // فلاتر المكان المنظّم
-  if (c.country && c.country.trim() && !fieldContains(p.country, c.country))
-    return false;
-  if (
-    c.governorate &&
-    c.governorate.trim() &&
-    !fieldContains(p.governorate, c.governorate)
-  )
-    return false;
-  if (c.city && c.city.trim() && !fieldContains(p.city, c.city)) return false;
-  if (
-    c.neighborhood &&
-    c.neighborhood.trim() &&
-    !fieldContains(p.neighborhood, c.neighborhood)
-  )
-    return false;
+  if (!fieldMatches(p.country, c.country)) return false;
+  if (!fieldMatches(p.districtRegion, c.districtRegion)) return false;
+  if (!fieldMatches(p.governorate, c.governorate)) return false;
+  if (!fieldMatches(p.city, c.city)) return false;
+  if (!fieldMatches(p.neighborhood, c.neighborhood)) return false;
 
   // داخل/خارج الدولة الأساسية
   if (c.countryScope && c.countryScope !== "all") {

@@ -18,6 +18,17 @@ export async function GET(req: NextRequest) {
       );
       return ok({ duplicates: dups });
     }
+    if (searchParams.get("grid") === "1") {
+      await requireAdmin();
+      const q = (searchParams.get("q") ?? "").trim();
+      const take = Math.min(Math.max(Number(searchParams.get("take") ?? 100), 1), 500);
+      const people = await prisma.person.findMany({
+        where: { isArchived: false, ...(q ? { fullName: { contains: q, mode: "insensitive" } } : {}) },
+        orderBy: { fullName: "asc" }, take,
+        select: { id: true, fullName: true, firstName: true, fatherName: true, grandfatherName: true, familyName: true, kunya: true, gender: true, nationalId: true, birthDate: true, lifeStatus: true, deathDate: true, phone: true, country: true, districtRegion: true, governorate: true, city: true, neighborhood: true },
+      });
+      return ok({ people });
+    }
     return ok({ duplicates: [] });
   });
 }

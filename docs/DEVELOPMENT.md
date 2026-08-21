@@ -1,0 +1,36 @@
+# التطوير المباشر على الخادم
+
+الخادم `192.168.1.3` يشغّل التطبيق اليومي في وضع Next.js development على
+`http://192.168.1.3:8090`. المصدر في `/opt/family-tree` مربوط مباشرة بالحاوية؛
+لذلك تعديل ملف وحفظه يؤدي إلى Fast Refresh من دون Docker build أو release.
+
+## الأوامر
+
+```bash
+cd /opt/family-tree
+./scripts/dev-start.sh
+./scripts/dev-stop.sh
+./scripts/dev-restart.sh
+./scripts/dev-logs.sh
+```
+
+`family-dev` يستعمل named volumes مستقلة لـ`node_modules` و`.next`، بينما
+`storage` وPostgreSQL الحاليان لا يُعاد إنشاؤهما. لا تشغّل `docker compose up`
+للإنتاج أثناء وضع التطوير، لأن المنفذ 8090 محجوز لحاوية التطوير.
+
+## Prisma وقاعدة البيانات
+
+التشغيل العادي لا يطبق migrations. عند تعديل `prisma/schema.prisma` شغّل أولًا
+`npx prisma generate` داخل `family-dev`، وطبّق فقط migration رسمية وآمنة بعد
+مراجعتها. لا تستخدم `prisma db push` أو `migrate reset` على هذه القاعدة.
+
+## متى نعيد البناء؟
+
+لا يلزم بناء Image لتعديلات TypeScript/CSS/UI/API المعتادة. أعد التشغيل فقط عند
+تغيير environment أو dependency أو Docker configuration. بناء الإنتاج والاختبار
+الكامل وtag الإصدار محجوزة لطلب Release صريح.
+
+## العودة إلى الإنتاج
+
+أوقف `family-dev` ثم استخدم `compose.yaml` وصورة إصدار تم التحقق منها. لا تحذف
+volumes الخاصة بالتطوير إلا إذا أردت إعادة تثبيت الاعتماديات عمدًا.

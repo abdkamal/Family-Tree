@@ -21,6 +21,7 @@ export function AppHeader({
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const isAdmin = user.role === "ADMIN";
+  const isDevelopment = process.env.NEXT_PUBLIC_APP_MODE === "development";
 
   async function logout() {
     await api.post("/api/auth/logout").catch(() => {});
@@ -73,6 +74,9 @@ export function AppHeader({
           {user.username}
           {isAdmin && <span className="mr-1 text-brand-600"> (مدير)</span>}
         </span>
+        {isAdmin && isDevelopment && (
+          <span className="rounded bg-amber-100 px-1.5 py-0.5 text-xs font-semibold text-amber-900">DEV</span>
+        )}
         <button
           onClick={logout}
           aria-label="تسجيل الخروج"

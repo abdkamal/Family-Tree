@@ -44,6 +44,8 @@ docker compose logs family-web | grep -A4 "حساب المدير"
 
 ثم افتح: `http://<APP_BIND_IP>:<APP_PORT>` (مثال: `http://192.168.1.3:8090`).
 
+للتطوير اليومي المباشر على خادم LAN، راجع [دليل التطوير](docs/DEVELOPMENT.md).
+
 ## الإعداد (`.env`)
 
 | المتغيّر | الوصف |

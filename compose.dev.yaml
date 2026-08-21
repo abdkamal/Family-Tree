@@ -1,0 +1,56 @@
+name: family-tree-dev
+
+# تشغيل التطوير المباشر فقط. لا يعرّف PostgreSQL ولا يلمس volume الإنتاج.
+# يعتمد على شبكة family_net وقاعدة family-db الموجودتين في compose.yaml.
+services:
+  family-dev:
+    # موجودة مسبقًا على الخادم؛ نتجنب سحب image جديدة عند بدء التطوير.
+    image: node:20-bookworm-slim
+    container_name: family-dev
+    working_dir: /app
+    command: ["bash", "/app/scripts/dev-entrypoint.sh"]
+    restart: unless-stopped
+    environment:
+      NODE_ENV: development
+      APP_MODE: development
+      NEXT_PUBLIC_APP_MODE: development
+      APP_VERSION: 1.2.1-dev
+      APP_BUILD_COMMIT: ${APP_BUILD_COMMIT:-dev}
+      APP_BUILD_DATE: ${APP_BUILD_DATE:-dev}
+      TZ: ${APP_TIMEZONE:-Asia/Gaza}
+      APP_TITLE: ${APP_TITLE:-شجرة العائلة}
+      APP_TIMEZONE: ${APP_TIMEZONE:-Asia/Gaza}
+      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-5}
+      DATABASE_URL: ${DATABASE_URL}
+      SESSION_SECRET: ${SESSION_SECRET}
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
+      ADMIN_INITIAL_PASSWORD: ${ADMIN_INITIAL_PASSWORD:-}
+      STORAGE_DIR: /app/storage
+      NEXT_TELEMETRY_DISABLED: "1"
+    volumes:
+      - .:/app
+      - family_dev_node_modules:/app/node_modules
+      - family_dev_next:/app/.next
+      - family_dev_npm_cache:/root/.npm
+    ports:
+      - "${APP_BIND_IP:-0.0.0.0}:${APP_PORT:-8090}:3000"
+    networks:
+      - family_net
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 40s
+
+networks:
+  family_net:
+    external: true
+
+volumes:
+  family_dev_node_modules:
+    name: family_dev_node_modules
+  family_dev_next:
+    name: family_dev_next
+  family_dev_npm_cache:
+    name: family_dev_npm_cache

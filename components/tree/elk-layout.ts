@@ -17,6 +17,71 @@ export interface Positioned {
   positions: Map<string, { x: number; y: number }>;
   width: number;
   height: number;
+  /** نقاط وصل متعامدة خاصة بكل أسرة في العرض المتوازن. */
+  routes?: Map<string, { x: number; y: number }[]>;
+}
+
+export interface LayoutVerification {
+  nodeOverlaps: number;
+  edgeNodeIntersections: number;
+  edgeCrossings: number;
+}
+
+type Point = { x: number; y: number };
+
+function segments(points: Point[]) {
+  return points.slice(1).map((point, index) => [points[index]!, point] as const);
+}
+
+function pointOnSegment(point: Point, a: Point, b: Point) {
+  return Math.min(a.x, b.x) <= point.x && point.x <= Math.max(a.x, b.x)
+    && Math.min(a.y, b.y) <= point.y && point.y <= Math.max(a.y, b.y);
+}
+
+function segmentsMeet(a: Point, b: Point, c: Point, d: Point) {
+  // المسارات المتوازنة orthogonal، لذا يكفي اختبار أفقي/رأسي واضح.
+  const aHorizontal = a.y === b.y;
+  const cHorizontal = c.y === d.y;
+  if (aHorizontal === cHorizontal) return false;
+  const h1: [Point, Point] = aHorizontal ? [a, b] : [c, d];
+  const v1: [Point, Point] = aHorizontal ? [c, d] : [a, b];
+  return Math.min(h1[0].x, h1[1].x) <= v1[0].x && v1[0].x <= Math.max(h1[0].x, h1[1].x)
+    && Math.min(v1[0].y, v1[1].y) <= h1[0].y && h1[0].y <= Math.max(v1[0].y, v1[1].y);
+}
+
+/** مدقّق تطوير للعرض المتوازن؛ لا يغير البيانات أو الـlayout. */
+export function verifyBalancedLayout(input: LayoutInput, layout: Positioned): LayoutVerification {
+  const nodeWidth = input.simple ? 92 : NODE_WIDTH;
+  const nodeHeight = input.simple ? 32 : NODE_HEIGHT;
+  const rects = input.nodeIds.map((id) => ({ id, ...layout.positions.get(id)! }));
+  let nodeOverlaps = 0, edgeNodeIntersections = 0, edgeCrossings = 0;
+  for (let i = 0; i < rects.length; i++) for (let j = i + 1; j < rects.length; j++) {
+    const a = rects[i]!, b = rects[j]!;
+    if (a.x < b.x + nodeWidth && a.x + nodeWidth > b.x && a.y < b.y + nodeHeight && a.y + nodeHeight > b.y) nodeOverlaps++;
+  }
+  const routed = input.edges.map((edge) => ({ ...edge, points: layout.routes?.get(`${edge.source}>${edge.target}`) ?? [] }));
+  for (const edge of routed) for (const [a, b] of segments(edge.points)) for (const rect of rects) {
+    if (rect.id === edge.source || rect.id === edge.target) continue;
+    // وجود نقطة داخل البطاقة، أو قطع ضلعها، يعد تقاطعًا غير مسموح.
+    const inside = (p: Point) => p.x > rect.x && p.x < rect.x + nodeWidth && p.y > rect.y && p.y < rect.y + nodeHeight;
+    const borders: [Point, Point][] = [
+      [{ x: rect.x, y: rect.y }, { x: rect.x + nodeWidth, y: rect.y }],
+      [{ x: rect.x, y: rect.y + nodeHeight }, { x: rect.x + nodeWidth, y: rect.y + nodeHeight }],
+      [{ x: rect.x, y: rect.y }, { x: rect.x, y: rect.y + nodeHeight }],
+      [{ x: rect.x + nodeWidth, y: rect.y }, { x: rect.x + nodeWidth, y: rect.y + nodeHeight }],
+    ];
+    if (inside(a) || inside(b) || borders.some(([c, d]) => segmentsMeet(a, b, c, d))) edgeNodeIntersections++;
+  }
+  for (let i = 0; i < routed.length; i++) for (let j = i + 1; j < routed.length; j++) {
+    const a = routed[i]!, b = routed[j]!;
+    // أجزاء الـbus المشتركة للأب نفسه مقصودة وليست crossing.
+    if (a.source === b.source) continue;
+    if (segments(a.points).some(([p, q]) => segments(b.points).some(([r, s]) => {
+      if (!segmentsMeet(p, q, r, s)) return false;
+      return ![p, q].some((point) => pointOnSegment(point, r, s) && (point.x === r.x || point.x === s.x) && (point.y === r.y || point.y === s.y));
+    }))) edgeCrossings++;
+  }
+  return { nodeOverlaps, edgeNodeIntersections, edgeCrossings };
 }
 
 /**
@@ -27,31 +92,51 @@ export async function layoutTree(input: LayoutInput): Promise<Positioned> {
   const nodeWidth = input.simple ? 92 : NODE_WIDTH;
   const nodeHeight = input.simple ? 32 : NODE_HEIGHT;
   if (input.mode === "balanced") {
-    // Tidy layout per subtree: children are packed as complete bounding boxes,
-    // never as a global generation grid. That keeps family locality intact.
+    // كل أسرة هي container غير مرئي: يكتمل subtree بكل عقده ومساراته قبل
+    // أن يُدمج داخل والده. لا توجد طبقة generations أو bus عالمي مشترك.
     const children = new Map<string, string[]>(); const childIds = new Set<string>();
     for (const e of input.edges) { (children.get(e.source) ?? children.set(e.source, []).get(e.source)!).push(e.target); childIds.add(e.target); }
-    const vw=Math.max(320,input.viewport?.width??1024), vh=Math.max(480,input.viewport?.height??720), target=vw/vh;
-    const gapX=28, gapY=36, branchGap=56, maxCols=vw<600?1:vw<960?2:3;
-    type Box={width:number;height:number;rootX:number;positions:Map<string,{x:number;y:number}>};
+    const vw=Math.max(320,input.viewport?.width??1024);
+    const siblingGap=36, rowGap=88, familyTopGap=54, routeGutter=34, branchGap=84;
+    const childrenPerRow=vw<600?2:vw<960?3:4;
+    type Box={width:number;height:number;positions:Map<string,Point>;routes:Map<string,Point[]>};
     const build=(id:string):Box=>{
-      const kids=(children.get(id)??[]).map(build); if(!kids.length)return{width:nodeWidth,height:nodeHeight,rootX:0,positions:new Map([[id,{x:0,y:0}]])};
-      let best:{cols:number;width:number;height:number;colWidths:number[];rowHeights:number[]}|null=null;
-      for(let cols=1;cols<=Math.min(maxCols,kids.length);cols++){
-        const rows=Math.ceil(kids.length/cols), colWidths=Array(cols).fill(0), rowHeights=Array(rows).fill(0);
-        kids.forEach((b,i)=>{const c=i%cols,r=Math.floor(i/cols);colWidths[c]=Math.max(colWidths[c],b.width);rowHeights[r]=Math.max(rowHeights[r],b.height)});
-        const width=colWidths.reduce((a,b)=>a+b,0)+gapX*(cols-1), height=nodeHeight+gapY+rowHeights.reduce((a,b)=>a+b,0)+gapY*(rows-1);
-        const score=Math.abs(width/height-target)+(width>vw*1.7?(width-vw*1.7)/vw:0);
-        if(!best || score<Math.abs(best.width/best.height-target)+(best.width>vw*1.7?(best.width-vw*1.7)/vw:0))best={cols,width,height,colWidths,rowHeights};
+      const childIds = children.get(id) ?? [];
+      const kids=childIds.map(build);
+      if(!kids.length) return {width:nodeWidth,height:nodeHeight,positions:new Map([[id,{x:0,y:0}]]),routes:new Map()};
+      const rows = Array.from({length:Math.ceil(kids.length/childrenPerRow)},(_,rowIndex) => {
+        const start=rowIndex*childrenPerRow, entries=kids.slice(start,start+childrenPerRow);
+        return { start, entries, width:entries.reduce((sum,box)=>sum+box.width,0)+siblingGap*Math.max(0,entries.length-1), height:Math.max(...entries.map(box=>box.height)) };
+      });
+      const innerWidth=Math.max(...rows.map(row=>row.width));
+      const width=Math.max(nodeWidth,innerWidth+routeGutter*2);
+      const positions=new Map<string,Point>(); const routes=new Map<string,Point[]>();
+      const parentX=(width-nodeWidth)/2, parentCenter=parentX+nodeWidth/2;
+      positions.set(id,{x:parentX,y:0});
+      let rowTop=nodeHeight+familyTopGap;
+      for(const row of rows){
+        let childX=routeGutter+(innerWidth-row.width)/2;
+        const busY=rowTop-22, spineX=routeGutter/2;
+        row.entries.forEach((box,offset)=>{
+          const childId=childIds[row.start+offset]!;
+          const ox=childX, oy=rowTop;
+          for(const [key,p] of box.positions) positions.set(key,{x:p.x+ox,y:p.y+oy});
+          for(const [key,points] of box.routes) routes.set(key,points.map(point=>({x:point.x+ox,y:point.y+oy})));
+          const child=box.positions.get(childId)!;
+          const childCenter=child.x+ox+nodeWidth/2;
+          routes.set(`${id}>${childId}`,[
+            {x:parentCenter,y:nodeHeight}, {x:spineX,y:nodeHeight+18},
+            {x:spineX,y:busY}, {x:childCenter,y:busY}, {x:childCenter,y:rowTop},
+          ]);
+          childX+=box.width+siblingGap;
+        });
+        rowTop+=row.height+rowGap;
       }
-      const grid=best!; const width=Math.max(nodeWidth,grid.width), positions=new Map<string,{x:number;y:number}>(); positions.set(id,{x:(width-nodeWidth)/2,y:0});
-      const colX:number[]=[]; let x=0;for(const w of grid.colWidths){colX.push(x);x+=w+gapX} const rowY:number[]=[];let y=nodeHeight+gapY;for(const h of grid.rowHeights){rowY.push(y);y+=h+gapY}
-      kids.forEach((b,i)=>{const c=i%grid.cols,r=Math.floor(i/grid.cols),ox=colX[c]!+(grid.colWidths[c]!-b.width)/2,oy=rowY[r]!;for(const [key,p]of b.positions)positions.set(key,{x:p.x+ox,y:p.y+oy})});
-      return{width,height:grid.height,rootX:(width-nodeWidth)/2,positions};
+      return {width,height:rowTop-rowGap,positions,routes};
     };
-    const roots=input.nodeIds.filter(id=>!childIds.has(id)); const boxes=roots.map(build); const positions=new Map<string,{x:number;y:number}>(); let x=0,y=0,rowHeight=0,maxWidth=0;
-    for(const box of boxes){if(x>0&&x+box.width>vw){x=0;y+=rowHeight+branchGap;rowHeight=0;}for(const [id,p]of box.positions)positions.set(id,{x:p.x+x,y:p.y+y});x+=box.width+branchGap;rowHeight=Math.max(rowHeight,box.height);maxWidth=Math.max(maxWidth,x-branchGap)}
-    return {positions,width:Math.max(maxWidth,nodeWidth),height:Math.max(y+rowHeight,nodeHeight)};
+    const roots=input.nodeIds.filter(id=>!childIds.has(id)); const boxes=roots.map(build); const positions=new Map<string,Point>(), routes=new Map<string,Point[]>(); let x=0,y=0,rowHeight=0,maxWidth=0;
+    for(const box of boxes){if(x>0&&x+box.width>vw){x=0;y+=rowHeight+branchGap;rowHeight=0;}for(const [id,p]of box.positions)positions.set(id,{x:p.x+x,y:p.y+y});for(const [key,points] of box.routes)routes.set(key,points.map(point=>({x:point.x+x,y:point.y+y})));x+=box.width+branchGap;rowHeight=Math.max(rowHeight,box.height);maxWidth=Math.max(maxWidth,x-branchGap)}
+    return {positions,routes,width:Math.max(maxWidth,nodeWidth),height:Math.max(y+rowHeight,nodeHeight)};
   }
   if (input.mode === "stacked") {
     const children = new Map<string, string[]>(); const childIds = new Set<string>();

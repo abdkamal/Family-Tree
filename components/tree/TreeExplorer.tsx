@@ -35,7 +35,8 @@ import {
   categoryBadge,
   type CardColorConfig,
 } from "@/lib/card-colors";
-import { layoutTree, NODE_WIDTH, NODE_HEIGHT } from "./elk-layout";
+import { layoutTree, NODE_WIDTH, NODE_HEIGHT, verifyBalancedLayout } from "./elk-layout";
+import { FamilyBusEdge, type FamilyBusEdgeData } from "./FamilyBusEdge";
 import { SearchBox } from "@/components/SearchBox";
 import {
   FiltersPanel,
@@ -57,6 +58,7 @@ import { yearsBetween } from "@/lib/age";
 import type { TreePayload, TreeNode } from "@/lib/tree-service";
 
 const nodeTypes = { person: PersonNode };
+const edgeTypes = { familyBus: FamilyBusEdge };
 
 /** العمر الفعّال عند التاريخ المرجعي (أو اليوم)، من تواريخ العقدة. */
 function effectiveAgeAt(n: TreeNode, asOf: string): number | null {
@@ -204,6 +206,7 @@ function InnerTree() {
   const [positions, setPositions] = useState<Map<string, { x: number; y: number }>>(
     new Map(),
   );
+  const [familyRoutes, setFamilyRoutes] = useState<Map<string, { x: number; y: number }[]>>(new Map());
   const [highlightId, setHighlightId] = useState<string | null>(null);
   const [cardColors, setCardColors] = useState<CardColorConfig>(DEFAULT_CARD_COLORS);
   const [layoutMode, setLayoutMode] = useState<"vertical" | "simple">("vertical");
@@ -283,6 +286,18 @@ function InnerTree() {
       const res = { ...auto, positions: new Map([...auto.positions, ...persisted]) };
       if (token !== layoutToken.current) return; // تجاهل النتائج القديمة
       setPositions(res.positions);
+      setFamilyRoutes(mode === "balanced" ? auto.routes ?? new Map() : new Map());
+      // هذا التشخيص مقصود للـLive Development فقط؛ لا يرصد أو يغير بيانات.
+      if (mode === "balanced" && window.location.port === "8090") {
+        try {
+          const verification = verifyBalancedLayout({ nodeIds: vis.order, edges: vis.edges, mode, simple: true, viewport }, auto);
+          // متاح في DevTools عند مراجعة الشجرة الحية، من دون أي أثر على البيانات.
+          (window as Window & { __familyTreeLayoutVerification?: unknown }).__familyTreeLayoutVerification = verification;
+          console.info("[family-tree] balanced layout verification", verification);
+        } catch (error) {
+          (window as Window & { __familyTreeLayoutVerification?: unknown }).__familyTreeLayoutVerification = { error: String(error) };
+        }
+      }
     })();
   }, [layoutKey, layoutMode, simpleDirection, viewport, manualLayout, vis]);
 
@@ -342,6 +357,10 @@ function InnerTree() {
           id,
           type: "person",
           position: pos,
+          // الأبعاد ثابتة في كل نمط؛ تمريرها يمنع React Flow من إبقاء العقد
+          // مخفية بانتظار قياس DOM عند تصغير شجرة كبيرة بـFit View.
+          width: layoutMode === "simple" ? 92 : NODE_WIDTH,
+          height: layoutMode === "simple" ? 32 : NODE_HEIGHT,
           selected: id === selectedId,
           data: {
             person: n,
@@ -382,9 +401,10 @@ function InnerTree() {
       id: `${e.source}-${e.target}`,
       source: e.source,
       target: e.target,
-      type: "smoothstep",
+      type: layoutMode === "simple" && simpleDirection === "balanced" ? "familyBus" : "smoothstep",
+      data: layoutMode === "simple" && simpleDirection === "balanced" ? { points: familyRoutes.get(`${e.source}>${e.target}`) } satisfies FamilyBusEdgeData : undefined,
     }));
-  }, [vis]);
+  }, [vis, layoutMode, simpleDirection, familyRoutes]);
 
   // يركّز على شخص في الشجرة. openDrawer=true يفتح التفاصيل (عند التنقّل/البحث)،
   // بينما بعد الإضافة نبقي التفاصيل مغلقة حتى لا تعترض تدفّق زر +.
@@ -588,6 +608,7 @@ function InnerTree() {
         nodes={nodes}
         edges={edges}
         nodeTypes={nodeTypes}
+        edgeTypes={edgeTypes}
         nodesDraggable={isAdmin && layoutMode === "vertical"}
         onNodeDragStop={onNodeDragStop}
         nodesConnectable={false}
@@ -595,7 +616,6 @@ function InnerTree() {
         minZoom={0.1}
         maxZoom={2.5}
         proOptions={{ hideAttribution: true }}
-        onlyRenderVisibleElements
         fitView
       >
         <Background gap={20} color="var(--border)" />

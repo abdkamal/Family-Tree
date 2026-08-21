@@ -3,7 +3,10 @@ import ELK, { type ElkNode } from "elkjs/lib/elk.bundled.js";
 const elk = new ELK();
 
 export const NODE_WIDTH = 196;
-export const NODE_HEIGHT = 138;
+// بطاقة العرض الكامل تتضمن صورة وحقولًا اختيارية (الكنية/العمر/عدد الأبناء).
+// يجب أن يطابق ارتفاع الـlayout ارتفاع DOM الثابت؛ القيمة السابقة 138 كانت
+// أصغر من البطاقة الفعلية، فكانت الفروع المتجاورة تتداخل.
+export const NODE_HEIGHT = 176;
 
 export interface LayoutInput {
   nodeIds: string[];

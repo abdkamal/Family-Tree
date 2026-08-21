@@ -30,4 +30,15 @@ describe("balanced family layout", () => {
     expect(new Set(ys).size).toBe(3);
     expect(result.positions.get("one")!.x).toBe(result.positions.get("two")!.x);
   });
+
+  it("reserves the full card height so full-view cards never overlap", async () => {
+    const input = {
+      nodeIds: ["parent", "one", "two", "three"],
+      edges: [{ source: "parent", target: "one" }, { source: "parent", target: "two" }, { source: "parent", target: "three" }],
+      mode: "balanced" as const,
+      simple: false,
+    };
+    const result = await layoutTree(input);
+    expect(verifyBalancedLayout(input, result).nodeOverlaps).toBe(0);
+  });
 });

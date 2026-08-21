@@ -5,6 +5,7 @@ import { Handle, Position, type NodeProps } from "@xyflow/react";
 import { Plus, ChevronDown, ChevronUp } from "lucide-react";
 import { Avatar } from "@/components/ui/Avatar";
 import { cn } from "@/lib/cn";
+import { cardTextColor } from "@/lib/card-colors";
 import type { TreeNode } from "@/lib/tree-service";
 
 export interface PersonNodeData extends Record<string, unknown> {
@@ -26,6 +27,8 @@ export interface PersonNodeData extends Record<string, unknown> {
 function PersonNodeImpl({ data, selected }: NodeProps) {
   const d = data as PersonNodeData;
   const p = d.person;
+  const kunya = p.kunya?.trim();
+  const showKunya = Boolean(kunya && kunya !== "غير معروف" && kunya !== "غير معروفة");
 
   if (d.simple) {
     return (
@@ -33,7 +36,7 @@ function PersonNodeImpl({ data, selected }: NodeProps) {
         data-testid="person-node"
         data-person-name={p.fullName}
         title={`${p.fullName}${p.ageLabel ? ` — ${p.ageLabel}` : ""}`}
-        style={d.cardColor ? { backgroundColor: d.cardColor, color: "#17211d" } : undefined}
+        style={d.cardColor ? { backgroundColor: d.cardColor, color: cardTextColor(d.cardColor) } : undefined}
         className={cn("group relative min-w-16 rounded-md border bg-[var(--surface)] px-2 py-1 text-center text-sm shadow-sm", selected && "ring-2 ring-brand-500", d.matched && !selected && "ring-2 ring-brand-400", d.dimmed && "opacity-40")}
       >
         <Handle type="target" position={d.stacked ? Position.Left : Position.Top} />
@@ -49,7 +52,7 @@ function PersonNodeImpl({ data, selected }: NodeProps) {
     <div
       data-testid="person-node"
       data-person-name={p.fullName}
-      style={d.cardColor ? { backgroundColor: d.cardColor, color: "#17211d" } : undefined}
+      style={d.cardColor ? { backgroundColor: d.cardColor, color: cardTextColor(d.cardColor) } : undefined}
       className={cn(
         "group relative h-[176px] w-[196px] rounded-2xl border bg-[var(--surface)] px-3 pb-3 pt-4 text-center shadow-card transition",
         selected && "ring-2 ring-brand-500",
@@ -61,7 +64,7 @@ function PersonNodeImpl({ data, selected }: NodeProps) {
       <Handle type="target" position={Position.Top} />
 
       {d.cardBadge && (
-        <span className="absolute right-2 top-1.5 rounded-full bg-black/10 px-1.5 py-0.5 text-[9px] font-medium text-[var(--text)]">
+        <span className={cn("absolute right-2 top-1.5 rounded-full bg-black/10 px-1.5 py-0.5 text-[9px] font-medium text-[var(--text)]", d.cardColor && "text-inherit")}>
           {d.cardBadge}
         </span>
       )}
@@ -80,16 +83,16 @@ function PersonNodeImpl({ data, selected }: NodeProps) {
         <div className="mt-2 line-clamp-2 text-sm font-semibold leading-tight">
           {p.fullName}
         </div>
-        {p.kunya && (
-          <div className="mt-1 text-xs font-medium text-brand-700">
-            {p.kunya}
+        {showKunya && (
+          <div className={cn("mt-1 text-xs font-medium text-brand-700", d.cardColor && "text-inherit")}>
+            {kunya}
           </div>
         )}
-        <div className="mt-0.5 text-xs text-[var(--text-muted)]">
+        <div className={cn("mt-0.5 text-xs text-[var(--text-muted)]", d.cardColor && "text-inherit")}>
           {p.ageLabel}
         </div>
         {p.childCount > 0 && (
-          <div className="mt-1 text-[11px] text-[var(--text-muted)]">
+          <div className={cn("mt-1 text-[11px] text-[var(--text-muted)]", d.cardColor && "text-inherit")}>
             الأبناء: {p.childCount}
           </div>
         )}

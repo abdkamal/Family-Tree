@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { pickCardCategory, DEFAULT_CARD_COLORS } from "@/lib/card-colors";
+import { cardTextColor, pickCardCategory, DEFAULT_CARD_COLORS } from "@/lib/card-colors";
 
 const alive = (gender: "MALE" | "FEMALE", age: number | null) =>
   ({ gender, lifeStatus: "ALIVE" as const, age });
@@ -38,5 +38,10 @@ describe("أولوية ألوان البطاقات: متوفى > أقل من 18 
         femaleEnabled: false,
       }),
     ).toBe("default");
+  });
+
+  it("يختار نصًا فاتحًا للبطاقة الداكنة ونصًا داكنًا للبطاقة الفاتحة", () => {
+    expect(cardTextColor("#a00000")).toBe("#f8fafc");
+    expect(cardTextColor("#f6dede")).toBe("#17211d");
   });
 });

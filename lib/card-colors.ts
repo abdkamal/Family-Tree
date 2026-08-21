@@ -58,6 +58,22 @@ export function categoryColor(
   return config[cat];
 }
 
+/** لون نص محايد عالي التباين لبطاقة ملوّنة، مع دعم ألوان الإعدادات المخصصة. */
+export function cardTextColor(background: string): "#17211d" | "#f8fafc" {
+  const hex = background.trim().replace(/^#/, "");
+  const normalized = hex.length === 3
+    ? hex.split("").map((part) => part + part).join("")
+    : hex;
+  if (!/^[0-9a-fA-F]{6}$/.test(normalized)) return "#17211d";
+
+  const channels = [0, 2, 4].map((offset) => Number.parseInt(normalized.slice(offset, offset + 2), 16) / 255);
+  const linear = channels.map((channel) => channel <= 0.04045
+    ? channel / 12.92
+    : ((channel + 0.055) / 1.055) ** 2.4);
+  const luminance = 0.2126 * linear[0]! + 0.7152 * linear[1]! + 0.0722 * linear[2]!;
+  return luminance < 0.42 ? "#f8fafc" : "#17211d";
+}
+
 /** مؤشّر نصّي مختصر للوصولية (لا يعتمد على اللون وحده). */
 export function categoryBadge(cat: CardCategory): string | null {
   switch (cat) {

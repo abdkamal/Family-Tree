@@ -206,7 +206,7 @@ function InnerTree() {
   const [positions, setPositions] = useState<Map<string, { x: number; y: number }>>(
     new Map(),
   );
-  const [familyRoutes, setFamilyRoutes] = useState<Map<string, { x: number; y: number }[]>>(new Map());
+  const [familyRoutes, setFamilyRoutes] = useState<Map<string, { x: number; y: number }[][]>>(new Map());
   const [highlightId, setHighlightId] = useState<string | null>(null);
   const [cardColors, setCardColors] = useState<CardColorConfig>(DEFAULT_CARD_COLORS);
   const [layoutMode, setLayoutMode] = useState<"vertical" | "simple">("vertical");
@@ -407,7 +407,7 @@ function InnerTree() {
       source: e.source,
       target: e.target,
       type: layoutMode === "simple" && simpleDirection === "balanced" ? "familyBus" : "smoothstep",
-      data: layoutMode === "simple" && simpleDirection === "balanced" ? { points: familyRoutes.get(`${e.source}>${e.target}`) } satisfies FamilyBusEdgeData : undefined,
+      data: layoutMode === "simple" && simpleDirection === "balanced" ? { paths: familyRoutes.get(`${e.source}>${e.target}`) } satisfies FamilyBusEdgeData : undefined,
     }));
   }, [vis, layoutMode, simpleDirection, familyRoutes]);
 

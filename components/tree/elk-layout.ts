@@ -18,7 +18,7 @@ export interface Positioned {
   width: number;
   height: number;
   /** نقاط وصل متعامدة خاصة بكل أسرة في العرض المتوازن. */
-  routes?: Map<string, { x: number; y: number }[]>;
+  routes?: Map<string, { x: number; y: number }[][]>;
 }
 
 export interface LayoutVerification {
@@ -59,8 +59,8 @@ export function verifyBalancedLayout(input: LayoutInput, layout: Positioned): La
     const a = rects[i]!, b = rects[j]!;
     if (a.x < b.x + nodeWidth && a.x + nodeWidth > b.x && a.y < b.y + nodeHeight && a.y + nodeHeight > b.y) nodeOverlaps++;
   }
-  const routed = input.edges.map((edge) => ({ ...edge, points: layout.routes?.get(`${edge.source}>${edge.target}`) ?? [] }));
-  for (const edge of routed) for (const [a, b] of segments(edge.points)) for (const rect of rects) {
+  const routed = input.edges.map((edge) => ({ ...edge, paths: layout.routes?.get(`${edge.source}>${edge.target}`) ?? [] }));
+  for (const edge of routed) for (const [a, b] of edge.paths.flatMap(segments)) for (const rect of rects) {
     if (rect.id === edge.source || rect.id === edge.target) continue;
     // وجود نقطة داخل البطاقة، أو قطع ضلعها، يعد تقاطعًا غير مسموح.
     const inside = (p: Point) => p.x > rect.x && p.x < rect.x + nodeWidth && p.y > rect.y && p.y < rect.y + nodeHeight;
@@ -76,7 +76,7 @@ export function verifyBalancedLayout(input: LayoutInput, layout: Positioned): La
     const a = routed[i]!, b = routed[j]!;
     // أجزاء الـbus المشتركة للأب نفسه مقصودة وليست crossing.
     if (a.source === b.source) continue;
-    if (segments(a.points).some(([p, q]) => segments(b.points).some(([r, s]) => {
+    if (a.paths.flatMap(segments).some(([p, q]) => b.paths.flatMap(segments).some(([r, s]) => {
       if (!segmentsMeet(p, q, r, s)) return false;
       return ![p, q].some((point) => pointOnSegment(point, r, s) && (point.x === r.x || point.x === s.x) && (point.y === r.y || point.y === s.y));
     }))) edgeCrossings++;
@@ -97,45 +97,60 @@ export async function layoutTree(input: LayoutInput): Promise<Positioned> {
     const children = new Map<string, string[]>(); const childIds = new Set<string>();
     for (const e of input.edges) { (children.get(e.source) ?? children.set(e.source, []).get(e.source)!).push(e.target); childIds.add(e.target); }
     const vw=Math.max(320,input.viewport?.width??1024);
-    const siblingGap=36, rowGap=88, familyTopGap=54, routeGutter=34, branchGap=84;
-    const childrenPerRow=vw<600?2:vw<960?3:4;
-    type Box={width:number;height:number;positions:Map<string,Point>;routes:Map<string,Point[]>};
+    const siblingGap=40, rowGap=96, familyTopGap=54, routeGutter=34, branchGap=88;
+    const maxChildrenPerRow=vw<600?1:3;
+    type Box={width:number;height:number;positions:Map<string,Point>;routes:Map<string,Point[][]>};
     const build=(id:string):Box=>{
       const childIds = children.get(id) ?? [];
       const kids=childIds.map(build);
       if(!kids.length) return {width:nodeWidth,height:nodeHeight,positions:new Map([[id,{x:0,y:0}]]),routes:new Map()};
-      const rows = Array.from({length:Math.ceil(kids.length/childrenPerRow)},(_,rowIndex) => {
-        const start=rowIndex*childrenPerRow, entries=kids.slice(start,start+childrenPerRow);
-        return { start, entries, width:entries.reduce((sum,box)=>sum+box.width,0)+siblingGap*Math.max(0,entries.length-1), height:Math.max(...entries.map(box=>box.height)) };
+      const rows=Array.from({length:Math.ceil(kids.length/maxChildrenPerRow)},(_,rowIndex)=>{
+        const start=rowIndex*maxChildrenPerRow,entries=kids.slice(start,start+maxChildrenPerRow);
+        return {start,entries,width:entries.reduce((sum,box)=>sum+box.width,0)+siblingGap*(entries.length-1),height:Math.max(...entries.map(box=>box.height))};
       });
       const innerWidth=Math.max(...rows.map(row=>row.width));
       const width=Math.max(nodeWidth,innerWidth+routeGutter*2);
-      const positions=new Map<string,Point>(); const routes=new Map<string,Point[]>();
-      const parentX=(width-nodeWidth)/2, parentCenter=parentX+nodeWidth/2;
+      const positions=new Map<string,Point>(); const routes=new Map<string,Point[][]>();
+      // الأب قريب من مجموعة الأبناء الأولى؛ امتداد ذرية أحد الأبناء لا يدفع
+      // الأب بعيدًا أو يصنع trunk أفقيًا طويلاً.
+      const parentX=Math.max(0,Math.min(width-nodeWidth,routeGutter+(Math.min(innerWidth,760)-nodeWidth)/2)), parentCenter=parentX+nodeWidth/2;
       positions.set(id,{x:parentX,y:0});
       let rowTop=nodeHeight+familyTopGap;
-      for(const row of rows){
-        let childX=routeGutter+(innerWidth-row.width)/2;
+      let previousBusY=nodeHeight+18;
+      rows.forEach((row,rowIndex)=>{
+        // صفوف الأسرة تنطلق من الـspine المحلي بدل توسيطها داخل عرض ذرية
+        // بعيدة؛ هذا يبقي bus قصيرًا ويميز الإخوة بوضوح.
+        let childX=routeGutter;
         const busY=rowTop-22, spineX=routeGutter/2;
-        row.entries.forEach((box,offset)=>{
+        const placements=row.entries.map((box,offset)=>{
           const childId=childIds[row.start+offset]!;
           const ox=childX, oy=rowTop;
           for(const [key,p] of box.positions) positions.set(key,{x:p.x+ox,y:p.y+oy});
-          for(const [key,points] of box.routes) routes.set(key,points.map(point=>({x:point.x+ox,y:point.y+oy})));
+          for(const [key,paths] of box.routes) routes.set(key,paths.map(points=>points.map(point=>({x:point.x+ox,y:point.y+oy}))));
           const child=box.positions.get(childId)!;
           const childCenter=child.x+ox+nodeWidth/2;
-          routes.set(`${id}>${childId}`,[
-            {x:parentCenter,y:nodeHeight}, {x:spineX,y:nodeHeight+18},
-            {x:spineX,y:busY}, {x:childCenter,y:busY}, {x:childCenter,y:rowTop},
-          ]);
           childX+=box.width+siblingGap;
+          return {childId,childCenter};
         });
+        const busEnd=Math.max(...placements.map(placement=>placement.childCenter));
+        placements.forEach((placement,index)=>{
+          const branch:[Point,Point]=[{x:placement.childCenter,y:busY},{x:placement.childCenter,y:rowTop}];
+          if(index===0){
+            // مسار واحد فقط يمتلك trunk وbus هذه الأسرة. بقية الأبناء فروع
+            // رأسية منه، فلا يوجد edge-over-edge أو lane مشترك مع أسرة أخرى.
+            const trunk=rowIndex===0
+              ? [{x:parentCenter,y:nodeHeight},{x:parentCenter,y:nodeHeight+18},{x:spineX,y:nodeHeight+18},{x:spineX,y:busY},{x:busEnd,y:busY}]
+              : [{x:spineX,y:previousBusY},{x:spineX,y:busY},{x:busEnd,y:busY}];
+            routes.set(`${id}>${placement.childId}`,[trunk,branch]);
+          } else routes.set(`${id}>${placement.childId}`,[branch]);
+        });
+        previousBusY=busY;
         rowTop+=row.height+rowGap;
-      }
+      });
       return {width,height:rowTop-rowGap,positions,routes};
     };
-    const roots=input.nodeIds.filter(id=>!childIds.has(id)); const boxes=roots.map(build); const positions=new Map<string,Point>(), routes=new Map<string,Point[]>(); let x=0,y=0,rowHeight=0,maxWidth=0;
-    for(const box of boxes){if(x>0&&x+box.width>vw){x=0;y+=rowHeight+branchGap;rowHeight=0;}for(const [id,p]of box.positions)positions.set(id,{x:p.x+x,y:p.y+y});for(const [key,points] of box.routes)routes.set(key,points.map(point=>({x:point.x+x,y:point.y+y})));x+=box.width+branchGap;rowHeight=Math.max(rowHeight,box.height);maxWidth=Math.max(maxWidth,x-branchGap)}
+    const roots=input.nodeIds.filter(id=>!childIds.has(id)); const boxes=roots.map(build); const positions=new Map<string,Point>(), routes=new Map<string,Point[][]>(); let x=0,y=0,rowHeight=0,maxWidth=0;
+    for(const box of boxes){if(x>0&&x+box.width>vw){x=0;y+=rowHeight+branchGap;rowHeight=0;}for(const [id,p]of box.positions)positions.set(id,{x:p.x+x,y:p.y+y});for(const [key,paths] of box.routes)routes.set(key,paths.map(points=>points.map(point=>({x:point.x+x,y:point.y+y}))));x+=box.width+branchGap;rowHeight=Math.max(rowHeight,box.height);maxWidth=Math.max(maxWidth,x-branchGap)}
     return {positions,routes,width:Math.max(maxWidth,nodeWidth),height:Math.max(y+rowHeight,nodeHeight)};
   }
   if (input.mode === "stacked") {

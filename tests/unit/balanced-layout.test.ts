@@ -17,4 +17,17 @@ describe("balanced family layout", () => {
     expect(new Set(["a", "b", "c", "d"].map((id) => result.positions.get(id)!.y))).toHaveLength(1);
     expect(verification).toEqual({ nodeOverlaps: 0, edgeNodeIntersections: 0, edgeCrossings: 0 });
   });
+
+  it("stacks a leaf-only sibling group compactly", async () => {
+    const input = {
+      nodeIds: ["parent", "one", "two", "three"],
+      edges: [{ source: "parent", target: "one" }, { source: "parent", target: "two" }, { source: "parent", target: "three" }],
+      mode: "balanced" as const,
+      simple: true,
+    };
+    const result = await layoutTree(input);
+    const ys = ["one", "two", "three"].map((id) => result.positions.get(id)!.y);
+    expect(new Set(ys).size).toBe(3);
+    expect(result.positions.get("one")!.x).toBe(result.positions.get("two")!.x);
+  });
 });

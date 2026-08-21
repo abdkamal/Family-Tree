@@ -103,6 +103,26 @@ export async function layoutTree(input: LayoutInput): Promise<Positioned> {
       const childIds = children.get(id) ?? [];
       const kids=childIds.map(build);
       if(!kids.length) return {width:nodeWidth,height:nodeHeight,positions:new Map([[id,{x:0,y:0}]]),routes:new Map()};
+      // الاستثناء المقصود: إذا كانت مجموعة الإخوة كلها بلا ذرية، نعرضها
+      // كعمود متراص محليًا لتقليل العرض. المجموعات المختلطة/ذات الفروع
+      // تتابع إلى صف الإخوة الواحد أدناه.
+      if(kids.length>=2 && kids.every(kid=>kid.height===nodeHeight)){
+        const leafGap=14, leafX=routeGutter, parentX=leafX, parentCenter=parentX+nodeWidth/2;
+        const firstTop=nodeHeight+familyTopGap, spineX=leafX-18;
+        const positions=new Map<string,Point>([[id,{x:parentX,y:0}]]),routes=new Map<string,Point[][]>();
+        const lastCenter=firstTop+(kids.length-1)*(nodeHeight+leafGap)+nodeHeight/2;
+        childIds.forEach((childId,index)=>{
+          const top=firstTop+index*(nodeHeight+leafGap), centerY=top+nodeHeight/2;
+          positions.set(childId,{x:leafX,y:top});
+          const branch:[Point,Point]=[{x:spineX,y:centerY},{x:leafX,y:centerY}];
+          if(index===0) routes.set(`${id}>${childId}`,[
+            [{x:parentCenter,y:nodeHeight},{x:parentCenter,y:nodeHeight+14},{x:spineX,y:nodeHeight+14},{x:spineX,y:lastCenter}],
+            branch,
+          ]);
+          else routes.set(`${id}>${childId}`,[branch]);
+        });
+        return {width:nodeWidth+routeGutter*2,height:firstTop+(kids.length-1)*(nodeHeight+leafGap)+nodeHeight,positions,routes};
+      }
       // قاعدة العرض المتوازن: جميع الأبناء المباشرين، مهما بلغ عددهم أو كان
       // لديهم ذرية، يشتركون في مستوى رأسي واحد. لا يوجد التفاف أو stack
       // يجعل محمد (ابن مصطفى) يبدو كأنه من جيل تالٍ.

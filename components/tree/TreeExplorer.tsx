@@ -552,7 +552,6 @@ function InnerTree() {
           <select aria-label="طريقة العرض" value={layoutMode} onChange={(e) => { const next=e.target.value as typeof layoutMode; setLayoutMode(next); localStorage.setItem("family-tree-view",next); firstFit.current=false; }} className="h-9 rounded-xl border bg-[var(--surface)] px-2 text-sm">
             <option value="full">العرض الكامل</option><option value="simple">الشجرة المبسطة</option>
           </select>
-          <span className="rounded-xl border bg-[var(--surface)] px-2 py-1 text-xs text-[var(--text-muted)]">متوازن</span>
           <Button size="sm" variant="secondary" onClick={()=>{setViewport({width:window.innerWidth,height:window.innerHeight});setTimeout(()=>rf.fitView({padding:0.15,duration:350}),30)}}>ملاءمة للشاشة</Button>
           <Button
             size="icon"

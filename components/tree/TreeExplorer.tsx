@@ -287,19 +287,24 @@ function InnerTree() {
       if (token !== layoutToken.current) return; // تجاهل النتائج القديمة
       setPositions(res.positions);
       setFamilyRoutes(mode === "balanced" ? auto.routes ?? new Map() : new Map());
-      // هذا التشخيص مقصود للـLive Development فقط؛ لا يرصد أو يغير بيانات.
-      if (mode === "balanced" && window.location.port === "8090") {
-        try {
-          const verification = verifyBalancedLayout({ nodeIds: vis.order, edges: vis.edges, mode, simple: true, viewport }, auto);
-          // متاح في DevTools عند مراجعة الشجرة الحية، من دون أي أثر على البيانات.
-          (window as Window & { __familyTreeLayoutVerification?: unknown }).__familyTreeLayoutVerification = verification;
-          console.info("[family-tree] balanced layout verification", verification);
-        } catch (error) {
-          (window as Window & { __familyTreeLayoutVerification?: unknown }).__familyTreeLayoutVerification = { error: String(error) };
-        }
-      }
     })();
   }, [layoutKey, layoutMode, simpleDirection, viewport, manualLayout, vis]);
+
+  // مدقق Live Development: يعيد أرقام الاصطدام إلى DevTools فقط، بعد أن تصل
+  // المواضع والمسارات إلى React state. لا يعمل في صفحة الإنتاج ولا يغير بيانات.
+  useEffect(() => {
+    if (!vis || layoutMode !== "simple" || simpleDirection !== "balanced" || window.location.port !== "8090" || familyRoutes.size === 0) return;
+    try {
+      const verification = verifyBalancedLayout(
+        { nodeIds: vis.order, edges: vis.edges, mode: "balanced", simple: true, viewport },
+        { positions, routes: familyRoutes, width: 0, height: 0 },
+      );
+      (window as Window & { __familyTreeLayoutVerification?: unknown }).__familyTreeLayoutVerification = verification;
+      console.info("[family-tree] balanced layout verification", verification);
+    } catch (error) {
+      (window as Window & { __familyTreeLayoutVerification?: unknown }).__familyTreeLayoutVerification = { error: String(error) };
+    }
+  }, [vis, layoutMode, simpleDirection, viewport, positions, familyRoutes]);
 
   const onNodeDragStop: OnNodeDrag<Node<PersonNodeData>> = useCb((_event, node) => {
     if (!isAdmin || layoutMode === "simple") return;

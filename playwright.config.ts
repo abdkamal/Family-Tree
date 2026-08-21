@@ -7,7 +7,8 @@ export default defineConfig({
   fullyParallel: false,
   workers: 1,
   retries: 1,
-  timeout: 60000,
+  // React Flow layout and screenshots on the isolated CI container can exceed a minute.
+  timeout: 120000,
   expect: { timeout: 10000 },
   reporter: [["list"], ["html", { open: "never" }]],
   use: {

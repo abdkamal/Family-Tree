@@ -26,7 +26,13 @@ export function node(page: Page, displayName: string) {
 }
 
 export async function expectNode(page: Page, displayName: string) {
-  await expect(node(page, displayName)).toBeVisible({ timeout: 15000 });
+  // React Flow يرسم العقد خارج الإطار مخفية؛ أعد ملاءمة العرض قبل التحقق.
+  const target = node(page, displayName);
+  if (!(await target.isVisible().catch(() => false))) {
+    await page.getByRole("button", { name: "ملاءمة العرض" }).click().catch(() => {});
+    await page.waitForTimeout(700);
+  }
+  await expect(target).toBeVisible({ timeout: 15000 });
 }
 
 /** يغلق أي حوار/لوحة مفتوحة (drawer/modal) لتفادي اعتراض خلفيتها. */

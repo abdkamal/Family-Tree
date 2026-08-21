@@ -9,7 +9,7 @@ test.describe("ميزات v1.1.0", () => {
     await login(page, ADMIN_USER, ADMIN_PASS);
     await openPerson(page, GRAND);
     // الابن الأكبر لمصطفى هو محمد ⇒ الكنية أبو محمد
-    await expect(page.getByText("أبو محمد", { exact: true })).toBeVisible({
+    await expect(page.getByRole("complementary").getByText("أبو محمد", { exact: true })).toBeVisible({
       timeout: 10000,
     });
   });

@@ -207,7 +207,8 @@ function InnerTree() {
   const [highlightId, setHighlightId] = useState<string | null>(null);
   const [cardColors, setCardColors] = useState<CardColorConfig>(DEFAULT_CARD_COLORS);
   const [layoutMode, setLayoutMode] = useState<"vertical" | "simple">("vertical");
-  const [simpleDirection, setSimpleDirection] = useState<"horizontal" | "stacked">("horizontal");
+  const [simpleDirection, setSimpleDirection] = useState<"balanced" | "horizontal" | "stacked">("balanced");
+  const [viewport, setViewport] = useState({ width: 1024, height: 720 });
   const [manualLayout, setManualLayout] = useState(false);
   const [baseCountry, setBaseCountry] = useState("فلسطين");
 
@@ -218,6 +219,7 @@ function InnerTree() {
 
   useEffect(() => {
     if (localStorage.getItem("family-tree-view") === "simple") setLayoutMode("simple");
+    const update=()=>setViewport({width:window.innerWidth,height:window.innerHeight}); update(); let timer:ReturnType<typeof setTimeout>; const resize=()=>{clearTimeout(timer);timer=setTimeout(update,250)}; window.addEventListener("resize",resize); return()=>window.removeEventListener("resize",resize);
   }, []);
 
   const reload = useCb(async () => {
@@ -275,13 +277,14 @@ function InnerTree() {
     const token = ++layoutToken.current;
     (async () => {
       const persisted = layoutMode === "vertical" ? new Map(vis.order.filter(id => vis.byId.get(id)?.posX != null && vis.byId.get(id)?.posY != null).map(id => [id, { x: vis.byId.get(id)!.posX!, y: vis.byId.get(id)!.posY! }])) : new Map<string,{x:number;y:number}>();
-      const auto = await layoutTree({ nodeIds: vis.order, edges: vis.edges, mode: layoutMode === "simple" && simpleDirection === "stacked" ? "stacked" : "vertical", simple: layoutMode === "simple" });
+      const mode = layoutMode !== "simple" ? "vertical" : simpleDirection === "stacked" ? "stacked" : simpleDirection === "balanced" ? "balanced" : "horizontal";
+      const auto = await layoutTree({ nodeIds: vis.order, edges: vis.edges, mode, simple: layoutMode === "simple", viewport });
       // المواضع اليدوية جزئية: دمجها فوق auto-layout ولا تسقط عند إضافة عقد جديدة.
       const res = { ...auto, positions: new Map([...auto.positions, ...persisted]) };
       if (token !== layoutToken.current) return; // تجاهل النتائج القديمة
       setPositions(res.positions);
     })();
-  }, [layoutKey, layoutMode, simpleDirection, manualLayout, vis]);
+  }, [layoutKey, layoutMode, simpleDirection, viewport, manualLayout, vis]);
 
   const onNodeDragStop: OnNodeDrag<Node<PersonNodeData>> = useCb((_event, node) => {
     if (!isAdmin || layoutMode === "simple") return;
@@ -535,7 +538,8 @@ function InnerTree() {
           <select aria-label="طريقة العرض" value={layoutMode} onChange={(e) => { const next=e.target.value as typeof layoutMode; if (next === "vertical" && manualLayout && !confirm("سيعاد استخدام المواقع اليدوية الحالية.")) return; setLayoutMode(next); localStorage.setItem("family-tree-view",next); firstFit.current=false; }} className="h-9 rounded-xl border bg-[var(--surface)] px-2 text-sm">
             <option value="vertical">العرض الكامل</option><option value="simple">الشجرة المبسطة</option>
           </select>
-          {layoutMode === "simple" && <div className="flex items-center gap-1 rounded-xl border bg-[var(--surface)] px-2 py-1 text-xs"><span>الاتجاه:</span><button onClick={()=>setSimpleDirection("horizontal")} className={simpleDirection==="horizontal"?"rounded bg-brand-600 px-2 py-1 text-white":"px-2 py-1"}>أفقي</button><button onClick={()=>setSimpleDirection("stacked")} className={simpleDirection==="stacked"?"rounded bg-brand-600 px-2 py-1 text-white":"px-2 py-1"}>عمودي</button></div>}
+          {layoutMode === "simple" && <div className="flex items-center gap-1 rounded-xl border bg-[var(--surface)] px-2 py-1 text-xs"><span>الاتجاه:</span><button onClick={()=>setSimpleDirection("balanced")} className={simpleDirection==="balanced"?"rounded bg-brand-600 px-2 py-1 text-white":"px-2 py-1"}>متوازن</button><button onClick={()=>setSimpleDirection("horizontal")} className={simpleDirection==="horizontal"?"rounded bg-brand-600 px-2 py-1 text-white":"px-2 py-1"}>أفقي</button><button onClick={()=>setSimpleDirection("stacked")} className={simpleDirection==="stacked"?"rounded bg-brand-600 px-2 py-1 text-white":"px-2 py-1"}>عمودي</button></div>}
+          {layoutMode === "simple" && <Button size="sm" variant="secondary" onClick={()=>{setViewport({width:window.innerWidth,height:window.innerHeight});setTimeout(()=>rf.fitView({padding:0.15,duration:350}),30)}}>ملاءمة للشاشة</Button>}
           {layoutMode === "vertical" && <Button size="sm" variant="secondary" onClick={() => { if (!manualLayout || confirm("سيتم إلغاء المواقع اليدوية الحالية وإعادة ترتيب الشجرة.")) { void api.patch("/api/v1/tree/positions", { clear: true }).then(() => { setManualLayout(false); onChanged(); }).catch((e) => toast.show((e as Error).message, "error")); } }}>إعادة الترتيب تلقائيًا</Button>}
           <Button
             size="icon"

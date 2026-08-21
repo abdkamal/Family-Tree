@@ -111,17 +111,16 @@ export async function layoutTree(input: LayoutInput): Promise<Positioned> {
       const innerWidth=Math.max(...rows.map(row=>row.width));
       const width=Math.max(nodeWidth,innerWidth+routeGutter*2);
       const positions=new Map<string,Point>(); const routes=new Map<string,Point[][]>();
-      // الأب قريب من مجموعة الأبناء الأولى؛ امتداد ذرية أحد الأبناء لا يدفع
-      // الأب بعيدًا أو يصنع trunk أفقيًا طويلاً.
-      const parentX=Math.max(0,Math.min(width-nodeWidth,routeGutter+(Math.min(innerWidth,760)-nodeWidth)/2)), parentCenter=parentX+nodeWidth/2;
+      // مركز الأب هو مركز مجموعة الأبناء المباشرين، لا مركز subtree البعيد.
+      const parentX=routeGutter+(innerWidth-nodeWidth)/2, parentCenter=parentX+nodeWidth/2;
       positions.set(id,{x:parentX,y:0});
       let rowTop=nodeHeight+familyTopGap;
-      let previousBusY=nodeHeight+18;
+      let previousBusY=nodeHeight+18, previousLaneX=parentCenter;
       rows.forEach((row,rowIndex)=>{
-        // صفوف الأسرة تنطلق من الـspine المحلي بدل توسيطها داخل عرض ذرية
-        // بعيدة؛ هذا يبقي bus قصيرًا ويميز الإخوة بوضوح.
-        let childX=routeGutter;
-        const busY=rowTop-22, spineX=routeGutter/2;
+        // كل صف يتمركز تحت نفس محور الأب؛ لا يؤثر عرض ذرية ابن بعيد على
+        // توسيط إخوته أو على طول الـbus.
+        let childX=routeGutter+(innerWidth-row.width)/2;
+        const busY=rowTop-22;
         const placements=row.entries.map((box,offset)=>{
           const childId=childIds[row.start+offset]!;
           const ox=childX, oy=rowTop;
@@ -132,19 +131,28 @@ export async function layoutTree(input: LayoutInput): Promise<Positioned> {
           childX+=box.width+siblingGap;
           return {childId,childCenter};
         });
+        const busStart=Math.min(...placements.map(placement=>placement.childCenter));
         const busEnd=Math.max(...placements.map(placement=>placement.childCenter));
+        const centers=placements.map(placement=>placement.childCenter).sort((a,b)=>a-b);
+        // ممر الصف التالي يقع بين أخوين، لا فوق بطاقة ابن. في الصف الأخير
+        // لا يُستخدم هذا الممر أصلًا، لكنه يبقى عند مركز الطفل الوحيد.
+        const laneX=centers.length<2 ? centers[0]! : centers.slice(1).map((center,index)=>({x:(centers[index]!+center)/2,distance:Math.abs((centers[index]!+center)/2-parentCenter)})).sort((a,b)=>a.distance-b.distance)[0]!.x;
+        const linkX=Math.max(busStart,Math.min(busEnd,previousLaneX));
         placements.forEach((placement,index)=>{
           const branch:[Point,Point]=[{x:placement.childCenter,y:busY},{x:placement.childCenter,y:rowTop}];
           if(index===0){
-            // مسار واحد فقط يمتلك trunk وbus هذه الأسرة. بقية الأبناء فروع
-            // رأسية منه، فلا يوجد edge-over-edge أو lane مشترك مع أسرة أخرى.
+            // مسار واحد فقط يمتلك trunk وbus هذه الأسرة. الـbus يبدأ وينتهي
+            // عند مراكز أول وآخر ابن فعليين، لذلك لا يذهب بعيدًا ثم يعود.
             const trunk=rowIndex===0
-              ? [{x:parentCenter,y:nodeHeight},{x:parentCenter,y:nodeHeight+18},{x:spineX,y:nodeHeight+18},{x:spineX,y:busY},{x:busEnd,y:busY}]
-              : [{x:spineX,y:previousBusY},{x:spineX,y:busY},{x:busEnd,y:busY}];
-            routes.set(`${id}>${placement.childId}`,[trunk,branch]);
+              ? [{x:parentCenter,y:nodeHeight},{x:parentCenter,y:busY}]
+              : [{x:previousLaneX,y:previousBusY},{x:previousLaneX,y:busY}];
+            const bus=busStart===busEnd ? [] : [{x:busStart,y:busY},{x:busEnd,y:busY}];
+            const join=linkX===trunk[trunk.length-1]!.x ? [] : [[trunk[trunk.length-1]!,{x:linkX,y:busY}]];
+            routes.set(`${id}>${placement.childId}`,[trunk,...join,...(bus.length?[bus]:[]),branch]);
           } else routes.set(`${id}>${placement.childId}`,[branch]);
         });
         previousBusY=busY;
+        previousLaneX=laneX;
         rowTop+=row.height+rowGap;
       });
       return {width,height:rowTop-rowGap,positions,routes};

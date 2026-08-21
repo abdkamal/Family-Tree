@@ -14,5 +14,7 @@ export function FamilyBusEdge({ id, sourceX, sourceY, targetX, targetY, data }: 
   const supplied = (data as FamilyBusEdgeData | undefined)?.paths;
   const paths = supplied?.length ? supplied : [[{ x: sourceX, y: sourceY }, { x: targetX, y: targetY }]];
   const path = paths.map(points => points.reduce((result, point, index) => `${result}${index ? " L" : "M"}${point.x},${point.y}`, "")).join(" ");
-  return <BaseEdge id={id} path={path} />;
+  // تُمرَّر هذه القيم inline لأن CSS الافتراضي لـ React Flow يفرض 1px بعد
+  // stylesheet التطبيق؛ ومع تصغير الشجرة كان ذلك يجعل الوصلات تتلاشى بصريًا.
+  return <BaseEdge id={id} path={path} style={{ stroke: "var(--edge)", strokeWidth: 2.25, vectorEffect: "non-scaling-stroke" }} />;
 }

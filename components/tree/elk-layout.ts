@@ -27,13 +27,31 @@ export async function layoutTree(input: LayoutInput): Promise<Positioned> {
   const nodeWidth = input.simple ? 92 : NODE_WIDTH;
   const nodeHeight = input.simple ? 32 : NODE_HEIGHT;
   if (input.mode === "balanced") {
+    // Tidy layout per subtree: children are packed as complete bounding boxes,
+    // never as a global generation grid. That keeps family locality intact.
     const children = new Map<string, string[]>(); const childIds = new Set<string>();
     for (const e of input.edges) { (children.get(e.source) ?? children.set(e.source, []).get(e.source)!).push(e.target); childIds.add(e.target); }
-    const roots = input.nodeIds.filter(id => !childIds.has(id)); const levels = new Map<number,string[]>(); const queue=roots.map(id=>({id,depth:0})); const seen=new Set<string>();
-    while(queue.length){const {id,depth}=queue.shift()!;if(seen.has(id))continue;seen.add(id);(levels.get(depth)??levels.set(depth,[]).get(depth)!).push(id);for(const child of children.get(id)??[])queue.push({id:child,depth:depth+1});}
-    const vw=Math.max(320,input.viewport?.width??1024), vh=Math.max(480,input.viewport?.height??720), aspect=vw/vh, maxCols=Math.max(1,Math.floor((vw-80)/(nodeWidth+28))); const positions=new Map<string,{x:number;y:number}>(); let y=0;
-    for(const [,ids] of [...levels.entries()].sort((a,b)=>a[0]-b[0])) { const cols=Math.max(1,Math.min(ids.length,maxCols,Math.round(Math.sqrt(ids.length*Math.max(1,aspect))))); const rows=Math.ceil(ids.length/cols); ids.forEach((id,i)=>positions.set(id,{x:(i%cols)*(nodeWidth+28),y:Math.floor(i/cols)*58+y})); y+=Math.max(92,rows*58+42); }
-    return {positions,width:Math.max(vw,[...positions.values()].reduce((m,p)=>Math.max(m,p.x+nodeWidth),0)),height:Math.max(y,nodeHeight)};
+    const vw=Math.max(320,input.viewport?.width??1024), vh=Math.max(480,input.viewport?.height??720), target=vw/vh;
+    const gapX=28, gapY=36, branchGap=56, maxCols=vw<600?1:vw<960?2:3;
+    type Box={width:number;height:number;rootX:number;positions:Map<string,{x:number;y:number}>};
+    const build=(id:string):Box=>{
+      const kids=(children.get(id)??[]).map(build); if(!kids.length)return{width:nodeWidth,height:nodeHeight,rootX:0,positions:new Map([[id,{x:0,y:0}]])};
+      let best:{cols:number;width:number;height:number;colWidths:number[];rowHeights:number[]}|null=null;
+      for(let cols=1;cols<=Math.min(maxCols,kids.length);cols++){
+        const rows=Math.ceil(kids.length/cols), colWidths=Array(cols).fill(0), rowHeights=Array(rows).fill(0);
+        kids.forEach((b,i)=>{const c=i%cols,r=Math.floor(i/cols);colWidths[c]=Math.max(colWidths[c],b.width);rowHeights[r]=Math.max(rowHeights[r],b.height)});
+        const width=colWidths.reduce((a,b)=>a+b,0)+gapX*(cols-1), height=nodeHeight+gapY+rowHeights.reduce((a,b)=>a+b,0)+gapY*(rows-1);
+        const score=Math.abs(width/height-target)+(width>vw*1.7?(width-vw*1.7)/vw:0);
+        if(!best || score<Math.abs(best.width/best.height-target)+(best.width>vw*1.7?(best.width-vw*1.7)/vw:0))best={cols,width,height,colWidths,rowHeights};
+      }
+      const grid=best!; const width=Math.max(nodeWidth,grid.width), positions=new Map<string,{x:number;y:number}>(); positions.set(id,{x:(width-nodeWidth)/2,y:0});
+      const colX:number[]=[]; let x=0;for(const w of grid.colWidths){colX.push(x);x+=w+gapX} const rowY:number[]=[];let y=nodeHeight+gapY;for(const h of grid.rowHeights){rowY.push(y);y+=h+gapY}
+      kids.forEach((b,i)=>{const c=i%grid.cols,r=Math.floor(i/grid.cols),ox=colX[c]!+(grid.colWidths[c]!-b.width)/2,oy=rowY[r]!;for(const [key,p]of b.positions)positions.set(key,{x:p.x+ox,y:p.y+oy})});
+      return{width,height:grid.height,rootX:(width-nodeWidth)/2,positions};
+    };
+    const roots=input.nodeIds.filter(id=>!childIds.has(id)); const boxes=roots.map(build); const positions=new Map<string,{x:number;y:number}>(); let x=0,y=0,rowHeight=0,maxWidth=0;
+    for(const box of boxes){if(x>0&&x+box.width>vw){x=0;y+=rowHeight+branchGap;rowHeight=0;}for(const [id,p]of box.positions)positions.set(id,{x:p.x+x,y:p.y+y});x+=box.width+branchGap;rowHeight=Math.max(rowHeight,box.height);maxWidth=Math.max(maxWidth,x-branchGap)}
+    return {positions,width:Math.max(maxWidth,nodeWidth),height:Math.max(y+rowHeight,nodeHeight)};
   }
   if (input.mode === "stacked") {
     const children = new Map<string, string[]>(); const childIds = new Set<string>();

@@ -98,7 +98,7 @@ export async function layoutTree(input: LayoutInput): Promise<Positioned> {
     for (const e of input.edges) { (children.get(e.source) ?? children.set(e.source, []).get(e.source)!).push(e.target); childIds.add(e.target); }
     const vw=Math.max(320,input.viewport?.width??1024);
     const siblingGap=28, rowGap=64, familyTopGap=42, routeGutter=34, branchGap=72;
-    const maxChildrenPerRow=vw<600?1:3;
+    const maxChildrenPerRow=vw<600?2:4;
     type Box={width:number;height:number;positions:Map<string,Point>;routes:Map<string,Point[][]>};
     const build=(id:string):Box=>{
       const childIds = children.get(id) ?? [];
@@ -123,6 +123,9 @@ export async function layoutTree(input: LayoutInput): Promise<Positioned> {
         });
         return {width:nodeWidth+routeGutter*2,height:firstTop+(kids.length-1)*(nodeHeight+leafGap)+nodeHeight,positions,routes};
       }
+      // حتى أربعة إخوة يبقون في المستوى نفسه (ومنها حالة يوسف/جمال). فقط
+      // المجموعات الكبيرة جدًا تُلفّ، كي لا يتحول فرع علوي واسع إلى bus يمتد
+      // عبر الشاشة كاملة. مجموعات leaf-only عولجت بالعمود المضغوط أعلاه.
       const rows=Array.from({length:Math.ceil(kids.length/maxChildrenPerRow)},(_,rowIndex)=>{
         const start=rowIndex*maxChildrenPerRow,entries=kids.slice(start,start+maxChildrenPerRow);
         return {start,entries,width:entries.reduce((sum,box)=>sum+box.width,0)+siblingGap*(entries.length-1),height:Math.max(...entries.map(box=>box.height))};

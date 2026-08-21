@@ -13,6 +13,8 @@ describe("balanced family layout", () => {
     const verification = verifyBalancedLayout(input, result);
 
     expect(result.routes).toHaveLength(edges.length);
+    // الإخوة المباشرون لا يلتفون إلى صف تالٍ مهما اتسع الفرع.
+    expect(new Set(["a", "b", "c", "d"].map((id) => result.positions.get(id)!.y))).toHaveLength(1);
     expect(verification).toEqual({ nodeOverlaps: 0, edgeNodeIntersections: 0, edgeCrossings: 0 });
   });
 });

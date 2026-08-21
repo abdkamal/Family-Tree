@@ -17,6 +17,7 @@ export interface PersonNodeData extends Record<string, unknown> {
   cardColor?: string;
   cardBadge?: string | null;
   simple?: boolean;
+  stacked?: boolean;
   onSelect: (id: string) => void;
   onAdd: (id: string) => void;
   onToggleCollapse: (id: string) => void;
@@ -34,7 +35,7 @@ function PersonNodeImpl({ data, selected }: NodeProps) {
         title={`${p.fullName}${p.ageLabel ? ` — ${p.ageLabel}` : ""}`}
         className={cn("group relative min-w-16 rounded-md border bg-[var(--surface)] px-2 py-1 text-center text-sm shadow-sm", selected && "ring-2 ring-brand-500", d.matched && !selected && "ring-2 ring-brand-400", d.dimmed && "opacity-40")}
       >
-        <Handle type="target" position={Position.Top} />
+        <Handle type="target" position={d.stacked ? Position.Left : Position.Top} />
         <button type="button" onClick={() => d.onSelect(p.id)} className="max-w-28 truncate font-medium outline-none">{p.fullName.split(" ")[0] || p.fullName}</button>
         {d.hasChildren && <button type="button" onClick={(e)=>{e.stopPropagation();d.onToggleCollapse(p.id)}} aria-label={d.collapsed ? "توسيع" : "طي"} className="absolute -bottom-3 right-1/2 h-5 min-w-5 translate-x-1/2 rounded-full border bg-[var(--surface)] px-1 text-[10px]">{d.collapsed ? `+${p.childCount}` : "−"}</button>}
         {d.isAdmin && <button type="button" onClick={(e)=>{e.stopPropagation();d.onAdd(p.id)}} aria-label="إضافة" data-testid="node-add" className="absolute -left-2 -top-2 hidden h-5 w-5 items-center justify-center rounded-full bg-brand-600 text-xs text-white group-hover:flex">+</button>}

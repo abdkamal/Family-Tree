@@ -8,7 +8,7 @@ export const NODE_HEIGHT = 138;
 export interface LayoutInput {
   nodeIds: string[];
   edges: { source: string; target: string }[];
-  mode?: "vertical" | "horizontal" | "compact" | "radial";
+  mode?: "vertical" | "horizontal" | "compact" | "radial" | "stacked";
   simple?: boolean;
 }
 
@@ -25,6 +25,15 @@ export interface Positioned {
 export async function layoutTree(input: LayoutInput): Promise<Positioned> {
   const nodeWidth = input.simple ? 92 : NODE_WIDTH;
   const nodeHeight = input.simple ? 32 : NODE_HEIGHT;
+  if (input.mode === "stacked") {
+    const children = new Map<string, string[]>(); const childIds = new Set<string>();
+    for (const e of input.edges) { (children.get(e.source) ?? children.set(e.source, []).get(e.source)!).push(e.target); childIds.add(e.target); }
+    const roots = input.nodeIds.filter(id => !childIds.has(id)); const positions = new Map<string,{x:number;y:number}>();
+    let rootX = 0;
+    const place = (id:string, depth:number, cursor:{y:number}) => { positions.set(id,{x:rootX+depth*132,y:cursor.y}); cursor.y+=58; for(const child of children.get(id)??[]) place(child,depth+1,cursor); };
+    for (const root of roots) { const cursor={y:0}; place(root,0,cursor); rootX += Math.max(260, (Math.max(...[...positions.values()].filter(p=>p.x>=rootX).map(p=>p.x-rootX),0)+1)*132+80); }
+    return { positions, width: Math.max(rootX,nodeWidth), height: Math.max(...[...positions.values()].map(p=>p.y+nodeHeight),nodeHeight) };
+  }
   // الدائري يوزّع العقد حول المركز؛ الروابط نفسها لا تتغير.
   if (input.mode === "radial") {
     const positions = new Map<string, { x: number; y: number }>();

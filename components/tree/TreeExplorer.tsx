@@ -206,7 +206,7 @@ function InnerTree() {
   );
   const [highlightId, setHighlightId] = useState<string | null>(null);
   const [cardColors, setCardColors] = useState<CardColorConfig>(DEFAULT_CARD_COLORS);
-  const [layoutMode, setLayoutMode] = useState<"vertical" | "horizontal" | "radial" | "compact">("vertical");
+  const [layoutMode, setLayoutMode] = useState<"vertical" | "simple">("vertical");
   const [manualLayout, setManualLayout] = useState(false);
   const [baseCountry, setBaseCountry] = useState("فلسطين");
 
@@ -214,6 +214,10 @@ function InnerTree() {
   const firstFit = useRef(false);
   const pendingFocus = useRef<string | null>(null);
   const urlNavigationDone = useRef(false);
+
+  useEffect(() => {
+    if (localStorage.getItem("family-tree-view") === "simple") setLayoutMode("simple");
+  }, []);
 
   const reload = useCb(async () => {
     try {
@@ -269,8 +273,8 @@ function InnerTree() {
     if (!vis) return;
     const token = ++layoutToken.current;
     (async () => {
-      const persisted = new Map(vis.order.filter(id => vis.byId.get(id)?.posX != null && vis.byId.get(id)?.posY != null).map(id => [id, { x: vis.byId.get(id)!.posX!, y: vis.byId.get(id)!.posY! }]));
-      const auto = await layoutTree({ nodeIds: vis.order, edges: vis.edges, mode: layoutMode });
+      const persisted = layoutMode === "vertical" ? new Map(vis.order.filter(id => vis.byId.get(id)?.posX != null && vis.byId.get(id)?.posY != null).map(id => [id, { x: vis.byId.get(id)!.posX!, y: vis.byId.get(id)!.posY! }])) : new Map<string,{x:number;y:number}>();
+      const auto = await layoutTree({ nodeIds: vis.order, edges: vis.edges, mode: "vertical", simple: layoutMode === "simple" });
       // المواضع اليدوية جزئية: دمجها فوق auto-layout ولا تسقط عند إضافة عقد جديدة.
       const res = { ...auto, positions: new Map([...auto.positions, ...persisted]) };
       if (token !== layoutToken.current) return; // تجاهل النتائج القديمة
@@ -279,11 +283,11 @@ function InnerTree() {
   }, [layoutKey, layoutMode, manualLayout, vis]);
 
   const onNodeDragStop: OnNodeDrag<Node<PersonNodeData>> = useCb((_event, node) => {
-    if (!isAdmin) return;
+    if (!isAdmin || layoutMode === "simple") return;
     setManualLayout(true);
     setPositions(prev => { const next = new Map(prev); next.set(node.id, node.position); return next; });
     void api.patch(`/api/v1/people/${node.id}/position`, { x: node.position.x, y: node.position.y }).catch((e) => toast.show((e as Error).message, "error"));
-  }, [isAdmin, toast]);
+  }, [isAdmin, layoutMode, toast]);
 
   // بعد تحديث المواضع: أول ملاءمة أو التركيز المعلّق
   useEffect(() => {
@@ -343,8 +347,9 @@ function InnerTree() {
             hasChildren: vis.hasChildren.has(id),
             isAdmin,
             // الفئة الافتراضية تبقى بلون الثيم (--surface) لتفادي كسر الوضع الداكن
-            cardColor: cat === "default" ? undefined : categoryColor(cat, cardColors),
-            cardBadge: categoryBadge(cat),
+            cardColor: layoutMode === "simple" || cat === "default" ? undefined : categoryColor(cat, cardColors),
+            cardBadge: layoutMode === "simple" ? null : categoryBadge(cat),
+            simple: layoutMode === "simple",
             onSelect,
             onAdd,
             onToggleCollapse,
@@ -360,7 +365,7 @@ function InnerTree() {
     filters,
     isAdmin,
     highlightId,
-    cardColors,
+    cardColors, layoutMode,
     onSelect,
     onAdd,
     onToggleCollapse,
@@ -525,10 +530,10 @@ function InnerTree() {
               إضافة فرع مستقل
             </Button>
           )}
-          <select aria-label="طريقة العرض" value={layoutMode} onChange={(e) => { if (manualLayout && !confirm("إعادة الترتيب ستستبدل العرض اليدوي الحالي.")) return; setManualLayout(false); setLayoutMode(e.target.value as typeof layoutMode); }} className="h-9 rounded-xl border bg-[var(--surface)] px-2 text-sm">
-            <option value="vertical">عمودي</option><option value="horizontal">أفقي</option><option value="radial">دائري</option><option value="compact">مضغوط</option>
+          <select aria-label="طريقة العرض" value={layoutMode} onChange={(e) => { const next=e.target.value as typeof layoutMode; if (next === "vertical" && manualLayout && !confirm("سيعاد استخدام المواقع اليدوية الحالية.")) return; setLayoutMode(next); localStorage.setItem("family-tree-view",next); firstFit.current=false; }} className="h-9 rounded-xl border bg-[var(--surface)] px-2 text-sm">
+            <option value="vertical">العرض الكامل</option><option value="simple">الشجرة المبسطة</option>
           </select>
-          <Button size="sm" variant="secondary" onClick={() => { if (!manualLayout || confirm("سيتم إلغاء المواقع اليدوية الحالية وإعادة ترتيب الشجرة.")) { void api.patch("/api/v1/tree/positions", { clear: true }).then(() => { setManualLayout(false); setLayoutMode("vertical"); onChanged(); }).catch((e) => toast.show((e as Error).message, "error")); } }}>إعادة الترتيب تلقائيًا</Button>
+          {layoutMode === "vertical" && <Button size="sm" variant="secondary" onClick={() => { if (!manualLayout || confirm("سيتم إلغاء المواقع اليدوية الحالية وإعادة ترتيب الشجرة.")) { void api.patch("/api/v1/tree/positions", { clear: true }).then(() => { setManualLayout(false); onChanged(); }).catch((e) => toast.show((e as Error).message, "error")); } }}>إعادة الترتيب تلقائيًا</Button>}
           <Button
             size="icon"
             variant="secondary"
@@ -576,7 +581,7 @@ function InnerTree() {
         nodes={nodes}
         edges={edges}
         nodeTypes={nodeTypes}
-        nodesDraggable={isAdmin}
+        nodesDraggable={isAdmin && layoutMode === "vertical"}
         onNodeDragStop={onNodeDragStop}
         nodesConnectable={false}
         elementsSelectable

@@ -24,12 +24,14 @@ export async function GET(req: NextRequest) {
       const q = (searchParams.get("q") ?? "").trim();
       const take = Math.min(Math.max(Number(searchParams.get("take") ?? 25), 1), 100);
       const page = Math.max(Number(searchParams.get("page") ?? 1), 1);
-      const sortKeys = ["fullName","firstName","fatherName","grandfatherName","familyName","birthDate","gender","lifeStatus","country","governorate","city"] as const;
+      const sortKeys = ["fullName","firstName","fatherName","grandfatherName","familyName","birthDate","age","gender","lifeStatus","country","governorate","city"] as const;
       const requested = searchParams.get("sort") ?? "fullName";
-      const sort = sortKeys.includes(requested as typeof sortKeys[number]) ? requested as typeof sortKeys[number] : "fullName";
+      const requestedSort = sortKeys.includes(requested as typeof sortKeys[number]) ? requested as typeof sortKeys[number] : "fullName";
+      const sort = requestedSort === "age" ? "birthDate" : requestedSort;
       const dir = searchParams.get("dir") === "desc" ? "desc" : "asc";
       const gender = searchParams.get("gender"); const lifeStatus = searchParams.get("lifeStatus");
-      const where: Prisma.PersonWhereInput = { isArchived: false, ...(q ? { fullName: { contains: q, mode: "insensitive" as const } } : {}), ...(gender === "MALE" || gender === "FEMALE" ? { gender } : {}), ...(lifeStatus === "ALIVE" || lifeStatus === "DECEASED" ? { lifeStatus } : {}) };
+      const text = { contains: q, mode: "insensitive" as const };
+      const where: Prisma.PersonWhereInput = { isArchived: false, ...(q ? { OR: [{ fullName: text },{ firstName: text },{ fatherName: text },{ grandfatherName: text },{ familyName: text },{ kunya: text },{ nationalId: text },{ phone: text },{ residence: text },{ country: text },{ districtRegion: text },{ governorate: text },{ city: text },{ neighborhood: text }] } : {}), ...(gender === "MALE" || gender === "FEMALE" ? { gender } : {}), ...(lifeStatus === "ALIVE" || lifeStatus === "DECEASED" ? { lifeStatus } : {}) };
       const [total, people] = await prisma.$transaction([
         prisma.person.count({ where }),
         prisma.person.findMany({ where, orderBy: { [sort]: dir }, skip: (page - 1) * take, take, select: { id: true, fullName: true, firstName: true, fatherName: true, grandfatherName: true, familyName: true, kunya: true, gender: true, nationalId: true, birthDate: true, lifeStatus: true, deathDate: true, phone: true, residence: true, country: true, districtRegion: true, governorate: true, city: true, neighborhood: true, asChildLinks: { select: { parentRole: true, parent: { select: { id: true, fullName: true } } } } } }),

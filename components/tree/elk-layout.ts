@@ -97,13 +97,32 @@ export async function layoutTree(input: LayoutInput): Promise<Positioned> {
     const children = new Map<string, string[]>(); const childIds = new Set<string>();
     for (const e of input.edges) { (children.get(e.source) ?? children.set(e.source, []).get(e.source)!).push(e.target); childIds.add(e.target); }
     const vw=Math.max(320,input.viewport?.width??1024);
-    const siblingGap=40, rowGap=96, familyTopGap=54, routeGutter=34, branchGap=88;
+    const siblingGap=28, rowGap=64, familyTopGap=42, routeGutter=34, branchGap=72;
     const maxChildrenPerRow=vw<600?1:3;
     type Box={width:number;height:number;positions:Map<string,Point>;routes:Map<string,Point[][]>};
     const build=(id:string):Box=>{
       const childIds = children.get(id) ?? [];
       const kids=childIds.map(build);
       if(!kids.length) return {width:nodeWidth,height:nodeHeight,positions:new Map([[id,{x:0,y:0}]]),routes:new Map()};
+      // أبناء بلا ذرية: عمود عائلي مضغوط. يبقون مجموعة إخوة واحدة، لكن من
+      // دون صف أفقي طويل أو فراغات لا تضيف معنى بصريًا.
+      if(kids.length>=2 && kids.every(kid=>kid.height===nodeHeight)){
+        const leafGap=14, leafX=routeGutter, parentX=leafX, parentCenter=parentX+nodeWidth/2;
+        const firstTop=nodeHeight+familyTopGap, spineX=leafX-18;
+        const positions=new Map<string,Point>([[id,{x:parentX,y:0}]]),routes=new Map<string,Point[][]>();
+        const lastCenter=firstTop+(kids.length-1)*(nodeHeight+leafGap)+nodeHeight/2;
+        childIds.forEach((childId,index)=>{
+          const top=firstTop+index*(nodeHeight+leafGap), centerY=top+nodeHeight/2;
+          positions.set(childId,{x:leafX,y:top});
+          const branch:[Point,Point]=[{x:spineX,y:centerY},{x:leafX,y:centerY}];
+          if(index===0) routes.set(`${id}>${childId}`,[
+            [{x:parentCenter,y:nodeHeight},{x:parentCenter,y:nodeHeight+14},{x:spineX,y:nodeHeight+14},{x:spineX,y:lastCenter}],
+            branch,
+          ]);
+          else routes.set(`${id}>${childId}`,[branch]);
+        });
+        return {width:nodeWidth+routeGutter*2,height:firstTop+(kids.length-1)*(nodeHeight+leafGap)+nodeHeight,positions,routes};
+      }
       const rows=Array.from({length:Math.ceil(kids.length/maxChildrenPerRow)},(_,rowIndex)=>{
         const start=rowIndex*maxChildrenPerRow,entries=kids.slice(start,start+maxChildrenPerRow);
         return {start,entries,width:entries.reduce((sum,box)=>sum+box.width,0)+siblingGap*(entries.length-1),height:Math.max(...entries.map(box=>box.height))};

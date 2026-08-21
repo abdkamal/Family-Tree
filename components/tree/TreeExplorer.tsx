@@ -270,7 +270,9 @@ function InnerTree() {
     const token = ++layoutToken.current;
     (async () => {
       const persisted = new Map(vis.order.filter(id => vis.byId.get(id)?.posX != null && vis.byId.get(id)?.posY != null).map(id => [id, { x: vis.byId.get(id)!.posX!, y: vis.byId.get(id)!.posY! }]));
-      const res = manualLayout && persisted.size === vis.order.length ? { positions: persisted, width: 0, height: 0 } : await layoutTree({ nodeIds: vis.order, edges: vis.edges, mode: layoutMode });
+      const auto = await layoutTree({ nodeIds: vis.order, edges: vis.edges, mode: layoutMode });
+      // المواضع اليدوية جزئية: دمجها فوق auto-layout ولا تسقط عند إضافة عقد جديدة.
+      const res = { ...auto, positions: new Map([...auto.positions, ...persisted]) };
       if (token !== layoutToken.current) return; // تجاهل النتائج القديمة
       setPositions(res.positions);
     })();
@@ -526,7 +528,7 @@ function InnerTree() {
           <select aria-label="طريقة العرض" value={layoutMode} onChange={(e) => { if (manualLayout && !confirm("إعادة الترتيب ستستبدل العرض اليدوي الحالي.")) return; setManualLayout(false); setLayoutMode(e.target.value as typeof layoutMode); }} className="h-9 rounded-xl border bg-[var(--surface)] px-2 text-sm">
             <option value="vertical">عمودي</option><option value="horizontal">أفقي</option><option value="radial">دائري</option><option value="compact">مضغوط</option>
           </select>
-          <Button size="sm" variant="secondary" onClick={() => { if (!manualLayout || confirm("سيتم تجاهل المواضع اليدوية وإعادة ترتيب الشجرة.")) { setManualLayout(false); setLayoutMode("vertical"); } }}>إعادة الترتيب تلقائيًا</Button>
+          <Button size="sm" variant="secondary" onClick={() => { if (!manualLayout || confirm("سيتم إلغاء المواقع اليدوية الحالية وإعادة ترتيب الشجرة.")) { void api.patch("/api/v1/tree/positions", { clear: true }).then(() => { setManualLayout(false); setLayoutMode("vertical"); onChanged(); }).catch((e) => toast.show((e as Error).message, "error")); } }}>إعادة الترتيب تلقائيًا</Button>
           <Button
             size="icon"
             variant="secondary"

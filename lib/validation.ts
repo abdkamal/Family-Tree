@@ -189,6 +189,7 @@ export const userUpdateSchema = z.object({
 });
 
 export const exportFiltersSchema = z.object({
+  query: z.string().trim().max(150).optional(),
   gender: z.enum(["MALE", "FEMALE"]).nullable().optional(),
   minAge: z.number().int().min(0).max(200).nullable().optional(),
   maxAge: z.number().int().min(0).max(200).nullable().optional(),

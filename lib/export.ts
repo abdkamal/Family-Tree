@@ -7,6 +7,7 @@ import { genderLabel } from "./labels";
 import { parseDateOnly } from "./people";
 
 export interface ExportFilters {
+  query?: string;
   gender?: "MALE" | "FEMALE" | null;
   minAge?: number | null;
   maxAge?: number | null;
@@ -116,6 +117,7 @@ export async function collectMatching(filters: ExportFilters): Promise<Row[]> {
 
   const matchIds = tree.nodes
     .filter((n) =>
+      (!filters.query || n.fullName.includes(filters.query)) &&
       matchesFilters(
         {
           gender: n.gender,

@@ -4,6 +4,7 @@ import { createPerson, findPossibleDuplicates } from "@/lib/people";
 import { ensureRoot } from "@/lib/settings";
 import { prisma } from "@/lib/db";
 import { personCreateSchema } from "@/lib/validation";
+import type { Prisma } from "@prisma/client";
 
 // GET: فحص التكرارات المحتملة (للمدير) — name & birthDate اختياريان
 export async function GET(req: NextRequest) {
@@ -21,13 +22,19 @@ export async function GET(req: NextRequest) {
     if (searchParams.get("grid") === "1") {
       await requireAdmin();
       const q = (searchParams.get("q") ?? "").trim();
-      const take = Math.min(Math.max(Number(searchParams.get("take") ?? 100), 1), 500);
-      const people = await prisma.person.findMany({
-        where: { isArchived: false, ...(q ? { fullName: { contains: q, mode: "insensitive" } } : {}) },
-        orderBy: { fullName: "asc" }, take,
-        select: { id: true, fullName: true, firstName: true, fatherName: true, grandfatherName: true, familyName: true, kunya: true, gender: true, nationalId: true, birthDate: true, lifeStatus: true, deathDate: true, phone: true, country: true, districtRegion: true, governorate: true, city: true, neighborhood: true },
-      });
-      return ok({ people });
+      const take = Math.min(Math.max(Number(searchParams.get("take") ?? 25), 1), 100);
+      const page = Math.max(Number(searchParams.get("page") ?? 1), 1);
+      const sortKeys = ["fullName","firstName","fatherName","grandfatherName","familyName","birthDate","gender","lifeStatus","country","governorate","city"] as const;
+      const requested = searchParams.get("sort") ?? "fullName";
+      const sort = sortKeys.includes(requested as typeof sortKeys[number]) ? requested as typeof sortKeys[number] : "fullName";
+      const dir = searchParams.get("dir") === "desc" ? "desc" : "asc";
+      const gender = searchParams.get("gender"); const lifeStatus = searchParams.get("lifeStatus");
+      const where: Prisma.PersonWhereInput = { isArchived: false, ...(q ? { fullName: { contains: q, mode: "insensitive" as const } } : {}), ...(gender === "MALE" || gender === "FEMALE" ? { gender } : {}), ...(lifeStatus === "ALIVE" || lifeStatus === "DECEASED" ? { lifeStatus } : {}) };
+      const [total, people] = await prisma.$transaction([
+        prisma.person.count({ where }),
+        prisma.person.findMany({ where, orderBy: { [sort]: dir }, skip: (page - 1) * take, take, select: { id: true, fullName: true, firstName: true, fatherName: true, grandfatherName: true, familyName: true, kunya: true, gender: true, nationalId: true, birthDate: true, lifeStatus: true, deathDate: true, phone: true, residence: true, country: true, districtRegion: true, governorate: true, city: true, neighborhood: true, asChildLinks: { select: { parentRole: true, parent: { select: { id: true, fullName: true } } } } } }),
+      ]);
+      return ok({ people: people.map(p => ({ ...p, fatherRel: p.asChildLinks.find(x => x.parentRole === "FATHER")?.parent ?? null, motherRel: p.asChildLinks.find(x => x.parentRole === "MOTHER")?.parent ?? null, asChildLinks: undefined })), total, pages: Math.max(1, Math.ceil(total / take)) });
     }
     return ok({ duplicates: [] });
   });

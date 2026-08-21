@@ -26,6 +26,7 @@ ENV APP_BUILD_COMMIT=${APP_BUILD_COMMIT}
 ENV APP_BUILD_DATE=${APP_BUILD_DATE}
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
+RUN mkdir -p public
 RUN npx prisma generate
 RUN npm run build
 # إزالة اعتماديات التطوير مع إبقاء prisma/tsx (اللازمة وقت التشغيل)

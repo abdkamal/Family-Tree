@@ -1,0 +1,11 @@
+import { NextRequest } from "next/server";
+import { z } from "zod";
+import { handle, ok, requireAdmin } from "@/lib/api";
+import { AppError } from "@/lib/api";
+import { addParent } from "@/lib/relations";
+import { prisma } from "@/lib/db";
+
+const schema = z.object({ parentId: z.string().uuid(), role: z.enum(["FATHER", "MOTHER"]), replace: z.boolean().optional(), setAsTreeParent: z.boolean().optional() });
+export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  return handle(async () => { await requireAdmin(); const { id } = await params; const input = schema.parse(await req.json()); const parent = await prisma.person.findUnique({ where: { id: input.parentId }, select: { gender: true } }); if (!parent) throw new AppError("الشخص غير موجود", 404); if ((input.role === "FATHER" && parent.gender !== "MALE") || (input.role === "MOTHER" && parent.gender !== "FEMALE")) throw new AppError(input.role === "FATHER" ? "يجب اختيار شخص مسجل كذكر للأب" : "يجب اختيار شخص مسجل كأنثى للأم", 422); await addParent(id, input.parentId, { replace: input.replace ?? true, setAsTreeParent: input.setAsTreeParent ?? true }); return ok({ id }); });
+}

@@ -33,6 +33,7 @@ function PersonNodeImpl({ data, selected }: NodeProps) {
         data-testid="person-node"
         data-person-name={p.fullName}
         title={`${p.fullName}${p.ageLabel ? ` — ${p.ageLabel}` : ""}`}
+        style={d.cardColor ? { backgroundColor: d.cardColor, color: "#17211d" } : undefined}
         className={cn("group relative min-w-16 rounded-md border bg-[var(--surface)] px-2 py-1 text-center text-sm shadow-sm", selected && "ring-2 ring-brand-500", d.matched && !selected && "ring-2 ring-brand-400", d.dimmed && "opacity-40")}
       >
         <Handle type="target" position={d.stacked ? Position.Left : Position.Top} />
@@ -48,7 +49,7 @@ function PersonNodeImpl({ data, selected }: NodeProps) {
     <div
       data-testid="person-node"
       data-person-name={p.fullName}
-      style={d.cardColor ? { backgroundColor: d.cardColor } : undefined}
+      style={d.cardColor ? { backgroundColor: d.cardColor, color: "#17211d" } : undefined}
       className={cn(
         "group relative w-[196px] rounded-2xl border bg-[var(--surface)] px-3 pb-3 pt-4 text-center shadow-card transition",
         selected && "ring-2 ring-brand-500",

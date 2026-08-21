@@ -15,7 +15,6 @@ import {
   useReactFlow,
   type Node,
   type Edge,
-  type OnNodeDrag,
 } from "@xyflow/react";
 import {
   SlidersHorizontal,
@@ -209,10 +208,8 @@ function InnerTree() {
   const [familyRoutes, setFamilyRoutes] = useState<Map<string, { x: number; y: number }[][]>>(new Map());
   const [highlightId, setHighlightId] = useState<string | null>(null);
   const [cardColors, setCardColors] = useState<CardColorConfig>(DEFAULT_CARD_COLORS);
-  const [layoutMode, setLayoutMode] = useState<"vertical" | "simple">("vertical");
-  const [simpleDirection, setSimpleDirection] = useState<"balanced" | "horizontal" | "stacked">("balanced");
+  const [layoutMode, setLayoutMode] = useState<"full" | "simple">("full");
   const [viewport, setViewport] = useState({ width: 1024, height: 720 });
-  const [manualLayout, setManualLayout] = useState(false);
   const [baseCountry, setBaseCountry] = useState("فلسطين");
 
   const layoutToken = useRef(0);
@@ -279,24 +276,23 @@ function InnerTree() {
     if (!vis) return;
     const token = ++layoutToken.current;
     (async () => {
-      const persisted = layoutMode === "vertical" ? new Map(vis.order.filter(id => vis.byId.get(id)?.posX != null && vis.byId.get(id)?.posY != null).map(id => [id, { x: vis.byId.get(id)!.posX!, y: vis.byId.get(id)!.posY! }])) : new Map<string,{x:number;y:number}>();
-      const mode = layoutMode !== "simple" ? "vertical" : simpleDirection === "stacked" ? "stacked" : simpleDirection === "balanced" ? "balanced" : "horizontal";
+      // العرضان يستخدمان Family-first balanced layout نفسه؛ الفرق فقط في
+      // حجم البطاقة ومحتواها، لا في اتجاه أو ترتيب الشجرة.
+      const mode = "balanced" as const;
       const auto = await layoutTree({ nodeIds: vis.order, edges: vis.edges, mode, simple: layoutMode === "simple", viewport });
-      // المواضع اليدوية جزئية: دمجها فوق auto-layout ولا تسقط عند إضافة عقد جديدة.
-      const res = { ...auto, positions: new Map([...auto.positions, ...persisted]) };
       if (token !== layoutToken.current) return; // تجاهل النتائج القديمة
-      setPositions(res.positions);
-      setFamilyRoutes(mode === "balanced" ? auto.routes ?? new Map() : new Map());
+      setPositions(auto.positions);
+      setFamilyRoutes(auto.routes ?? new Map());
     })();
-  }, [layoutKey, layoutMode, simpleDirection, viewport, manualLayout, vis]);
+  }, [layoutKey, layoutMode, viewport, vis]);
 
   // مدقق Live Development: يعيد أرقام الاصطدام إلى DevTools فقط، بعد أن تصل
   // المواضع والمسارات إلى React state. لا يعمل في صفحة الإنتاج ولا يغير بيانات.
   useEffect(() => {
-    if (!vis || layoutMode !== "simple" || simpleDirection !== "balanced" || window.location.port !== "8090" || familyRoutes.size === 0) return;
+    if (!vis || window.location.port !== "8090" || familyRoutes.size === 0) return;
     try {
       const verification = verifyBalancedLayout(
-        { nodeIds: vis.order, edges: vis.edges, mode: "balanced", simple: true, viewport },
+        { nodeIds: vis.order, edges: vis.edges, mode: "balanced", simple: layoutMode === "simple", viewport },
         { positions, routes: familyRoutes, width: 0, height: 0 },
       );
       (window as Window & { __familyTreeLayoutVerification?: unknown }).__familyTreeLayoutVerification = verification;
@@ -304,14 +300,7 @@ function InnerTree() {
     } catch (error) {
       (window as Window & { __familyTreeLayoutVerification?: unknown }).__familyTreeLayoutVerification = { error: String(error) };
     }
-  }, [vis, layoutMode, simpleDirection, viewport, positions, familyRoutes]);
-
-  const onNodeDragStop: OnNodeDrag<Node<PersonNodeData>> = useCb((_event, node) => {
-    if (!isAdmin || layoutMode === "simple") return;
-    setManualLayout(true);
-    setPositions(prev => { const next = new Map(prev); next.set(node.id, node.position); return next; });
-    void api.patch(`/api/v1/people/${node.id}/position`, { x: node.position.x, y: node.position.y }).catch((e) => toast.show((e as Error).message, "error"));
-  }, [isAdmin, layoutMode, toast]);
+  }, [vis, layoutMode, viewport, positions, familyRoutes]);
 
   // بعد تحديث المواضع: أول ملاءمة أو التركيز المعلّق
   useEffect(() => {
@@ -375,10 +364,10 @@ function InnerTree() {
             hasChildren: vis.hasChildren.has(id),
             isAdmin,
             // الفئة الافتراضية تبقى بلون الثيم (--surface) لتفادي كسر الوضع الداكن
-            cardColor: layoutMode === "simple" || cat === "default" ? undefined : categoryColor(cat, cardColors),
-            cardBadge: layoutMode === "simple" ? null : categoryBadge(cat),
+            cardColor: cat === "default" ? undefined : categoryColor(cat, cardColors),
+            cardBadge: layoutMode === "full" ? categoryBadge(cat) : null,
             simple: layoutMode === "simple",
-            stacked: layoutMode === "simple" && simpleDirection === "stacked",
+            stacked: false,
             onSelect,
             onAdd,
             onToggleCollapse,
@@ -394,7 +383,7 @@ function InnerTree() {
     filters,
     isAdmin,
     highlightId,
-    cardColors, layoutMode, simpleDirection,
+    cardColors, layoutMode,
     onSelect,
     onAdd,
     onToggleCollapse,
@@ -406,10 +395,10 @@ function InnerTree() {
       id: `${e.source}-${e.target}`,
       source: e.source,
       target: e.target,
-      type: layoutMode === "simple" && simpleDirection === "balanced" ? "familyBus" : "smoothstep",
-      data: layoutMode === "simple" && simpleDirection === "balanced" ? { paths: familyRoutes.get(`${e.source}>${e.target}`) } satisfies FamilyBusEdgeData : undefined,
+      type: "familyBus",
+      data: { paths: familyRoutes.get(`${e.source}>${e.target}`) } satisfies FamilyBusEdgeData,
     }));
-  }, [vis, layoutMode, simpleDirection, familyRoutes]);
+  }, [vis, familyRoutes]);
 
   // يركّز على شخص في الشجرة. openDrawer=true يفتح التفاصيل (عند التنقّل/البحث)،
   // بينما بعد الإضافة نبقي التفاصيل مغلقة حتى لا تعترض تدفّق زر +.
@@ -560,12 +549,11 @@ function InnerTree() {
               إضافة فرع مستقل
             </Button>
           )}
-          <select aria-label="طريقة العرض" value={layoutMode} onChange={(e) => { const next=e.target.value as typeof layoutMode; if (next === "vertical" && manualLayout && !confirm("سيعاد استخدام المواقع اليدوية الحالية.")) return; setLayoutMode(next); localStorage.setItem("family-tree-view",next); firstFit.current=false; }} className="h-9 rounded-xl border bg-[var(--surface)] px-2 text-sm">
-            <option value="vertical">العرض الكامل</option><option value="simple">الشجرة المبسطة</option>
+          <select aria-label="طريقة العرض" value={layoutMode} onChange={(e) => { const next=e.target.value as typeof layoutMode; setLayoutMode(next); localStorage.setItem("family-tree-view",next); firstFit.current=false; }} className="h-9 rounded-xl border bg-[var(--surface)] px-2 text-sm">
+            <option value="full">العرض الكامل</option><option value="simple">الشجرة المبسطة</option>
           </select>
-          {layoutMode === "simple" && <div className="flex items-center gap-1 rounded-xl border bg-[var(--surface)] px-2 py-1 text-xs"><span>الاتجاه:</span><button onClick={()=>setSimpleDirection("balanced")} className={simpleDirection==="balanced"?"rounded bg-brand-600 px-2 py-1 text-white":"px-2 py-1"}>متوازن</button><button onClick={()=>setSimpleDirection("horizontal")} className={simpleDirection==="horizontal"?"rounded bg-brand-600 px-2 py-1 text-white":"px-2 py-1"}>أفقي</button><button onClick={()=>setSimpleDirection("stacked")} className={simpleDirection==="stacked"?"rounded bg-brand-600 px-2 py-1 text-white":"px-2 py-1"}>عمودي</button></div>}
-          {layoutMode === "simple" && <Button size="sm" variant="secondary" onClick={()=>{setViewport({width:window.innerWidth,height:window.innerHeight});setTimeout(()=>rf.fitView({padding:0.15,duration:350}),30)}}>ملاءمة للشاشة</Button>}
-          {layoutMode === "vertical" && <Button size="sm" variant="secondary" onClick={() => { if (!manualLayout || confirm("سيتم إلغاء المواقع اليدوية الحالية وإعادة ترتيب الشجرة.")) { void api.patch("/api/v1/tree/positions", { clear: true }).then(() => { setManualLayout(false); onChanged(); }).catch((e) => toast.show((e as Error).message, "error")); } }}>إعادة الترتيب تلقائيًا</Button>}
+          <span className="rounded-xl border bg-[var(--surface)] px-2 py-1 text-xs text-[var(--text-muted)]">متوازن</span>
+          <Button size="sm" variant="secondary" onClick={()=>{setViewport({width:window.innerWidth,height:window.innerHeight});setTimeout(()=>rf.fitView({padding:0.15,duration:350}),30)}}>ملاءمة للشاشة</Button>
           <Button
             size="icon"
             variant="secondary"
@@ -614,8 +602,7 @@ function InnerTree() {
         edges={edges}
         nodeTypes={nodeTypes}
         edgeTypes={edgeTypes}
-        nodesDraggable={isAdmin && layoutMode === "vertical"}
-        onNodeDragStop={onNodeDragStop}
+        nodesDraggable={false}
         nodesConnectable={false}
         elementsSelectable
         minZoom={0.1}

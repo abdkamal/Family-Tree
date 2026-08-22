@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
 import { handle, ok, fail } from "@/lib/api";
 import { attemptLogin } from "@/lib/auth";
-import { setSessionCookie } from "@/lib/session";
+import { isSecureRequest, setSessionCookie } from "@/lib/session";
 import { loginSchema } from "@/lib/validation";
 
 // حد بسيط لمعدّل المحاولات لكل IP في الذاكرة
@@ -40,7 +40,7 @@ export async function POST(req: NextRequest) {
       // رسالة عامة لعدم كشف وجود المستخدم
       return fail("اسم المستخدم أو كلمة المرور غير صحيحة", 401);
     }
-    await setSessionCookie(result.token);
+    await setSessionCookie(result.token, isSecureRequest(req));
     return ok({
       user: {
         username: result.user.username,

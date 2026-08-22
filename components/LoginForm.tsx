@@ -31,13 +31,20 @@ export function LoginForm() {
   }
 
   return (
-    <form onSubmit={onSubmit} className="space-y-4" noValidate>
+    <form
+      action="/api/auth/login-form"
+      method="post"
+      onSubmit={onSubmit}
+      className="space-y-4"
+      noValidate
+    >
       <div>
         <Label htmlFor="username" required>
           اسم المستخدم
         </Label>
         <Input
           id="username"
+          name="username"
           value={username}
           onChange={(e) => setUsername(e.target.value)}
           autoComplete="username"
@@ -51,6 +58,7 @@ export function LoginForm() {
         </Label>
         <Input
           id="password"
+          name="password"
           type="password"
           value={password}
           onChange={(e) => setPassword(e.target.value)}

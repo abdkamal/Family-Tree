@@ -6,6 +6,15 @@ import {
   type SessionUser,
 } from "./auth";
 
+export function isSecureRequest(request: Request): boolean {
+  const forwardedProto = request.headers
+    .get("x-forwarded-proto")
+    ?.split(",")[0]
+    ?.trim()
+    .toLowerCase();
+  return forwardedProto === "https" || new URL(request.url).protocol === "https:";
+}
+
 /** يقرأ المستخدم الحالي من كوكي الجلسة (للمكوّنات الخادمة ومعالجات API). */
 export async function getCurrentUser(): Promise<SessionUser | null> {
   const store = await cookies();
@@ -13,23 +22,23 @@ export async function getCurrentUser(): Promise<SessionUser | null> {
   return getUserBySessionToken(token);
 }
 
-export async function setSessionCookie(token: string) {
+export async function setSessionCookie(token: string, secure = false) {
   const store = await cookies();
   store.set(SESSION_COOKIE, token, {
     httpOnly: true,
     sameSite: "lax",
-    secure: false, // شبكة محلية عبر HTTP؛ فعّل عند استخدام HTTPS
+    secure,
     path: "/",
     maxAge: Math.floor(SESSION_TTL_MS / 1000),
   });
 }
 
-export async function clearSessionCookie() {
+export async function clearSessionCookie(secure = false) {
   const store = await cookies();
   store.set(SESSION_COOKIE, "", {
     httpOnly: true,
     sameSite: "lax",
-    secure: false,
+    secure,
     path: "/",
     maxAge: 0,
   });

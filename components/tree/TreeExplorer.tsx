@@ -54,6 +54,7 @@ import { useToast } from "@/components/ui/Toast";
 import { useUser } from "@/components/UserProvider";
 import { api } from "@/lib/client-api";
 import { yearsBetween } from "@/lib/age";
+import { compareSiblingsByAge } from "@/lib/sibling-order";
 import type { TreePayload, TreeNode } from "@/lib/tree-service";
 
 const nodeTypes = { person: PersonNode };
@@ -116,6 +117,11 @@ function computeVisibility(
       arr.push(n.id);
       childrenByParent.set(n.treeParentId, arr);
     }
+  }
+  // ترتيب كل مجموعة إخوة مستقلًا: الأقدم ميلادًا يظهر أولًا. ترتيب edges هو
+  // الذي يتبعه الـ balanced layout عند وضع البطاقات أفقيًا أو رأسيًا.
+  for (const childIds of childrenByParent.values()) {
+    childIds.sort((a, b) => compareSiblingsByAge(byId.get(a)!, byId.get(b)!));
   }
 
   // نطاق العرض

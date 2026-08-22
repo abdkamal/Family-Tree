@@ -172,18 +172,23 @@ function computeVisibility(
 
   const order = visibleBase.filter((id) => visible.has(id));
 
-  const edges: { source: string; target: string }[] = [];
+  const edgesByParent = new Map<string, string[]>();
   for (const id of order) {
     const n = byId.get(id)!;
     if (n.treeParentId && visible.has(n.treeParentId)) {
-      edges.push({ source: n.treeParentId, target: id });
+      const childIds = edgesByParent.get(n.treeParentId) ?? [];
+      childIds.push(id);
+      edgesByParent.set(n.treeParentId, childIds);
     }
   }
-  // الـlayout يقرأ تسلسل edges، لا childrenByParent؛ لذلك نرتب الوصلات ذات
-  // الأب الواحد هنا أيضًا حتى لا يعيد ترتيب قاعدة البيانات الأبناء إلى وضعهم القديم.
-  edges.sort((a, b) => a.source === b.source
-    ? compareSiblingsByAge(byId.get(a.target)!, byId.get(b.target)!)
-    : 0);
+  // الـlayout يقرأ تسلسل edges، لا childrenByParent؛ لذلك نبني قائمة مستقلة
+  // لكل أب ثم ندمجها بعد ترتيبها. لا نستخدم Array.sort بمقارنة جزئية بين آباء
+  // مختلفين، لأنها قد تترك الإخوة في ترتيبهم الأصلي.
+  const edges = [...edgesByParent.entries()].flatMap(([source, childIds]) =>
+    childIds
+      .sort((a, b) => compareSiblingsByAge(byId.get(a)!, byId.get(b)!))
+      .map((target) => ({ source, target })),
+  );
 
   const hasChildren = new Set<string>();
   for (const id of scope) {

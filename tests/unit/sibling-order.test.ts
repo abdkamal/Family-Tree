@@ -24,10 +24,11 @@ describe("ترتيب الإخوة", () => {
       { source: "other-father", target: "other" },
       { source: "father", target: "old" },
     ];
-    edges.sort((a, b) => a.source === b.source
-      ? compareSiblingsByAge(people.get(a.target)!, people.get(b.target)!)
-      : 0);
-    expect(edges.filter((edge) => edge.source === "father").map((edge) => edge.target))
+    const byParent = new Map<string, string[]>();
+    for (const edge of edges) byParent.set(edge.source, [...(byParent.get(edge.source) ?? []), edge.target]);
+    const ordered = [...byParent.entries()].flatMap(([source, targets]) =>
+      targets.sort((a, b) => compareSiblingsByAge(people.get(a)!, people.get(b)!)).map((target) => ({ source, target })));
+    expect(ordered.filter((edge) => edge.source === "father").map((edge) => edge.target))
       .toEqual(["old", "young"]);
   });
 });

@@ -179,6 +179,11 @@ function computeVisibility(
       edges.push({ source: n.treeParentId, target: id });
     }
   }
+  // الـlayout يقرأ تسلسل edges، لا childrenByParent؛ لذلك نرتب الوصلات ذات
+  // الأب الواحد هنا أيضًا حتى لا يعيد ترتيب قاعدة البيانات الأبناء إلى وضعهم القديم.
+  edges.sort((a, b) => a.source === b.source
+    ? compareSiblingsByAge(byId.get(a.target)!, byId.get(b.target)!)
+    : 0);
 
   const hasChildren = new Set<string>();
   for (const id of scope) {

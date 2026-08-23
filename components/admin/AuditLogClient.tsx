@@ -14,6 +14,7 @@ type AuditLog = {
   summary: string;
   actor: string;
   createdAt: string;
+  metadata?: { changes?: { field: string; from: string; to: string; sensitive?: boolean }[] } | null;
 };
 
 export function AuditLogClient() {
@@ -53,9 +54,12 @@ export function AuditLogClient() {
       ) : (
         <div className="overflow-x-auto rounded-xl border border-[var(--border)]">
           <table className="min-w-full text-right text-sm">
-            <thead className="bg-[var(--surface-2)] text-[var(--text-muted)]"><tr><th className="p-3">التاريخ</th><th className="p-3">الحساب</th><th className="p-3">العملية</th><th className="p-3">التفاصيل</th></tr></thead>
+            <thead className="bg-[var(--surface-2)] text-[var(--text-muted)]"><tr><th className="p-3">التاريخ</th><th className="p-3">الحساب</th><th className="p-3">الحدث</th><th className="p-3">الشخص/السجل</th><th className="p-3">ما الذي تغيّر؟</th></tr></thead>
             <tbody className="divide-y divide-[var(--border)]">
-              {logs.map((log) => <tr key={log.id}><td className="whitespace-nowrap p-3 num-ltr">{new Date(log.createdAt).toLocaleString("en-GB")}</td><td className="p-3 font-medium">{log.actor}</td><td className="p-3">{log.action}</td><td className="p-3">{log.summary}{log.entityLabel ? ` — ${log.entityLabel}` : ""}</td></tr>)}
+              {logs.map((log) => {
+                const changes = Array.isArray(log.metadata?.changes) ? log.metadata.changes : [];
+                return <tr key={log.id}><td className="whitespace-nowrap p-3 num-ltr">{new Date(log.createdAt).toLocaleString("en-GB")}</td><td className="p-3 font-medium">{log.actor}</td><td className="p-3 font-medium">{log.action}</td><td className="p-3">{log.entityLabel ?? "—"}</td><td className="p-3">{changes.length ? <ul className="space-y-1">{changes.map((change, index) => <li key={`${change.field}-${index}`}><span className="font-medium">{change.field}:</span> {change.sensitive ? "تم تعديل القيمة" : <><span className="text-[var(--text-muted)]">{change.from}</span> ← <span>{change.to}</span></>}</li>)}</ul> : <>{log.summary}{!log.metadata && log.action === "تعديل شخص" && <span className="mr-1 text-xs text-[var(--text-muted)]">(سجل سابق بلا تفاصيل مقارنة)</span>}</>}</td></tr>;
+              })}
             </tbody>
           </table>
         </div>

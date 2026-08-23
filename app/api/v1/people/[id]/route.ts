@@ -4,7 +4,8 @@ import { getPersonDetails } from "@/lib/person-details";
 import { updatePerson } from "@/lib/people";
 import { archivePerson } from "@/lib/archive";
 import { personUpdateSchema } from "@/lib/validation";
-import { recordAudit } from "@/lib/audit";
+import { personAuditChanges, recordAudit } from "@/lib/audit";
+import { prisma } from "@/lib/db";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -23,8 +24,10 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     const { id } = await params;
     const body = await req.json();
     const input = personUpdateSchema.parse(body);
-    await updatePerson(id, input);
-    await recordAudit({ actorUserId: user.id, action: "تعديل شخص", entityType: "person", entityId: id, summary: "تم تعديل بيانات شخص" });
+    const before = await prisma.person.findUnique({ where: { id } });
+    const updated = await updatePerson(id, input);
+    const changes = before ? personAuditChanges(before, updated) : [];
+    await recordAudit({ actorUserId: user.id, action: "تعديل شخص", entityType: "person", entityId: id, entityLabel: updated.fullName, summary: changes.length ? `تم تعديل ${changes.length} حقل` : "تم حفظ بيانات الشخص دون تغيير ظاهر", metadata: { changes } });
     return ok({ id });
   });
 }

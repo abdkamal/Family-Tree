@@ -433,7 +433,19 @@ function InnerTree() {
     });
     setFocusRootId(null);
     if (openDrawer) setSelectedId(id);
-    pendingFocus.current = id;
+    // عند اختيار نتيجة بحث بعد أن يستقر التخطيط، لا تتغير `positions` بالضرورة.
+    // لذلك لا ننتظر effect المواضع في هذه الحالة؛ نحرّك العرض فورًا. أمّا إن كان
+    // الشخص داخل فرع مطوي فسيعاد التخطيط وتبقى قيمة pendingFocus للمحاولة اللاحقة.
+    const position = positions.get(id);
+    if (position) {
+      pendingFocus.current = null;
+      rf.setCenter(position.x + NODE_WIDTH / 2, position.y + NODE_HEIGHT / 2, {
+        zoom: 1.1,
+        duration: 600,
+      });
+    } else {
+      pendingFocus.current = id;
+    }
     setHighlightId(id);
     setTimeout(() => setHighlightId(null), 3400);
   }

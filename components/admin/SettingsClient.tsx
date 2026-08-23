@@ -71,7 +71,7 @@ export function SettingsClient({
         ]
       : []),
     { id: "password", label: "كلمة المرور", icon: KeyRound },
-    { id: "about", label: "الإصدار", icon: Info },
+    { id: "about", label: "حول النظام", icon: Info },
   ];
 
   useEffect(() => {
@@ -262,10 +262,17 @@ export function SettingsClient({
 
             {tab === "about" && (
               <section className="mx-auto max-w-lg rounded-2xl border bg-[var(--surface)] p-5 shadow-sm">
-                <h2 className="font-semibold">الإصدار</h2>
-                <div className="mt-4 rounded-xl bg-[var(--surface-2)] p-4">
-                  <p className="text-sm text-[var(--text-muted)]">إصدار شجرة العائلة</p>
-                  <p className="mt-1 text-2xl font-bold num-ltr">v{s?.version ?? "…"}</p>
+                <h2 className="font-semibold">حول النظام</h2>
+                <p className="mt-1 text-sm text-[var(--text-muted)]">معلومات نظام شجرة العائلة.</p>
+                <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                  <div className="rounded-xl bg-[var(--surface-2)] p-4">
+                    <p className="text-sm text-[var(--text-muted)]">الإصدار</p>
+                    <p className="mt-1 text-2xl font-bold num-ltr">v{s?.version ?? "…"}</p>
+                  </div>
+                  <div className="rounded-xl bg-[var(--surface-2)] p-4">
+                    <p className="text-sm text-[var(--text-muted)]">مبرمج النظام</p>
+                    <p className="mt-1 font-semibold">عبدالرحمن كمال أبوعون</p>
+                  </div>
                 </div>
               </section>
             )}

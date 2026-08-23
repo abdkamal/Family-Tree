@@ -4,6 +4,7 @@ import {
   createContext,
   useCallback,
   useContext,
+  useMemo,
   useState,
   type ReactNode,
 } from "react";
@@ -32,9 +33,12 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       setToasts((t) => t.filter((x) => x.id !== id));
     }, 4000);
   }, []);
+  // يبقى مرجع السياق ثابتًا عند إضافة/إزالة إشعار. من يعتمد toast في useEffect
+  // (مثل جدول إدارة البيانات) لا ينبغي أن يعيد جلب بياناته لمجرد ظهور الرسالة.
+  const value = useMemo(() => ({ show }), [show]);
 
   return (
-    <ToastContext.Provider value={{ show }}>
+    <ToastContext.Provider value={value}>
       {children}
       <div className="fixed bottom-4 left-1/2 z-[100] flex -translate-x-1/2 flex-col gap-2">
         {toasts.map((t) => (

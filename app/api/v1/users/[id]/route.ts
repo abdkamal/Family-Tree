@@ -11,8 +11,8 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     const { id } = await params;
     const body = await req.json();
     const data = userUpdateSchema.parse(body);
-    if (data.newPassword && me.username !== "admin") {
-      throw new AppError("إعادة تعيين كلمات مرور الحسابات الأخرى متاحة لحساب admin فقط", 403);
+    if ((data.newPassword || data.role) && me.username !== "admin") {
+      throw new AppError("إدارة كلمات المرور والصلاحيات للحسابات الأخرى متاحة لحساب admin فقط", 403);
     }
     const user = await updateUser(me.id, id, data);
     return ok({ user });

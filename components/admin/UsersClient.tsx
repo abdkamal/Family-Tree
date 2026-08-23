@@ -19,9 +19,11 @@ interface UserRow {
 export function UsersClient({
   embedded = false,
   canResetPasswords = false,
+  canManageRoles = false,
 }: {
   embedded?: boolean;
   canResetPasswords?: boolean;
+  canManageRoles?: boolean;
 }) {
   const toast = useToast();
   const [users, setUsers] = useState<UserRow[]>([]);
@@ -57,7 +59,7 @@ export function UsersClient({
       await api.post("/api/v1/users", {
         username: nu,
         password: np,
-        role: nr,
+        role: canManageRoles ? nr : "VIEWER",
       });
       toast.show("تم إنشاء المستخدم", "success");
       setCreateOpen(false);
@@ -127,7 +129,7 @@ export function UsersClient({
                   {u.role === "ADMIN" ? "مدير" : "مشاهد"}
                 </div>
               </div>
-              <button
+              {canManageRoles && <button
                 onClick={() =>
                   patch(
                     u.id,
@@ -146,7 +148,7 @@ export function UsersClient({
                     <ShieldCheck className="h-3.5 w-3.5" /> جعله مديرًا
                   </span>
                 )}
-              </button>
+              </button>}
               <button
                 onClick={() =>
                   patch(u.id, { isActive: !u.isActive }, "تم التحديث")
@@ -179,7 +181,7 @@ export function UsersClient({
         title="مستخدم جديد"
       >
         <form onSubmit={create} className="space-y-4">
-          <div>
+          {canManageRoles ? <div>
             <Label htmlFor="nu" required>
               اسم المستخدم
             </Label>
@@ -190,7 +192,7 @@ export function UsersClient({
               className="ltr-nums"
               required
             />
-          </div>
+          </div> : <p className="rounded-lg bg-[var(--surface-2)] px-3 py-2 text-sm text-[var(--text-muted)]">سيُنشأ المستخدم الجديد بصلاحية مشاهد.</p>}
           <div>
             <Label htmlFor="np" required>
               كلمة المرور
@@ -204,13 +206,19 @@ export function UsersClient({
               required
             />
           </div>
-          <div>
-            <Label htmlFor="nr">الصلاحية</Label>
-            <Select id="nr" value={nr} onChange={(e) => setNr(e.target.value as "ADMIN" | "VIEWER")}>
-              <option value="VIEWER">مشاهد</option>
-              <option value="ADMIN">مدير</option>
-            </Select>
-          </div>
+          {canManageRoles ? (
+            <div>
+              <Label htmlFor="nr">الصلاحية</Label>
+              <Select id="nr" value={nr} onChange={(e) => setNr(e.target.value as "ADMIN" | "VIEWER")}>
+                <option value="VIEWER">مشاهد</option>
+                <option value="ADMIN">مدير</option>
+              </Select>
+            </div>
+          ) : (
+            <p className="rounded-lg bg-[var(--surface-2)] px-3 py-2 text-sm text-[var(--text-muted)]">
+              سيُنشأ المستخدم الجديد بصلاحية مشاهد.
+            </p>
+          )}
           <div className="flex justify-end gap-2">
             <Button type="button" variant="secondary" onClick={() => setCreateOpen(false)}>
               إلغاء

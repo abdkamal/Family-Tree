@@ -44,9 +44,11 @@ const COLOR_ROWS: {
 export function SettingsClient({
   isAdmin,
   canResetOtherPasswords,
+  canManageRoles,
 }: {
   isAdmin: boolean;
   canResetOtherPasswords: boolean;
+  canManageRoles: boolean;
 }) {
   const toast = useToast();
   const searchParams = useSearchParams();
@@ -230,7 +232,11 @@ export function SettingsClient({
             {tab === "users" && isAdmin && (
               <section className="rounded-2xl border bg-[var(--surface)] p-5 shadow-sm">
                 <div className="mb-4"><h2 className="font-semibold">المستخدمون والصلاحيات</h2><p className="mt-1 text-sm text-[var(--text-muted)]">إضافة المستخدمين وإدارة صلاحياتهم وكلمات مرورهم.</p></div>
-                <UsersClient embedded canResetPasswords={canResetOtherPasswords} />
+                <UsersClient
+                  embedded
+                  canResetPasswords={canResetOtherPasswords}
+                  canManageRoles={canManageRoles}
+                />
               </section>
             )}
 

@@ -11,6 +11,7 @@ export default async function SettingsPage() {
     <SettingsClient
       isAdmin={user.role === "ADMIN"}
       canResetOtherPasswords={user.username === "admin"}
+      canManageRoles={user.username === "admin"}
     />
   );
 }

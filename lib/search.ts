@@ -12,6 +12,27 @@ export interface SearchResult {
 }
 
 /**
+ * يسبق الاسم المطابق لعبارة البحث الاسمَ الذي يحتويها في وسطه، ثم المطابقة
+ * المتساهلة الناتجة من البحث العربي المطبّع. بذلك "حسن احمد" لا يسبقه
+ * "خالد حسن احمد" لمجرد أن كليهما يطابقان شرط contains.
+ */
+export function nameSearchPriority(fullName: string, query: string): number {
+  const name = normalizeArabicName(fullName);
+  const q = normalizeArabicName(query);
+  if (!q) return 4;
+
+  const compactName = compactArabicSearch(fullName);
+  const compactQuery = compactArabicSearch(query);
+  if (name === q || (compactQuery && compactName === compactQuery)) return 0;
+  if (name.startsWith(`${q} `) || (compactQuery && compactName.startsWith(compactQuery))) return 1;
+  if (name.includes(q) || (compactQuery && compactName.includes(compactQuery))) return 2;
+
+  const tokens = q.split(" ").filter(Boolean);
+  if (tokens.length > 0 && tokens.every((token) => name.includes(token))) return 3;
+  return 4;
+}
+
+/**
  * بحث موحّد في بيانات الشخص. تبقى الهوية والهاتف مقصورين على المدير.
  */
 export async function searchPeople(
@@ -87,13 +108,22 @@ export async function searchPeople(
         take: 1,
       },
     },
-    take: limit,
+    // نأخذ هامشًا محدودًا قبل ترتيب النتائج في التطبيق، إذ لا يستطيع Prisma
+    // ترتيب أولوية التطابق العربي المطبّع مباشرةً.
+    orderBy: { fullName: "asc" },
+    take: Math.max(limit * 10, 100),
   });
 
-  return people.map((p) => ({
-    id: p.id,
-    fullName: p.fullName,
-    birthYear: p.birthDate ? Number(formatDateAr(p.birthDate)!.slice(-4)) : null,
-    fatherName: p.asChildLinks[0]?.parent.fullName ?? null,
-  }));
+  return people
+    .sort((a, b) => {
+      const priority = nameSearchPriority(a.fullName, q) - nameSearchPriority(b.fullName, q);
+      return priority || a.fullName.localeCompare(b.fullName, "ar");
+    })
+    .slice(0, limit)
+    .map((p) => ({
+      id: p.id,
+      fullName: p.fullName,
+      birthYear: p.birthDate ? Number(formatDateAr(p.birthDate)!.slice(-4)) : null,
+      fatherName: p.asChildLinks[0]?.parent.fullName ?? null,
+    }));
 }

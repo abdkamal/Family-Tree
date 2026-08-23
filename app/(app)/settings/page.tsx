@@ -12,6 +12,7 @@ export default async function SettingsPage() {
       isAdmin={user.role === "ADMIN"}
       canResetOtherPasswords={user.username === "admin"}
       canManageRoles={user.username === "admin"}
+      canViewAudit={user.username === "admin"}
     />
   );
 }

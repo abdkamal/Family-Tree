@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { AppError, handle, ok, requireAdmin } from "@/lib/api";
 import { listUsers, createUser } from "@/lib/users";
 import { userCreateSchema } from "@/lib/validation";
+import { recordAudit } from "@/lib/audit";
 
 export async function GET() {
   return handle(async () => {
@@ -20,6 +21,7 @@ export async function POST(req: NextRequest) {
       throw new AppError("إنشاء حساب مدير متاح لحساب admin فقط", 403);
     }
     const user = await createUser(username, password, role);
+    await recordAudit({ actorUserId: me.id, action: "إضافة حساب", entityType: "user", entityId: user.id, entityLabel: user.username, summary: `تم إنشاء حساب بصلاحية ${role === "ADMIN" ? "مدير" : "مشاهد"}` });
     return ok({ user }, { status: 201 });
   });
 }

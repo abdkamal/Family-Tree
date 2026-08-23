@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { AppError, handle, ok, requireAdmin } from "@/lib/api";
 import { updateUser } from "@/lib/users";
 import { userUpdateSchema } from "@/lib/validation";
+import { recordAudit } from "@/lib/audit";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -15,6 +16,8 @@ export async function PATCH(req: NextRequest, { params }: Params) {
       throw new AppError("إدارة كلمات المرور والصلاحيات للحسابات الأخرى متاحة لحساب admin فقط", 403);
     }
     const user = await updateUser(me.id, id, data);
+    const action = data.newPassword ? "إعادة تعيين كلمة المرور" : data.role ? "تغيير صلاحية حساب" : "تحديث حساب";
+    await recordAudit({ actorUserId: me.id, action, entityType: "user", entityId: user.id, entityLabel: user.username, summary: action });
     return ok({ user });
   });
 }

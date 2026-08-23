@@ -193,6 +193,7 @@ model User {
 
   sessions Session[]
   importBatches ImportBatch[] @relation("ImportBatches")
+  auditLogs AuditLog[] @relation("AuditActor")
 }
 
 model Session {
@@ -239,4 +240,23 @@ model ImportBatch {
 
   @@index([createdAt])
   @@index([adminUserId])
+}
+
+/// سجل تدقيق للعمليات المؤثرة. لا يحفظ كلمات المرور أو محتوى الحقول الحساسة.
+model AuditLog {
+  id          String   @id @default(uuid()) @db.Uuid
+  actorUserId String?  @db.Uuid
+  action      String
+  entityType  String
+  entityId    String?
+  entityLabel String?
+  summary     String
+  metadata    Json?
+  createdAt   DateTime @default(now())
+
+  actorUser User? @relation("AuditActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+  @@index([actorUserId])
+  @@index([entityType, entityId])
 }

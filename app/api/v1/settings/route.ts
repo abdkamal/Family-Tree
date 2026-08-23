@@ -4,6 +4,7 @@ import { getSettings, updateSettings } from "@/lib/settings";
 import { settingsUpdateSchema } from "@/lib/validation";
 import { resolveCardColors, type CardColorConfig } from "@/lib/card-colors";
 import { APP_VERSION } from "@/lib/version";
+import { recordAudit } from "@/lib/audit";
 
 function serialize(s: {
   title: string;
@@ -36,10 +37,11 @@ export async function GET() {
 
 export async function PATCH(req: NextRequest) {
   return handle(async () => {
-    await requireAdmin();
+    const user = await requireAdmin();
     const body = await req.json();
     const data = settingsUpdateSchema.parse(body);
     const s = await updateSettings(data);
+    await recordAudit({ actorUserId: user.id, action: "تعديل الإعدادات", entityType: "settings", entityId: "1", summary: "تم تعديل إعدادات النظام" });
     return ok(serialize(s));
   });
 }

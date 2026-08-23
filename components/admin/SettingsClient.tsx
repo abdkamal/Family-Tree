@@ -9,6 +9,7 @@ import { Modal } from "@/components/ui/Modal";
 import { PersonPicker } from "@/components/PersonPicker";
 import { ChangePasswordForm } from "@/components/ChangePasswordForm";
 import { UsersClient } from "@/components/admin/UsersClient";
+import { AuditLogClient } from "@/components/admin/AuditLogClient";
 import { useToast } from "@/components/ui/Toast";
 import { api } from "@/lib/client-api";
 import {
@@ -27,7 +28,7 @@ interface Settings {
   version: string;
 }
 
-type TabId = "general" | "colors" | "users" | "password" | "about";
+type TabId = "general" | "colors" | "users" | "password" | "audit" | "about";
 
 const COLOR_ROWS: {
   key: keyof Pick<CardColorConfig, "deceased" | "child" | "female" | "insidePalestine" | "default">;
@@ -45,10 +46,12 @@ export function SettingsClient({
   isAdmin,
   canResetOtherPasswords,
   canManageRoles,
+  canViewAudit,
 }: {
   isAdmin: boolean;
   canResetOtherPasswords: boolean;
   canManageRoles: boolean;
+  canViewAudit: boolean;
 }) {
   const toast = useToast();
   const searchParams = useSearchParams();
@@ -64,6 +67,7 @@ export function SettingsClient({
           { id: "general" as const, label: "عام", icon: Settings2 },
           { id: "colors" as const, label: "ألوان البطاقات", icon: Palette },
           { id: "users" as const, label: "المستخدمون", icon: ShieldCheck },
+          ...(canViewAudit ? [{ id: "audit" as const, label: "السجلات", icon: Info }] : []),
         ]
       : []),
     { id: "password", label: "كلمة المرور", icon: KeyRound },
@@ -73,10 +77,10 @@ export function SettingsClient({
   useEffect(() => {
     const requested = searchParams.get("tab") as TabId | null;
     const allowed: TabId[] = isAdmin
-      ? ["general", "colors", "users", "password", "about"]
+      ? ["general", "colors", "users", ...(canViewAudit ? ["audit"] : []), "password", "about"]
       : ["password", "about"];
     if (requested && allowed.includes(requested)) setTab(requested);
-  }, [searchParams, isAdmin]);
+  }, [searchParams, isAdmin, canViewAudit]);
 
   async function load() {
     const res = await api.get<Settings>("/api/v1/settings");
@@ -247,6 +251,8 @@ export function SettingsClient({
                 <div className="mt-5"><ChangePasswordForm redirectTo="/settings?tab=password" /></div>
               </section>
             )}
+
+            {tab === "audit" && canViewAudit && <AuditLogClient />}
 
             {tab === "about" && (
               <section className="mx-auto max-w-lg rounded-2xl border bg-[var(--surface)] p-5 shadow-sm">

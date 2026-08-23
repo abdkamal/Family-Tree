@@ -11,10 +11,11 @@ import {
   createSpouseOf,
   createSiblingOf,
 } from "@/lib/relations";
+import { recordAudit } from "@/lib/audit";
 
 export async function POST(req: NextRequest) {
   return handle(async () => {
-    await requireAdmin();
+    const user = await requireAdmin();
     const body = await req.json();
     const d = relationshipActionSchema.parse(body);
 
@@ -57,6 +58,7 @@ export async function POST(req: NextRequest) {
       }
     }
 
+    await recordAudit({ actorUserId: user.id, action: "تعديل علاقة", entityType: "relationship", entityId: createdId ?? d.personId, summary: `تم تنفيذ علاقة: ${d.action}` });
     return ok({ ok: true, id: createdId }, { status: 201 });
   });
 }

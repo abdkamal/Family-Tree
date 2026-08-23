@@ -8,6 +8,7 @@ import type { Prisma } from "@prisma/client";
 import { matchingEducationLevels } from "@/lib/education";
 import { compactArabicSearch } from "@/lib/arabic";
 import { computeAge } from "@/lib/age";
+import { recordAudit } from "@/lib/audit";
 
 // GET: فحص التكرارات المحتملة (للمدير) — name & birthDate اختياريان
 export async function GET(req: NextRequest) {
@@ -53,7 +54,7 @@ export async function GET(req: NextRequest) {
 // POST: إنشاء شخص جديد (أول شخص يصبح الجذر تلقائيًا)
 export async function POST(req: NextRequest) {
   return handle(async () => {
-    await requireAdmin();
+    const user = await requireAdmin();
     const body = await req.json();
     const input = personCreateSchema.parse(body);
 
@@ -63,6 +64,7 @@ export async function POST(req: NextRequest) {
     if (count === 0) {
       await ensureRoot(person.id);
     }
+    await recordAudit({ actorUserId: user.id, action: "إضافة شخص", entityType: "person", entityId: person.id, entityLabel: person.fullName, summary: "تمت إضافة شخص جديد" });
     return ok({ id: person.id }, { status: 201 });
   });
 }

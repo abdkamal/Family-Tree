@@ -4,6 +4,7 @@ import { prisma } from "@/lib/db";
 import { verifyPassword } from "@/lib/auth";
 import { changeOwnPassword } from "@/lib/users";
 import { changePasswordSchema } from "@/lib/validation";
+import { recordAudit } from "@/lib/audit";
 
 export async function POST(req: NextRequest) {
   return handle(async () => {
@@ -17,6 +18,7 @@ export async function POST(req: NextRequest) {
     if (!valid) return fail("كلمة المرور الحالية غير صحيحة", 400);
 
     await changeOwnPassword(me.id, newPassword);
+    await recordAudit({ actorUserId: me.id, action: "تغيير كلمة المرور", entityType: "user", entityId: me.id, entityLabel: me.username, summary: "تم تغيير كلمة مرور الحساب" });
     return ok({ ok: true });
   });
 }

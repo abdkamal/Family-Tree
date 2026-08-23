@@ -509,33 +509,6 @@ function InnerTree() {
         <div className="pointer-events-auto">
           <SearchBox onPick={(id) => focusOn(id, true)} />
         </div>
-        {focusRootId && (
-          <div className="pointer-events-auto flex items-center gap-2 rounded-xl border bg-[var(--surface)] px-3 py-1.5 text-sm shadow-card">
-            <button
-              onClick={() => {
-                setFocusRootId(null);
-                firstFit.current = false;
-              }}
-              className="font-medium text-brand-700 hover:underline"
-            >
-              الشجرة الكاملة
-            </button>
-            <span className="text-[var(--text-muted)]">←</span>
-            <span className="text-[var(--text-muted)]">
-              ذرية{" "}
-              {data?.nodes.find((n) => n.id === focusRootId)?.fullName ?? ""}
-            </span>
-            <button
-              onClick={() => {
-                setFocusRootId(null);
-                firstFit.current = false;
-              }}
-              className="rounded-lg bg-brand-600 px-2 py-1 text-xs text-white hover:bg-brand-700"
-            >
-              العودة إلى الشجرة الكاملة
-            </button>
-          </div>
-        )}
         <div className="pointer-events-auto flex flex-wrap items-center gap-1.5">
           {data && data.roots.length > 1 && (
             <select
@@ -682,6 +655,12 @@ function InnerTree() {
               residences={residences}
               locations={locations}
               baseCountry={baseCountry}
+              branches={data?.roots ?? []}
+              branchId={focusRootId}
+              onBranchChange={(id) => {
+                setFocusRootId(id);
+                firstFit.current = false;
+              }}
               onClose={() => setFiltersOpen(false)}
               matchCount={vis?.matchSet.size ?? 0}
             />

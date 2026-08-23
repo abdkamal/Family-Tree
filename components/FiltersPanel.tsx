@@ -54,6 +54,9 @@ interface Props {
   residences: string[];
   locations: { country: string[]; districtRegion: string[]; governorate: string[]; city: string[]; neighborhood: string[] };
   baseCountry: string;
+  branches: { id: string; fullName: string }[];
+  branchId: string | null;
+  onBranchChange: (id: string | null) => void;
   onClose: () => void;
   matchCount: number;
 }
@@ -64,6 +67,9 @@ export function FiltersPanel({
   residences,
   locations,
   baseCountry,
+  branches,
+  branchId,
+  onBranchChange,
   onClose,
   matchCount,
 }: Props) {
@@ -86,6 +92,24 @@ export function FiltersPanel({
       </div>
 
       <div className="flex-1 space-y-4 overflow-y-auto p-4">
+        {branches.length > 1 && (
+          <div>
+            <Label htmlFor="branch">الفرع</Label>
+            <Select
+              id="branch"
+              value={branchId ?? ""}
+              onChange={(event) => onBranchChange(event.target.value || null)}
+            >
+              <option value="">جميع الفروع</option>
+              {branches.map((branch) => (
+                <option key={branch.id} value={branch.id}>
+                  فرع - {branch.fullName}
+                </option>
+              ))}
+            </Select>
+          </div>
+        )}
+
         <div>
           <Label>الجنس</Label>
           <div className="flex gap-2">
@@ -263,7 +287,10 @@ export function FiltersPanel({
         <Button
           variant="secondary"
           className="w-full"
-          onClick={() => onChange(emptyFilters)}
+          onClick={() => {
+            onChange(emptyFilters);
+            onBranchChange(null);
+          }}
         >
           <RotateCcw className="h-4 w-4" />
           إعادة تعيين الفلاتر

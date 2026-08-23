@@ -64,6 +64,16 @@ body {
   background: var(--surface);
 }
 
+/* قائمة عدد الصفوف في إدارة البيانات: خيارات native كانت ترث نصًا فاتحًا
+   على خلفية بيضاء في بعض المتصفحات ضمن الثيم الداكن. */
+.family-grid-page-size {
+  color-scheme: light dark;
+}
+.family-grid-page-size option {
+  background-color: var(--surface);
+  color: var(--text);
+}
+
 /* React Flow: خلفية وحواف متوافقة مع الثيم */
 .react-flow__edge-path {
   stroke: var(--edge);

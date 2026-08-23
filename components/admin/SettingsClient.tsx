@@ -49,7 +49,7 @@ export function SettingsClient({ isAdmin }: { isAdmin: boolean }) {
   const [rootName, setRootName] = useState("");
   const [tab, setTab] = useState<TabId>(isAdmin ? "general" : "password");
 
-  const tabs = [
+  const tabs: { id: TabId; label: string; icon: typeof Settings2 }[] = [
     ...(isAdmin
       ? [
           { id: "general" as const, label: "عام", icon: Settings2 },

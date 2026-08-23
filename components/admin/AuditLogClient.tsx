@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { History, RefreshCw } from "lucide-react";
 import { api } from "@/lib/client-api";
 import { Button } from "@/components/ui/Button";
@@ -21,7 +21,7 @@ export function AuditLogClient() {
   const [logs, setLogs] = useState<AuditLog[]>([]);
   const [loading, setLoading] = useState(true);
 
-  async function load() {
+  const load = useCallback(async () => {
     setLoading(true);
     try {
       const result = await api.get<{ logs: AuditLog[] }>("/api/v1/audit");
@@ -31,9 +31,9 @@ export function AuditLogClient() {
     } finally {
       setLoading(false);
     }
-  }
+  }, [toast]);
 
-  useEffect(() => { void load(); }, []);
+  useEffect(() => { void load(); }, [load]);
 
   return (
     <section className="rounded-2xl border bg-[var(--surface)] p-5 shadow-sm">

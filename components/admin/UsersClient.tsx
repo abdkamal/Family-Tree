@@ -16,7 +16,7 @@ interface UserRow {
   mustChangePassword: boolean;
 }
 
-export function UsersClient() {
+export function UsersClient({ embedded = false }: { embedded?: boolean }) {
   const toast = useToast();
   const [users, setUsers] = useState<UserRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -94,9 +94,10 @@ export function UsersClient() {
   }
 
   return (
-    <div className="mx-auto max-w-3xl p-4">
+    <div className={embedded ? "" : "mx-auto max-w-3xl p-4"}>
       <div className="mb-4 flex items-center justify-between">
-        <h1 className="text-xl font-bold">المستخدمون</h1>
+        {!embedded && <h1 className="text-xl font-bold">المستخدمون</h1>}
+        {embedded && <div />}
         <Button size="sm" onClick={() => setCreateOpen(true)}>
           <UserPlus className="h-4 w-4" />
           مستخدم جديد

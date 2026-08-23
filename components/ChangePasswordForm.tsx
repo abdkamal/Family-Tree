@@ -7,7 +7,13 @@ import { Button } from "@/components/ui/Button";
 import { Input, Label } from "@/components/ui/Field";
 import { useToast } from "@/components/ui/Toast";
 
-export function ChangePasswordForm({ forced }: { forced?: boolean }) {
+export function ChangePasswordForm({
+  forced,
+  redirectTo = "/",
+}: {
+  forced?: boolean;
+  redirectTo?: string;
+}) {
   const router = useRouter();
   const toast = useToast();
   const [currentPassword, setCurrent] = useState("");
@@ -30,7 +36,7 @@ export function ChangePasswordForm({ forced }: { forced?: boolean }) {
         newPassword,
       });
       toast.show("تم تغيير كلمة المرور", "success");
-      router.replace("/");
+      router.replace(redirectTo);
       router.refresh();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "تعذّر التغيير");

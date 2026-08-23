@@ -24,7 +24,6 @@ import {
   Plus,
   Download,
   GitBranch,
-  Cake,
 } from "lucide-react";
 import { PersonNode, type PersonNodeData } from "./PersonNode";
 import {
@@ -51,7 +50,6 @@ import { BulkAddDialog } from "@/components/BulkAddDialog";
 import { Modal } from "@/components/ui/Modal";
 import { PersonForm, type PersonPayload } from "@/components/PersonForm";
 import { Button } from "@/components/ui/Button";
-import { BirthdaysPanel } from "@/components/BirthdaysPanel";
 import { useToast } from "@/components/ui/Toast";
 import { useUser } from "@/components/UserProvider";
 import { api } from "@/lib/client-api";
@@ -212,7 +210,6 @@ function InnerTree() {
   const [focusRootId, setFocusRootId] = useState<string | null>(null);
   const [filters, setFilters] = useState<TreeFilters>(emptyFilters);
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const [birthdaysOpen, setBirthdaysOpen] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const [anchor, setAnchor] = useState<RelationAnchor | null>(null);
@@ -238,16 +235,8 @@ function InnerTree() {
 
   useEffect(() => {
     if (localStorage.getItem("family-tree-view") === "simple") setLayoutMode("simple");
-    if (new URLSearchParams(window.location.search).get("birthdays") === "1") setBirthdaysOpen(true);
     const update=()=>setViewport({width:window.innerWidth,height:window.innerHeight}); update(); let timer:ReturnType<typeof setTimeout>; const resize=()=>{clearTimeout(timer);timer=setTimeout(update,250)}; window.addEventListener("resize",resize); return()=>window.removeEventListener("resize",resize);
   }, []);
-
-  const closeBirthdays = () => {
-    setBirthdaysOpen(false);
-    if (new URLSearchParams(window.location.search).has("birthdays")) {
-      window.history.replaceState({}, "", window.location.pathname);
-    }
-  };
 
   const reload = useCb(async () => {
     try {
@@ -563,10 +552,6 @@ function InnerTree() {
             <SlidersHorizontal className="h-4 w-4" />
             الفلاتر
           </Button>
-          <Button size="sm" variant="secondary" onClick={() => setBirthdaysOpen(true)}>
-            <Cake className="h-4 w-4" />
-            أعياد الميلاد
-          </Button>
           {isAdmin && (
             <Button size="sm" variant="secondary" onClick={() => setExportOpen(true)}>
               <Download className="h-4 w-4" />
@@ -688,16 +673,6 @@ function InnerTree() {
               onClose={() => setFiltersOpen(false)}
               matchCount={vis?.matchSet.size ?? 0}
             />
-          </div>
-        </div>
-      )}
-
-      {/* لوحة أعياد الميلاد داخل واجهة الشجرة */}
-      {birthdaysOpen && (
-        <div className="absolute inset-0 z-40">
-          <div className="absolute inset-0 bg-black/30" onClick={closeBirthdays} />
-          <div className="absolute inset-y-0 left-0 w-full max-w-md bg-[var(--surface)] shadow-soft">
-            <BirthdaysPanel onClose={closeBirthdays} onNavigate={(id) => focusOn(id, true)} />
           </div>
         </div>
       )}

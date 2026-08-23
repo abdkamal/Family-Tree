@@ -360,7 +360,7 @@ function InnerTree() {
         const pos = positions.get(id)!;
         const matched = vis.matchSet.has(id);
         const cat = pickCardCategory(
-          { gender: n.gender, lifeStatus: n.lifeStatus, age: n.age },
+          { gender: n.gender, lifeStatus: n.lifeStatus, age: n.age, country: n.country },
           cardColors,
         );
         return {

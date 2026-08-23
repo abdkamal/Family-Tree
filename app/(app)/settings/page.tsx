@@ -7,5 +7,10 @@ export const dynamic = "force-dynamic";
 export default async function SettingsPage() {
   const user = await getCurrentUser();
   if (!user) redirect("/login");
-  return <SettingsClient isAdmin={user.role === "ADMIN"} />;
+  return (
+    <SettingsClient
+      isAdmin={user.role === "ADMIN"}
+      canResetOtherPasswords={user.username === "admin"}
+    />
+  );
 }

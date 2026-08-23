@@ -7,6 +7,7 @@ import { personCreateSchema } from "@/lib/validation";
 import type { Prisma } from "@prisma/client";
 import { matchingEducationLevels } from "@/lib/education";
 import { compactArabicSearch } from "@/lib/arabic";
+import { computeAge } from "@/lib/age";
 
 // GET: فحص التكرارات المحتملة (للمدير) — name & birthDate اختياريان
 export async function GET(req: NextRequest) {
@@ -40,7 +41,10 @@ export async function GET(req: NextRequest) {
         prisma.person.count({ where }),
         prisma.person.findMany({ where, orderBy: { [sort]: dir }, skip: (page - 1) * take, take, select: { id: true, fullName: true, firstName: true, fatherName: true, grandfatherName: true, familyName: true, kunya: true, gender: true, nationalId: true, birthDate: true, lifeStatus: true, deathDate: true, phone: true, whatsapp: true, residence: true, country: true, districtRegion: true, governorate: true, city: true, neighborhood: true, educationLevel: true, universitySpecialization: true, skills: true, hobbies: true, notes: true, asChildLinks: { select: { parentRole: true, parent: { select: { id: true, fullName: true } } } } } }),
       ]);
-      return ok({ people: people.map(p => ({ ...p, fatherRel: p.asChildLinks.find(x => x.parentRole === "FATHER")?.parent ?? null, motherRel: p.asChildLinks.find(x => x.parentRole === "MOTHER")?.parent ?? null, asChildLinks: undefined })), total, pages: Math.max(1, Math.ceil(total / take)) });
+      return ok({ people: people.map(p => {
+        const age = computeAge({ birthDate: p.birthDate, lifeStatus: p.lifeStatus, deathDate: p.deathDate });
+        return { ...p, age: age.years, ageLabel: age.label, fatherRel: p.asChildLinks.find(x => x.parentRole === "FATHER")?.parent ?? null, motherRel: p.asChildLinks.find(x => x.parentRole === "MOTHER")?.parent ?? null, asChildLinks: undefined };
+      }), total, pages: Math.max(1, Math.ceil(total / take)) });
     }
     return ok({ duplicates: [] });
   });

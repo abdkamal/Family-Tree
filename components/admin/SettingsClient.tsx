@@ -30,17 +30,24 @@ interface Settings {
 type TabId = "general" | "colors" | "users" | "password" | "about";
 
 const COLOR_ROWS: {
-  key: keyof Pick<CardColorConfig, "deceased" | "child" | "female" | "default">;
+  key: keyof Pick<CardColorConfig, "deceased" | "child" | "female" | "insidePalestine" | "default">;
   enableKey?: keyof CardColorConfig;
   label: string;
 }[] = [
   { key: "deceased", enableKey: "deceasedEnabled", label: "المتوفى" },
   { key: "child", enableKey: "childEnabled", label: "أقل من 18" },
   { key: "female", enableKey: "femaleEnabled", label: "الأنثى" },
+  { key: "insidePalestine", enableKey: "insidePalestineEnabled", label: "داخل فلسطين" },
   { key: "default", label: "الافتراضي" },
 ];
 
-export function SettingsClient({ isAdmin }: { isAdmin: boolean }) {
+export function SettingsClient({
+  isAdmin,
+  canResetOtherPasswords,
+}: {
+  isAdmin: boolean;
+  canResetOtherPasswords: boolean;
+}) {
   const toast = useToast();
   const searchParams = useSearchParams();
   const [s, setS] = useState<Settings | null>(null);
@@ -195,7 +202,7 @@ export function SettingsClient({ isAdmin }: { isAdmin: boolean }) {
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
                     <h2 className="font-semibold">ألوان بطاقات الشجرة</h2>
-                    <p className="mt-1 text-sm text-[var(--text-muted)]">الأولوية: متوفى ← أقل من 18 ← أنثى ← افتراضي.</p>
+                    <p className="mt-1 text-sm text-[var(--text-muted)]">الأولوية: متوفى ← أقل من 18 ← أنثى ← داخل فلسطين ← افتراضي.</p>
                   </div>
                   <button className="text-sm text-brand-700 hover:underline" onClick={() => setS({ ...s, cardColors: { ...DEFAULT_CARD_COLORS } })}>إعادة الألوان الافتراضية</button>
                 </div>
@@ -206,6 +213,7 @@ export function SettingsClient({ isAdmin }: { isAdmin: boolean }) {
                       <span className="w-24 text-sm font-medium">{row.label}</span>
                       <input type="color" value={s.cardColors[row.key]} onChange={(e) => setColor(row.key, e.target.value)} className="h-9 w-12 cursor-pointer rounded border bg-transparent" aria-label={`لون ${row.label}`} />
                       <Input value={s.cardColors[row.key]} onChange={(e) => setColor(row.key, e.target.value)} className="ltr-nums max-w-[130px]" />
+                      <button type="button" onClick={() => setColor(row.key, DEFAULT_CARD_COLORS[row.key])} className="rounded-lg border px-2 py-1.5 text-xs text-brand-700 hover:bg-brand-50">افتراضي</button>
                       {row.enableKey && (
                         <label className="mr-auto flex items-center gap-1.5 text-xs text-[var(--text-muted)]">
                           <input type="checkbox" checked={s.cardColors[row.enableKey] !== false} onChange={(e) => setColor(row.enableKey!, e.target.checked)} />
@@ -222,7 +230,7 @@ export function SettingsClient({ isAdmin }: { isAdmin: boolean }) {
             {tab === "users" && isAdmin && (
               <section className="rounded-2xl border bg-[var(--surface)] p-5 shadow-sm">
                 <div className="mb-4"><h2 className="font-semibold">المستخدمون والصلاحيات</h2><p className="mt-1 text-sm text-[var(--text-muted)]">إضافة المستخدمين وإدارة صلاحياتهم وكلمات مرورهم.</p></div>
-                <UsersClient embedded />
+                <UsersClient embedded canResetPasswords={canResetOtherPasswords} />
               </section>
             )}
 

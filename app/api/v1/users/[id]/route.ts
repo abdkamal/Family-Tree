@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { handle, ok, requireAdmin } from "@/lib/api";
+import { AppError, handle, ok, requireAdmin } from "@/lib/api";
 import { updateUser } from "@/lib/users";
 import { userUpdateSchema } from "@/lib/validation";
 
@@ -11,6 +11,9 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     const { id } = await params;
     const body = await req.json();
     const data = userUpdateSchema.parse(body);
+    if (data.newPassword && me.username !== "admin") {
+      throw new AppError("إعادة تعيين كلمات مرور الحسابات الأخرى متاحة لحساب admin فقط", 403);
+    }
     const user = await updateUser(me.id, id, data);
     return ok({ user });
   });

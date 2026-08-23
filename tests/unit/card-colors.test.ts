@@ -13,6 +13,12 @@ describe("أولوية ألوان البطاقات: متوفى > أقل من 18 
   it("أنثى حيّة بالغة → أنثى", () => {
     expect(pickCardCategory(alive("FEMALE", 30))).toBe("female");
   });
+  it("ذكر حي داخل فلسطين → داخل فلسطين", () => {
+    expect(pickCardCategory({ ...alive("MALE", 30), country: "فلسطين" })).toBe("insidePalestine");
+  });
+  it("الأنثى تسبق تصنيف داخل فلسطين", () => {
+    expect(pickCardCategory({ ...alive("FEMALE", 30), country: "فلسطين" })).toBe("female");
+  });
   it("ذكر حيّ تحت 18 → طفل", () => {
     expect(pickCardCategory(alive("MALE", 10))).toBe("child");
   });

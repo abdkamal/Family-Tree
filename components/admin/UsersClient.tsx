@@ -16,7 +16,13 @@ interface UserRow {
   mustChangePassword: boolean;
 }
 
-export function UsersClient({ embedded = false }: { embedded?: boolean }) {
+export function UsersClient({
+  embedded = false,
+  canResetPasswords = false,
+}: {
+  embedded?: boolean;
+  canResetPasswords?: boolean;
+}) {
   const toast = useToast();
   const [users, setUsers] = useState<UserRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -152,14 +158,16 @@ export function UsersClient({ embedded = false }: { embedded?: boolean }) {
                   {u.isActive ? "تعطيل" : "تفعيل"}
                 </span>
               </button>
-              <button
-                onClick={() => setResetFor(u)}
-                className="rounded-lg border px-2.5 py-1.5 text-xs hover:bg-[var(--surface-2)]"
-              >
-                <span className="flex items-center gap-1">
-                  <KeyRound className="h-3.5 w-3.5" /> كلمة مرور
-                </span>
-              </button>
+              {canResetPasswords && (
+                <button
+                  onClick={() => setResetFor(u)}
+                  className="rounded-lg border px-2.5 py-1.5 text-xs hover:bg-[var(--surface-2)]"
+                >
+                  <span className="flex items-center gap-1">
+                    <KeyRound className="h-3.5 w-3.5" /> كلمة مرور
+                  </span>
+                </button>
+              )}
             </div>
           ))}
         </div>

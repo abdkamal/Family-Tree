@@ -254,10 +254,12 @@ const cardColorsSchema = z
     deceased: z.string().max(32),
     child: z.string().max(32),
     female: z.string().max(32),
+    insidePalestine: z.string().max(32),
     default: z.string().max(32),
     deceasedEnabled: z.boolean().optional(),
     childEnabled: z.boolean().optional(),
     femaleEnabled: z.boolean().optional(),
+    insidePalestineEnabled: z.boolean().optional(),
   })
   .partial();
 

@@ -1,27 +1,36 @@
 // منطق تلوين بطاقات الأشخاص في الشجرة — نقي وقابل للاختبار.
-// الأولوية الإلزامية: متوفى > أقل من 18 > أنثى > افتراضي.
+// الأولوية الإلزامية: متوفى > أقل من 18 > أنثى > داخل فلسطين > افتراضي.
 
-export type CardCategory = "deceased" | "child" | "female" | "default";
+export type CardCategory =
+  | "deceased"
+  | "child"
+  | "female"
+  | "insidePalestine"
+  | "default";
 
 export interface CardColorConfig {
   deceased: string;
   child: string;
   female: string;
+  insidePalestine: string;
   default: string;
   // تفعيل/تعطيل كل قاعدة (الافتراضي مفعّل)
   deceasedEnabled?: boolean;
   childEnabled?: boolean;
   femaleEnabled?: boolean;
+  insidePalestineEnabled?: boolean;
 }
 
 export const DEFAULT_CARD_COLORS: CardColorConfig = {
   deceased: "#f6dede", // أحمر فاتح/باهت
   child: "#dbeefe", // أزرق سماوي فاتح
   female: "#fbe0ec", // زهري فاتح
+  insidePalestine: "#dff3e4", // أخضر فاتح
   default: "#ffffff", // لون البطاقة الافتراضي
   deceasedEnabled: true,
   childEnabled: true,
   femaleEnabled: true,
+  insidePalestineEnabled: true,
 };
 
 export interface CardPerson {
@@ -29,6 +38,7 @@ export interface CardPerson {
   lifeStatus: "ALIVE" | "DECEASED";
   /** العمر الفعّال (أو null إن كان مجهولًا). */
   age: number | null;
+  country?: string | null;
 }
 
 /**
@@ -42,12 +52,15 @@ export function pickCardCategory(
   const deceasedOn = config.deceasedEnabled !== false;
   const childOn = config.childEnabled !== false;
   const femaleOn = config.femaleEnabled !== false;
+  const insidePalestineOn = config.insidePalestineEnabled !== false;
 
   if (deceasedOn && p.lifeStatus === "DECEASED") return "deceased";
   if (childOn && p.lifeStatus === "ALIVE" && p.age != null && p.age < 18)
     return "child";
   if (femaleOn && p.lifeStatus === "ALIVE" && p.gender === "FEMALE")
     return "female";
+  if (insidePalestineOn && p.lifeStatus === "ALIVE" && p.country === "فلسطين")
+    return "insidePalestine";
   return "default";
 }
 
@@ -83,6 +96,8 @@ export function categoryBadge(cat: CardCategory): string | null {
       return "طفل";
     case "female":
       return "أنثى";
+    case "insidePalestine":
+      return "داخل فلسطين";
     default:
       return null;
   }

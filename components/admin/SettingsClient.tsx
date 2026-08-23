@@ -76,9 +76,15 @@ export function SettingsClient({
 
   useEffect(() => {
     const requested = searchParams.get("tab") as TabId | null;
-    const allowed: TabId[] = isAdmin
-      ? ["general", "colors", "users", ...(canViewAudit ? ["audit"] : []), "password", "about"]
-      : ["password", "about"];
+    const adminTabs: TabId[] = [
+      "general",
+      "colors",
+      "users",
+      ...(canViewAudit ? (["audit"] as TabId[]) : []),
+      "password",
+      "about",
+    ];
+    const allowed: TabId[] = isAdmin ? adminTabs : ["password", "about"];
     if (requested && allowed.includes(requested)) setTab(requested);
   }, [searchParams, isAdmin, canViewAudit]);
 

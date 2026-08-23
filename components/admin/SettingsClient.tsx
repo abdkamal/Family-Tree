@@ -63,7 +63,7 @@ export function SettingsClient({ isAdmin }: { isAdmin: boolean }) {
 
   useEffect(() => {
     const requested = searchParams.get("tab") as TabId | null;
-    const allowed = isAdmin
+    const allowed: TabId[] = isAdmin
       ? ["general", "colors", "users", "password", "about"]
       : ["password", "about"];
     if (requested && allowed.includes(requested)) setTab(requested);

@@ -67,7 +67,10 @@ export async function searchPeople(
   if (role === "ADMIN") {
     or.push({ nationalId: { contains: q } });
     const phone = normalizePhone(q);
-    if (phone) or.push({ phoneSearch: { contains: phone } });
+    if (phone) or.push(
+      { phoneSearch: { contains: phone } },
+      { whatsappSearch: { contains: phone } },
+    );
   }
 
   if (or.length === 0) return [];

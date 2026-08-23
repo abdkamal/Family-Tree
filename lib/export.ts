@@ -38,6 +38,7 @@ interface Row {
   lifeStatus: "ALIVE" | "DECEASED";
   deathDate: Date | null;
   phone: string | null;
+  whatsapp: string | null;
   residence: string | null;
   country: string | null;
   districtRegion: string | null;
@@ -56,7 +57,7 @@ interface Row {
 }
 
 // أعمدة تُصدَّر كنص دائمًا (حفاظًا على الأصفار البادئة والأرقام الطويلة)
-const TEXT_COLUMNS = new Set(["nationalId", "phone"]);
+const TEXT_COLUMNS = new Set(["nationalId", "phone", "whatsapp"]);
 
 const COLUMN_LABELS: Record<string, string> = {
   fullName: "الاسم الكامل",
@@ -71,6 +72,7 @@ const COLUMN_LABELS: Record<string, string> = {
   gender: "الجنس",
   lifeStatus: "الحالة",
   phone: "الهاتف",
+  whatsapp: "رقم الواتساب",
   residence: "مكان الإقامة",
   country: "الدولة",
   districtRegion: "المقاطعة",
@@ -156,7 +158,7 @@ export async function collectMatching(filters: ExportFilters): Promise<Row[]> {
   const queryConditions: Prisma.PersonWhereInput[] = text ? [
     { fullName: text }, ...(compactName ? [{ fullNameCompactSearch: { contains: compactName } } as Prisma.PersonWhereInput] : []), { firstName: text }, { fatherName: text },
     { grandfatherName: text }, { familyName: text }, { kunya: text },
-    { nationalId: text }, { phone: text }, { residence: text },
+    { nationalId: text }, { phone: text }, { whatsapp: text }, { residence: text },
     { country: text }, { districtRegion: text }, { governorate: text },
     { city: text }, { neighborhood: text }, { universitySpecialization: text },
     { skills: text }, { hobbies: text }, { notes: text },
@@ -195,6 +197,7 @@ export async function collectMatching(filters: ExportFilters): Promise<Row[]> {
       lifeStatus: p.lifeStatus,
       deathDate: p.deathDate,
       phone: p.phone,
+      whatsapp: p.whatsapp,
       residence: p.residence,
       country: p.country,
       districtRegion: p.districtRegion,
@@ -228,6 +231,7 @@ function cellValue(row: Row, key: string): string | number {
     case "gender": return genderLabel(row.gender);
     case "lifeStatus": return row.lifeStatus === "ALIVE" ? "حي" : "متوفى";
     case "phone": return row.phone ?? "";
+    case "whatsapp": return row.whatsapp ?? "";
     case "residence": return row.residence ?? "";
     case "country": return row.country ?? "";
     case "districtRegion": return row.districtRegion ?? "";

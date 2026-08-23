@@ -46,6 +46,7 @@ export interface PersonDetails {
   // حقول حساسة — null للمشاهد
   nationalId: string | null;
   phone: string | null;
+  whatsapp: string | null;
   // العلاقات
   father: PersonRef | null;
   mother: PersonRef | null;
@@ -198,6 +199,7 @@ export async function getPersonDetails(
     treeParentId: p.treeParentId,
     nationalId: isAdmin ? p.nationalId : null,
     phone: isAdmin ? p.phone : null,
+    whatsapp: isAdmin ? p.whatsapp : null,
     father,
     mother,
     spouses,

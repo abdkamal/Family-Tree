@@ -56,6 +56,8 @@ export function toPersonData(input: PersonInput) {
         : null,
     phone: input.phone ?? null,
     phoneSearch: normalizePhone(input.phone ?? null),
+    whatsapp: input.whatsapp ?? null,
+    whatsappSearch: normalizePhone(input.whatsapp ?? null),
     residence: input.residence ?? null,
     country: input.country ?? null,
     districtRegion: input.districtRegion ?? null,

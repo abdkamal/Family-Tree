@@ -311,6 +311,7 @@ export function PersonDrawer({
                   <InfoRow label="العمر" value={data.ageLabel} />
                   <InfoRow label="تاريخ الوفاة" value={data.deathDate} ltr />
                   <InfoRow label="الهاتف" value={data.phone} ltr />
+                  <InfoRow label="رقم الواتساب" value={data.whatsapp} ltr />
                   <InfoRow label="الدولة" value={data.country} />
                   <InfoRow label="المقاطعة" value={data.districtRegion} />
                   <InfoRow label="المحافظة" value={data.governorate} />
@@ -483,6 +484,7 @@ export function PersonDrawer({
               lifeStatus: data.lifeStatus,
               deathDate: data.deathDateISO ?? "",
               phone: data.phone ?? "",
+              whatsapp: data.whatsapp ?? "",
               residence: data.residence ?? "",
               country: data.country ?? "",
               districtRegion: data.districtRegion ?? "",

@@ -82,12 +82,16 @@ export async function getUpcomingBirthdays(days = 30, from = new Date()) {
 }
 
 export function birthdayDateLabel(date: Date) {
-  return new Intl.DateTimeFormat("ar-PS", {
+  const months = [
+    "يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو",
+    "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر",
+  ];
+  const weekday = new Intl.DateTimeFormat("ar", {
     weekday: "long",
-    day: "numeric",
-    month: "long",
     timeZone: "UTC",
   }).format(date);
+  const day = date.getUTCDate().toLocaleString("ar");
+  return `${weekday}، ${day} ${months[date.getUTCMonth()]}`;
 }
 
 export function daysUntilLabel(days: number) {

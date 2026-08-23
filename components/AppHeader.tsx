@@ -31,7 +31,7 @@ export function AppHeader({
 
   const links = [
     { href: "/", label: "الشجرة", icon: TreePine, show: true },
-    { href: "/birthdays", label: "أعياد الميلاد", icon: Cake, show: true },
+    { href: "/?birthdays=1", label: "أعياد الميلاد", icon: Cake, show: true },
     { href: "/users", label: "المستخدمون", icon: Users, show: isAdmin },
     { href: "/archive", label: "الأرشيف", icon: Archive, show: isAdmin },
     { href: "/data", label: "إدارة البيانات", icon: Table2, show: isAdmin },

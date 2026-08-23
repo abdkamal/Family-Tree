@@ -9,7 +9,7 @@ type Candidate = { id: string; fullName: string; birthDate: string | null; natio
 type Row = { _row: number; status: string; candidates: Candidate[]; values: Record<string, string>; requiresChoice: boolean };
 type Batch = { id: string; filename: string; newPeople: number; updatedPeople: number; skipped: number; conflicts: number; createdAt: string; adminUser: { username: string } };
 
-const fieldMap: Record<string, string> = { "الاسم": "firstName", "الأب": "fatherName", "الجد": "grandfatherName", "العائلة": "familyName", "الكنية": "kunya", "الجنس": "gender", "رقم الهوية": "nationalId", "تاريخ الميلاد": "birthDate", "الحالة": "lifeStatus", "تاريخ الوفاة": "deathDate", "رقم الجوال": "phone", "الدولة": "country", "المقاطعة": "districtRegion", "المحافظة": "governorate", "المدينة": "city", "الحي": "neighborhood", "ملاحظات": "notes" };
+const fieldMap: Record<string, string> = { "الاسم": "firstName", "الأب": "fatherName", "الجد": "grandfatherName", "العائلة": "familyName", "الكنية": "kunya", "الجنس": "gender", "رقم الهوية": "nationalId", "تاريخ الميلاد": "birthDate", "الحالة": "lifeStatus", "تاريخ الوفاة": "deathDate", "رقم الجوال": "phone", "رقم الواتساب": "whatsapp", "الدولة": "country", "المقاطعة": "districtRegion", "المحافظة": "governorate", "المدينة": "city", "الحي": "neighborhood", "ملاحظات": "notes" };
 
 export function ImportClient() {
   const toast = useToast();

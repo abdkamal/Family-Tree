@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { calculateUpcomingBirthdays, daysUntilLabel } from "@/lib/birthdays";
+import { birthdayDateLabel, calculateUpcomingBirthdays, daysUntilLabel } from "@/lib/birthdays";
 
 describe("calculateUpcomingBirthdays", () => {
   it("returns the next 30 days sorted by nearest birthday", () => {
@@ -39,5 +39,12 @@ describe("daysUntilLabel", () => {
     expect(daysUntilLabel(0)).toBe("اليوم");
     expect(daysUntilLabel(1)).toBe("غدًا");
     expect(daysUntilLabel(2)).toBe("بعد يومين");
+  });
+});
+
+describe("birthdayDateLabel", () => {
+  it("uses the commonly understood Arabic month names", () => {
+    expect(birthdayDateLabel(new Date("2026-08-25T00:00:00Z"))).toContain("أغسطس");
+    expect(birthdayDateLabel(new Date("2026-09-03T00:00:00Z"))).toContain("سبتمبر");
   });
 });

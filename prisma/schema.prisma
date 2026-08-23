@@ -67,6 +67,9 @@ model Person {
   phone          String?
   // أرقام الهاتف مُطبَّعة (أرقام فقط) للبحث
   phoneSearch    String?
+  whatsapp       String?
+  // رقم واتساب مطبّع للبحث مع الاحتفاظ بصيغة العرض الأصلية
+  whatsappSearch String?
   // الإقامة القديمة (نص واحد) — محفوظة للبيانات السابقة حتى التحويل اليدوي للبنية المنظّمة
   residence      String?
   // مكان الإقامة المنظّم (كلها اختيارية)
@@ -115,6 +118,7 @@ model Person {
   @@index([firstName])
   @@index([familyName])
   @@index([phoneSearch])
+  @@index([whatsappSearch])
   @@index([residence])
   @@index([gender])
   @@index([lifeStatus])

@@ -19,6 +19,7 @@ export const EXPORT_COLUMNS: ExportColumnDef[] = [
   { key: "gender", label: "الجنس", default: false },
   { key: "lifeStatus", label: "الحالة", default: false },
   { key: "phone", label: "الهاتف", default: true },
+  { key: "whatsapp", label: "رقم الواتساب", default: true },
   { key: "residence", label: "مكان الإقامة (قديم)", default: false },
   { key: "country", label: "الدولة", default: true },
   { key: "districtRegion", label: "المقاطعة", default: false },

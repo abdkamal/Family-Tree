@@ -84,12 +84,15 @@ describe("Comprehensive search", () => {
       notes: "متطوع في لجنة الإصلاح",
       skills: "النجارة، إدارة المشاريع",
       universitySpecialization: "الهندسة المدنية",
+      whatsapp: "+970 59 123 4567",
     }));
 
     for (const query of ["لجنة الإصلاح", "النجارة", "الهندسة المدنية"]) {
       const results = await searchPeople(query, "VIEWER");
       expect(results.map((result) => result.id)).toContain(person.id);
     }
+    const whatsappResults = await searchPeople("970591234567", "ADMIN");
+    expect(whatsappResults.map((result) => result.id)).toContain(person.id);
   });
 
   it("يطابق الاسم المركب مع اختلاف الهمزات والمسافات", async () => {

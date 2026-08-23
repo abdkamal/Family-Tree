@@ -64,6 +64,13 @@ export const personCreateSchema = z
       .optional()
       .nullable()
       .transform((v) => (v && v.length > 0 ? v : null)),
+    whatsapp: z
+      .string()
+      .trim()
+      .max(40, "رقم الواتساب طويل جدًا")
+      .optional()
+      .nullable()
+      .transform((v) => (v === undefined ? undefined : v && v.length > 0 ? v : null)),
     residence: z
       .string()
       .trim()

@@ -16,6 +16,7 @@ export interface PersonFormValues {
   lifeStatus: "ALIVE" | "DECEASED";
   deathDate: string;
   phone: string;
+  whatsapp: string;
   residence: string;
   country: string;
   districtRegion: string;
@@ -42,6 +43,7 @@ const empty: PersonFormValues = {
   lifeStatus: "ALIVE",
   deathDate: "",
   phone: "",
+  whatsapp: "",
   residence: "",
   country: "",
   districtRegion: "",
@@ -68,6 +70,7 @@ export interface PersonPayload {
   lifeStatus: "ALIVE" | "DECEASED";
   deathDate: string | null;
   phone: string | null;
+  whatsapp: string | null;
   residence: string | null;
   country: string | null;
   districtRegion: string | null;
@@ -97,6 +100,7 @@ export function toPayload(v: PersonFormValues): PersonPayload {
     lifeStatus: v.lifeStatus,
     deathDate: v.lifeStatus === "DECEASED" ? v.deathDate || null : null,
     phone: orNull(v.phone),
+    whatsapp: orNull(v.whatsapp),
     residence: orNull(v.residence),
     country: orNull(v.country),
     districtRegion: orNull(v.districtRegion),
@@ -361,6 +365,17 @@ export function PersonForm({
             value={v.residence}
             onChange={(e) => set("residence", e.target.value)}
             placeholder="نص حرّ سابق"
+          />
+        </div>
+        <div>
+          <Label htmlFor="whatsapp">رقم الواتساب</Label>
+          <Input
+            id="whatsapp"
+            value={v.whatsapp}
+            onChange={(e) => set("whatsapp", e.target.value)}
+            className="ltr-nums"
+            inputMode="tel"
+            placeholder="مثال: +970 59 000 0000"
           />
         </div>
       </div>

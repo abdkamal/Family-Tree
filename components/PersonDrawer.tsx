@@ -22,6 +22,7 @@ import { useToast } from "@/components/ui/Toast";
 import { api } from "@/lib/client-api";
 import { cn } from "@/lib/cn";
 import type { PersonDetails, PersonRef } from "@/lib/person-details";
+import { educationLabel } from "@/lib/education";
 import type { ArchiveImpact } from "@/lib/archive";
 
 interface Props {
@@ -316,6 +317,15 @@ export function PersonDrawer({
                   <InfoRow label="المدينة" value={data.city} />
                   <InfoRow label="الحي" value={data.neighborhood} />
                   <InfoRow label="مكان الإقامة (قديم)" value={data.residence} />
+                  <InfoRow label="آخر شهادة" value={educationLabel(data.educationLevel)} />
+                  <InfoRow label="التخصص الجامعي" value={data.universitySpecialization} />
+
+                  {(data.skills || data.hobbies) && (
+                    <div className="my-2 rounded-xl bg-[var(--surface-2)] p-2">
+                      {data.skills && <InfoRow label="المهارات" value={data.skills} />}
+                      {data.hobbies && <InfoRow label="الهوايات" value={data.hobbies} />}
+                    </div>
+                  )}
 
                   <div className="my-2 border-t" />
 
@@ -481,6 +491,10 @@ export function PersonDrawer({
               neighborhood: data.neighborhood ?? "",
               kunya: data.kunya ?? "",
               kunyaMode: data.kunyaMode,
+              educationLevel: data.educationLevel ?? "",
+              universitySpecialization: data.universitySpecialization ?? "",
+              skills: data.skills ?? "",
+              hobbies: data.hobbies ?? "",
               notes: data.notes ?? "",
             }}
             hint={

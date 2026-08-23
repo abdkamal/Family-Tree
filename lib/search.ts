@@ -1,6 +1,8 @@
 import { prisma } from "./db";
-import { normalizeArabicName, normalizePhone } from "./arabic";
+import { compactArabicSearch, normalizeArabicName, normalizePhone } from "./arabic";
 import { formatDateAr } from "./age";
+import { matchingEducationLevels } from "./education";
+import type { Prisma } from "@prisma/client";
 
 export interface SearchResult {
   id: string;
@@ -10,8 +12,7 @@ export interface SearchResult {
 }
 
 /**
- * بحث ودّي للأسماء العربية. المشاهد يبحث بالاسم فقط.
- * المدير يبحث أيضًا برقم الهوية والهاتف.
+ * بحث موحّد في بيانات الشخص. تبقى الهوية والهاتف مقصورين على المدير.
  */
 export async function searchPeople(
   query: string,
@@ -27,10 +28,41 @@ export async function searchPeople(
     fullNameSearch: { contains: t },
   }));
 
-  const or: object[] = [];
+  const or: Prisma.PersonWhereInput[] = [];
   if (nameConditions.length) or.push({ AND: nameConditions });
+  const compactName = compactArabicSearch(q);
+  if (compactName) or.push({ fullNameCompactSearch: { contains: compactName } });
   // البحث بالكنية (مثل: أبو خالد)
   if (nameNorm) or.push({ kunyaSearch: { contains: nameNorm } });
+
+  const text = { contains: q, mode: "insensitive" as const };
+  or.push(
+    { fullName: text },
+    { notes: text },
+    { residence: text },
+    { country: text },
+    { districtRegion: text },
+    { governorate: text },
+    { city: text },
+    { neighborhood: text },
+    { universitySpecialization: text },
+    { skills: text },
+    { hobbies: text },
+  );
+
+  const educationLevels = matchingEducationLevels(q);
+  if (educationLevels.length) or.push({ educationLevel: { in: educationLevels } });
+  if (["حي", "حيّ", "أحياء"].includes(q)) or.push({ lifeStatus: "ALIVE" });
+  if (["متوفى", "متوفي", "متوفون", "الأموات"].includes(q)) or.push({ lifeStatus: "DECEASED" });
+  if (["ذكر", "رجل", "رجال"].includes(q)) or.push({ gender: "MALE" });
+  if (["أنثى", "انثى", "امرأة", "نساء"].includes(q)) or.push({ gender: "FEMALE" });
+
+  if (/^\d{4}-\d{2}-\d{2}$/.test(q)) {
+    const date = new Date(`${q}T00:00:00.000Z`);
+    if (!Number.isNaN(date.getTime())) {
+      or.push({ birthDate: date }, { deathDate: date });
+    }
+  }
 
   if (role === "ADMIN") {
     or.push({ nationalId: { contains: q } });

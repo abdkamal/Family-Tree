@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
-import { LogOut, Menu, TreePine, Users, Archive, Settings, KeyRound, Table2, Upload } from "lucide-react";
+import { LogOut, Menu, TreePine, Users, Archive, Settings, KeyRound, Table2, Upload, Cake } from "lucide-react";
 import { useUser } from "@/components/UserProvider";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { api } from "@/lib/client-api";
@@ -31,6 +31,7 @@ export function AppHeader({
 
   const links = [
     { href: "/", label: "الشجرة", icon: TreePine, show: true },
+    { href: "/birthdays", label: "أعياد الميلاد", icon: Cake, show: true },
     { href: "/users", label: "المستخدمون", icon: Users, show: isAdmin },
     { href: "/archive", label: "الأرشيف", icon: Archive, show: isAdmin },
     { href: "/data", label: "إدارة البيانات", icon: Table2, show: isAdmin },

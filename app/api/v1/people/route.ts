@@ -5,6 +5,8 @@ import { ensureRoot } from "@/lib/settings";
 import { prisma } from "@/lib/db";
 import { personCreateSchema } from "@/lib/validation";
 import type { Prisma } from "@prisma/client";
+import { matchingEducationLevels } from "@/lib/education";
+import { compactArabicSearch } from "@/lib/arabic";
 
 // GET: فحص التكرارات المحتملة (للمدير) — name & birthDate اختياريان
 export async function GET(req: NextRequest) {
@@ -24,17 +26,19 @@ export async function GET(req: NextRequest) {
       const q = (searchParams.get("q") ?? "").trim();
       const take = Math.min(Math.max(Number(searchParams.get("take") ?? 25), 1), 100);
       const page = Math.max(Number(searchParams.get("page") ?? 1), 1);
-      const sortKeys = ["fullName","firstName","fatherName","grandfatherName","familyName","birthDate","age","gender","lifeStatus","country","governorate","city"] as const;
+      const sortKeys = ["fullName","firstName","fatherName","grandfatherName","familyName","birthDate","age","gender","lifeStatus","country","governorate","city","educationLevel","universitySpecialization"] as const;
       const requested = searchParams.get("sort") ?? "fullName";
       const requestedSort = sortKeys.includes(requested as typeof sortKeys[number]) ? requested as typeof sortKeys[number] : "fullName";
       const sort = requestedSort === "age" ? "birthDate" : requestedSort;
       const dir = searchParams.get("dir") === "desc" ? "desc" : "asc";
       const gender = searchParams.get("gender"); const lifeStatus = searchParams.get("lifeStatus");
       const text = { contains: q, mode: "insensitive" as const };
-      const where: Prisma.PersonWhereInput = { isArchived: false, ...(q ? { OR: [{ fullName: text },{ firstName: text },{ fatherName: text },{ grandfatherName: text },{ familyName: text },{ kunya: text },{ nationalId: text },{ phone: text },{ residence: text },{ country: text },{ districtRegion: text },{ governorate: text },{ city: text },{ neighborhood: text }] } : {}), ...(gender === "MALE" || gender === "FEMALE" ? { gender } : {}), ...(lifeStatus === "ALIVE" || lifeStatus === "DECEASED" ? { lifeStatus } : {}) };
+      const educationLevels = matchingEducationLevels(q);
+      const compactName = compactArabicSearch(q);
+      const where: Prisma.PersonWhereInput = { isArchived: false, ...(q ? { OR: [{ fullName: text },...(compactName ? [{ fullNameCompactSearch: { contains: compactName } }] : []),{ firstName: text },{ fatherName: text },{ grandfatherName: text },{ familyName: text },{ kunya: text },{ nationalId: text },{ phone: text },{ residence: text },{ country: text },{ districtRegion: text },{ governorate: text },{ city: text },{ neighborhood: text },{ universitySpecialization: text },{ skills: text },{ hobbies: text },{ notes: text },...(educationLevels.length ? [{ educationLevel: { in: educationLevels } }] : [])] } : {}), ...(gender === "MALE" || gender === "FEMALE" ? { gender } : {}), ...(lifeStatus === "ALIVE" || lifeStatus === "DECEASED" ? { lifeStatus } : {}) };
       const [total, people] = await prisma.$transaction([
         prisma.person.count({ where }),
-        prisma.person.findMany({ where, orderBy: { [sort]: dir }, skip: (page - 1) * take, take, select: { id: true, fullName: true, firstName: true, fatherName: true, grandfatherName: true, familyName: true, kunya: true, gender: true, nationalId: true, birthDate: true, lifeStatus: true, deathDate: true, phone: true, residence: true, country: true, districtRegion: true, governorate: true, city: true, neighborhood: true, asChildLinks: { select: { parentRole: true, parent: { select: { id: true, fullName: true } } } } } }),
+        prisma.person.findMany({ where, orderBy: { [sort]: dir }, skip: (page - 1) * take, take, select: { id: true, fullName: true, firstName: true, fatherName: true, grandfatherName: true, familyName: true, kunya: true, gender: true, nationalId: true, birthDate: true, lifeStatus: true, deathDate: true, phone: true, residence: true, country: true, districtRegion: true, governorate: true, city: true, neighborhood: true, educationLevel: true, universitySpecialization: true, skills: true, hobbies: true, notes: true, asChildLinks: { select: { parentRole: true, parent: { select: { id: true, fullName: true } } } } } }),
       ]);
       return ok({ people: people.map(p => ({ ...p, fatherRel: p.asChildLinks.find(x => x.parentRole === "FATHER")?.parent ?? null, motherRel: p.asChildLinks.find(x => x.parentRole === "MOTHER")?.parent ?? null, asChildLinks: undefined })), total, pages: Math.max(1, Math.ceil(total / take)) });
     }

@@ -1,7 +1,7 @@
 /** تصحيح اسم أب نائل (علدربة → عبدربه) وربطه بجدّه عبدربه حسين. */
 import { prisma } from "../lib/db";
 import { buildPersonDisplayName } from "../lib/names";
-import { normalizeArabicName } from "../lib/arabic";
+import { compactArabicSearch, normalizeArabicName } from "../lib/arabic";
 
 const norm = (s: string | null | undefined) =>
   (s ?? "").normalize("NFKC").replace(/[أإآٱ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي").replace(/\s+/g, "");
@@ -29,7 +29,7 @@ async function main() {
     );
     await tx.person.update({
       where: { id: nael.id },
-      data: { fatherName: "عبدربه", fullName, fullNameSearch, treeParentId: father.id, isBranchRoot: false },
+      data: { fatherName: "عبدربه", fullName, fullNameSearch, fullNameCompactSearch: compactArabicSearch(fullNameSearch), treeParentId: father.id, isBranchRoot: false },
     });
     const exists = await tx.parentChild.findFirst({ where: { parentId: father.id, childId: nael.id } });
     if (!exists) {

@@ -2,6 +2,7 @@ import { prisma } from "./db";
 import { AppError } from "./api";
 import { computeAge, formatDateAr, toISODate } from "./age";
 import type { Gender } from "./labels";
+import type { EducationLevelValue } from "./education";
 
 export interface PersonRef {
   id: string;
@@ -33,6 +34,10 @@ export interface PersonDetails {
   neighborhood: string | null;
   kunya: string | null;
   kunyaMode: "AUTO" | "MANUAL";
+  educationLevel: EducationLevelValue | null;
+  universitySpecialization: string | null;
+  skills: string | null;
+  hobbies: string | null;
   notes: string | null;
   photoId: string | null;
   isArchived: boolean;
@@ -182,6 +187,10 @@ export async function getPersonDetails(
     neighborhood: p.neighborhood,
     kunya: p.kunya,
     kunyaMode: p.kunyaMode,
+    educationLevel: p.educationLevel,
+    universitySpecialization: p.universitySpecialization,
+    skills: p.skills,
+    hobbies: p.hobbies,
     notes: p.notes,
     photoId: p.photoId,
     isArchived: p.isArchived,

@@ -10,6 +10,7 @@ import fs from "fs";
 import { prisma } from "../lib/db";
 import { buildPersonDisplayName } from "../lib/names";
 import {
+  compactArabicSearch,
   normalizeArabicName,
   normalizePhone,
   normalizeNationalId,
@@ -130,6 +131,7 @@ async function main() {
             gender: "MALE",
             fullName,
             fullNameSearch,
+            fullNameCompactSearch: compactArabicSearch(fullNameSearch),
             nationalId: nid,
             phone: r.mob,
             phoneSearch: normalizePhone(r.mob),

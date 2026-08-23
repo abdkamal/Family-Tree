@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   normalizeArabicName,
+  compactArabicSearch,
   normalizePhone,
   normalizeNationalId,
 } from "@/lib/arabic";
@@ -31,6 +32,17 @@ describe("normalizeArabicName", () => {
 
   it("يحوّل الأرقام العربية-الهندية", () => {
     expect(normalizeArabicName("عمر ٢")).toBe("عمر 2");
+  });
+});
+
+describe("compactArabicSearch", () => {
+  it("يطابق الاسم المركب مع المسافة وبدونها", () => {
+    expect(compactArabicSearch("عبد الله")).toBe(compactArabicSearch("عبدالله"));
+    expect(compactArabicSearch("سعد الدّين")).toBe(compactArabicSearch("سعدالدين"));
+  });
+
+  it("يتجاوز الهمزات والفواصل", () => {
+    expect(compactArabicSearch("أحمد، إبراهيم")).toBe(compactArabicSearch("احمدابراهيم"));
   });
 });
 

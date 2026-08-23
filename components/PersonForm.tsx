@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { Input, Label, Textarea, FieldError } from "@/components/ui/Field";
+import { EDUCATION_LABELS, EDUCATION_LEVELS, type EducationLevelValue } from "@/lib/education";
 
 export interface PersonFormValues {
   firstName: string;
@@ -23,6 +24,10 @@ export interface PersonFormValues {
   neighborhood: string;
   kunya: string;
   kunyaMode: "AUTO" | "MANUAL";
+  educationLevel: EducationLevelValue | "";
+  universitySpecialization: string;
+  skills: string;
+  hobbies: string;
   notes: string;
 }
 
@@ -45,6 +50,10 @@ const empty: PersonFormValues = {
   neighborhood: "",
   kunya: "",
   kunyaMode: "AUTO",
+  educationLevel: "",
+  universitySpecialization: "",
+  skills: "",
+  hobbies: "",
   notes: "",
 };
 
@@ -67,6 +76,10 @@ export interface PersonPayload {
   neighborhood: string | null;
   kunya: string | null;
   kunyaMode: "AUTO" | "MANUAL";
+  educationLevel: EducationLevelValue | null;
+  universitySpecialization: string | null;
+  skills: string | null;
+  hobbies: string | null;
   notes: string | null;
 }
 
@@ -92,6 +105,10 @@ export function toPayload(v: PersonFormValues): PersonPayload {
     neighborhood: orNull(v.neighborhood),
     kunya: orNull(v.kunya),
     kunyaMode: v.kunyaMode,
+    educationLevel: v.educationLevel || null,
+    universitySpecialization: orNull(v.universitySpecialization),
+    skills: orNull(v.skills),
+    hobbies: orNull(v.hobbies),
     notes: orNull(v.notes),
   };
 }
@@ -397,6 +414,57 @@ export function PersonForm({
           disabled={v.kunyaMode === "AUTO"}
           placeholder={v.kunyaMode === "AUTO" ? "تلقائية من الابن الأكبر" : "مثال: أبو خالد"}
         />
+      </div>
+
+      <div className="rounded-xl border p-3">
+        <p className="mb-3 text-xs font-medium text-[var(--text-muted)]">
+          التعليم والاهتمامات
+        </p>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div>
+            <Label htmlFor="educationLevel">آخر شهادة</Label>
+            <select
+              id="educationLevel"
+              value={v.educationLevel}
+              onChange={(e) => set("educationLevel", e.target.value as EducationLevelValue | "")}
+              className="mt-1 w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2.5 text-sm text-[var(--text)] outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/40"
+            >
+              <option value="">غير محدد</option>
+              {EDUCATION_LEVELS.map((level) => (
+                <option key={level} value={level}>{EDUCATION_LABELS[level]}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <Label htmlFor="universitySpecialization">التخصص الجامعي</Label>
+            <Input
+              id="universitySpecialization"
+              value={v.universitySpecialization}
+              onChange={(e) => set("universitySpecialization", e.target.value)}
+              placeholder="مثال: هندسة مدنية"
+            />
+          </div>
+        </div>
+        <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div>
+            <Label htmlFor="skills">المهارات</Label>
+            <Textarea
+              id="skills"
+              value={v.skills}
+              onChange={(e) => set("skills", e.target.value)}
+              placeholder="افصل بين المهارات بفاصلة أو سطر جديد"
+            />
+          </div>
+          <div>
+            <Label htmlFor="hobbies">الهوايات</Label>
+            <Textarea
+              id="hobbies"
+              value={v.hobbies}
+              onChange={(e) => set("hobbies", e.target.value)}
+              placeholder="افصل بين الهوايات بفاصلة أو سطر جديد"
+            />
+          </div>
+        </div>
       </div>
 
       <div>

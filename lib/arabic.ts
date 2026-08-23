@@ -51,6 +51,11 @@ export function normalizeArabicName(input: string): string {
   return s;
 }
 
+/** نسخة مطبّعة بلا مسافات أو فواصل لمطابقة الأسماء المركبة بصيغتيها. */
+export function compactArabicSearch(input: string): string {
+  return normalizeArabicName(input).replace(/[^\p{L}\p{N}]+/gu, "");
+}
+
 /** يستخرج الأرقام فقط من رقم الهاتف لبناء تمثيل بحث موحّد. */
 export function normalizePhone(input: string | null | undefined): string | null {
   if (!input) return null;

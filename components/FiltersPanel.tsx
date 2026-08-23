@@ -112,14 +112,19 @@ export function FiltersPanel({
 
         {([
           ["country", "الدولة"], ["districtRegion", "المقاطعة"], ["governorate", "المحافظة"], ["city", "المدينة"], ["neighborhood", "الحي"],
-        ] as const).map(([key, label]) => (
-          <div key={key}>
-            <Label>{label} <span className="text-xs font-normal">(اختيار متعدد)</span></Label>
-            <Select multiple size={Math.min(4, Math.max(2, locations[key].length || 2))} value={value[key]} onChange={(e) => setMulti(key, e)}>
-              {locations[key].map((v) => <option key={v} value={v}>{v}</option>)}
-            </Select>
-          </div>
-        ))}
+        ] as const).map(([key, label]) => {
+          const options = key === "country"
+            ? ["فلسطين", ...locations.country.filter((country) => country !== "فلسطين")]
+            : locations[key];
+          return (
+            <div key={key}>
+              <Label>{label} <span className="text-xs font-normal">(اختيار متعدد)</span></Label>
+              <Select multiple size={Math.min(4, Math.max(2, options.length || 2))} value={value[key]} onChange={(e) => setMulti(key, e)}>
+                {options.map((v) => <option key={v} value={v}>{v}</option>)}
+              </Select>
+            </div>
+          );
+        })}
 
         <div>
           <Label>الدولة الأساسية</Label>

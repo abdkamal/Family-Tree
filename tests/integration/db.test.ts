@@ -13,6 +13,7 @@ import { archivePerson, restorePerson } from "@/lib/archive";
 import { buildTree } from "@/lib/tree-service";
 import { bulkCreateChildren } from "@/lib/bulk";
 import { hardDeletePerson } from "@/lib/delete";
+import { searchPeople } from "@/lib/search";
 
 async function clean() {
   await prisma.parentChild.deleteMany();
@@ -73,6 +74,28 @@ describe("Person + constraints", () => {
     await createPerson(base({ firstName: "ب", nationalId: null }));
     const c = await prisma.person.count();
     expect(c).toBe(2);
+  });
+});
+
+describe("Comprehensive search", () => {
+  it("يبحث في الملاحظات والمهارات والتخصص", async () => {
+    const person = await createPerson(base({
+      firstName: "محمود",
+      notes: "متطوع في لجنة الإصلاح",
+      skills: "النجارة، إدارة المشاريع",
+      universitySpecialization: "الهندسة المدنية",
+    }));
+
+    for (const query of ["لجنة الإصلاح", "النجارة", "الهندسة المدنية"]) {
+      const results = await searchPeople(query, "VIEWER");
+      expect(results.map((result) => result.id)).toContain(person.id);
+    }
+  });
+
+  it("يطابق الاسم المركب مع اختلاف الهمزات والمسافات", async () => {
+    const person = await createPerson(base({ firstName: "عبد الله", fatherName: "إبراهيم" }));
+    const results = await searchPeople("عبدالله ابراهيم", "VIEWER");
+    expect(results.map((result) => result.id)).toContain(person.id);
   });
 });
 

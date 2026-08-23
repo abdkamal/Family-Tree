@@ -25,6 +25,11 @@ export const EXPORT_COLUMNS: ExportColumnDef[] = [
   { key: "governorate", label: "المحافظة", default: true },
   { key: "city", label: "المدينة", default: true },
   { key: "neighborhood", label: "الحي", default: false },
+  { key: "educationLevel", label: "آخر شهادة", default: true },
+  { key: "universitySpecialization", label: "التخصص الجامعي", default: true },
+  { key: "skills", label: "المهارات", default: false },
+  { key: "hobbies", label: "الهوايات", default: false },
+  { key: "notes", label: "الملاحظات", default: false },
   { key: "fatherRel", label: "الأب المسجل", default: false },
   { key: "motherRel", label: "الأم المسجلة", default: false },
 ];

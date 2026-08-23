@@ -538,8 +538,7 @@ function InnerTree() {
               <option value="">جميع الفروع</option>
               {data.roots.map((r) => (
                 <option key={r.id} value={r.id}>
-                  {r.isPrimary ? "الفرع الرئيسي — " : "فرع — "}
-                  {r.fullName}
+                  فرع - {r.fullName}
                 </option>
               ))}
             </select>

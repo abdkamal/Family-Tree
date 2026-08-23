@@ -3,6 +3,7 @@ import { prisma } from "./db";
 import { AppError } from "./api";
 import {
   normalizeArabicName,
+  compactArabicSearch,
   normalizePhone,
   normalizeNationalId,
 } from "./arabic";
@@ -44,6 +45,7 @@ export function toPersonData(input: PersonInput) {
     familyName,
     fullName,
     fullNameSearch,
+    fullNameCompactSearch: compactArabicSearch(fullNameSearch),
     gender: input.gender,
     nationalId,
     birthDate: parseDateOnly(input.birthDate ?? null),
@@ -63,6 +65,10 @@ export function toPersonData(input: PersonInput) {
     kunya: input.kunya ?? null,
     kunyaSearch: input.kunya ? normalizeArabicName(input.kunya) : null,
     kunyaMode: input.kunyaMode ?? "AUTO",
+    educationLevel: input.educationLevel ?? null,
+    universitySpecialization: input.universitySpecialization ?? null,
+    skills: input.skills ?? null,
+    hobbies: input.hobbies ?? null,
     notes: input.notes ?? null,
   };
 }

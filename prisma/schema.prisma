@@ -35,6 +35,15 @@ enum KunyaMode {
   MANUAL
 }
 
+enum EducationLevel {
+  PREPARATORY
+  SECONDARY
+  DIPLOMA
+  BACHELOR
+  MASTER
+  DOCTORATE
+}
+
 model Person {
   id             String     @id @default(uuid()) @db.Uuid
   nationalId     String?    @unique
@@ -49,6 +58,8 @@ model Person {
   legacyFullName String?
   // تمثيل مُطبَّع للاسم يُستخدم في البحث العربي فقط (لا يُعرض)
   fullNameSearch String
+  // نسخة بلا مسافات لمطابقة الأسماء المركبة (عبد الله / عبدالله)
+  fullNameCompactSearch String
   gender         Gender
   birthDate      DateTime?  @db.Date
   lifeStatus     LifeStatus @default(ALIVE)
@@ -73,6 +84,11 @@ model Person {
   posY           Float?
   // اسم ملف الصورة المخزّنة (UUID) داخل storage/uploads، أو null
   photoId        String?
+  // المؤهلات والاهتمامات المهنية والشخصية
+  educationLevel          EducationLevel?
+  universitySpecialization String?
+  skills                  String?
+  hobbies                 String?
   notes          String?
   isArchived     Boolean    @default(false)
   archivedAt     DateTime?
@@ -95,6 +111,7 @@ model Person {
   siblingLinksB  ExplicitSiblingRelation[] @relation("SiblingB")
 
   @@index([fullNameSearch])
+  @@index([fullNameCompactSearch])
   @@index([firstName])
   @@index([familyName])
   @@index([phoneSearch])
@@ -108,6 +125,7 @@ model Person {
   @@index([governorate])
   @@index([city])
   @@index([kunyaSearch])
+  @@index([educationLevel])
 }
 
 model ParentChild {

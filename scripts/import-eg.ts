@@ -7,7 +7,7 @@
 import fs from "fs";
 import { prisma } from "../lib/db";
 import { buildPersonDisplayName } from "../lib/names";
-import { normalizeArabicName, normalizePhone, normalizeNationalId } from "../lib/arabic";
+import { compactArabicSearch, normalizeArabicName, normalizePhone, normalizeNationalId } from "../lib/arabic";
 
 const FAMILY = "أبوعون";
 const DRY = process.env.DRY === "1";
@@ -72,6 +72,7 @@ async function main() {
           data: {
             firstName: first, fatherName: father, grandfatherName: grand, familyName: FAMILY,
             gender: r.gender, fullName, fullNameSearch,
+            fullNameCompactSearch: compactArabicSearch(fullNameSearch),
             nationalId: nid, phone: r.mob, phoneSearch: normalizePhone(r.mob),
             residence: r.place || null, lifeStatus: "ALIVE", isBranchRoot: true,
             notes: r.extra ? `الجد الأعلى: ${r.extra}` : null,

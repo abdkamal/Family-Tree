@@ -11,6 +11,14 @@ export const genderSchema = z.enum(["MALE", "FEMALE"], {
   message: "الجنس مطلوب",
 });
 export const lifeStatusSchema = z.enum(["ALIVE", "DECEASED"]);
+export const educationLevelSchema = z.enum([
+  "PREPARATORY",
+  "SECONDARY",
+  "DIPLOMA",
+  "BACHELOR",
+  "MASTER",
+  "DOCTORATE",
+]);
 
 const optionalNamePart = z
   .string()
@@ -76,6 +84,28 @@ export const personCreateSchema = z
       .nullable()
       .transform((v) => (v && v.trim().length > 0 ? v.trim() : null)),
     kunyaMode: z.enum(["AUTO", "MANUAL"]).optional(),
+    educationLevel: educationLevelSchema.optional().nullable(),
+    universitySpecialization: z
+      .string()
+      .trim()
+      .max(200, "التخصص الجامعي طويل جدًا")
+      .optional()
+      .nullable()
+      .transform((v) => (v === undefined ? undefined : v && v.length > 0 ? v : null)),
+    skills: z
+      .string()
+      .trim()
+      .max(2000, "المهارات طويلة جدًا")
+      .optional()
+      .nullable()
+      .transform((v) => (v === undefined ? undefined : v && v.length > 0 ? v : null)),
+    hobbies: z
+      .string()
+      .trim()
+      .max(2000, "الهوايات طويلة جدًا")
+      .optional()
+      .nullable()
+      .transform((v) => (v === undefined ? undefined : v && v.length > 0 ? v : null)),
     notes: z
       .string()
       .trim()

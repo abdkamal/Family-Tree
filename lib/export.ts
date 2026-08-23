@@ -5,6 +5,9 @@ import { matchesFilters, type FilterCriteria } from "./filters";
 import { yearsBetween, formatDateAr } from "./age";
 import { genderLabel } from "./labels";
 import { parseDateOnly } from "./people";
+import { educationLabel, matchingEducationLevels, type EducationLevelValue } from "./education";
+import type { Prisma } from "@prisma/client";
+import { compactArabicSearch } from "./arabic";
 
 export interface ExportFilters {
   query?: string;
@@ -41,6 +44,11 @@ interface Row {
   governorate: string | null;
   city: string | null;
   neighborhood: string | null;
+  educationLevel: EducationLevelValue | null;
+  universitySpecialization: string | null;
+  skills: string | null;
+  hobbies: string | null;
+  notes: string | null;
   gender: "MALE" | "FEMALE";
   ageAtRef: number | null;
   fatherRel: string | null;
@@ -69,6 +77,11 @@ const COLUMN_LABELS: Record<string, string> = {
   governorate: "المحافظة",
   city: "المدينة",
   neighborhood: "الحي",
+  educationLevel: "آخر شهادة",
+  universitySpecialization: "التخصص الجامعي",
+  skills: "المهارات",
+  hobbies: "الهوايات",
+  notes: "الملاحظات",
   fatherRel: "الأب المسجل",
   motherRel: "الأم المسجلة",
 };
@@ -117,7 +130,6 @@ export async function collectMatching(filters: ExportFilters): Promise<Row[]> {
 
   const matchIds = tree.nodes
     .filter((n) =>
-      (!filters.query || n.fullName.includes(filters.query)) &&
       matchesFilters(
         {
           gender: n.gender,
@@ -138,8 +150,22 @@ export async function collectMatching(filters: ExportFilters): Promise<Row[]> {
 
   if (matchIds.length === 0) return [];
 
+  const q = filters.query?.trim();
+  const text = q ? { contains: q, mode: "insensitive" as const } : null;
+  const compactName = compactArabicSearch(q ?? "");
+  const queryConditions: Prisma.PersonWhereInput[] = text ? [
+    { fullName: text }, ...(compactName ? [{ fullNameCompactSearch: { contains: compactName } } as Prisma.PersonWhereInput] : []), { firstName: text }, { fatherName: text },
+    { grandfatherName: text }, { familyName: text }, { kunya: text },
+    { nationalId: text }, { phone: text }, { residence: text },
+    { country: text }, { districtRegion: text }, { governorate: text },
+    { city: text }, { neighborhood: text }, { universitySpecialization: text },
+    { skills: text }, { hobbies: text }, { notes: text },
+    ...(matchingEducationLevels(q ?? "").length
+      ? [{ educationLevel: { in: matchingEducationLevels(q ?? "") } } as Prisma.PersonWhereInput]
+      : []),
+  ] : [];
   const people = await prisma.person.findMany({
-    where: { id: { in: matchIds } },
+    where: { id: { in: matchIds }, ...(queryConditions.length ? { OR: queryConditions } : {}) },
     include: {
       asChildLinks: {
         select: {
@@ -175,6 +201,11 @@ export async function collectMatching(filters: ExportFilters): Promise<Row[]> {
       governorate: p.governorate,
       city: p.city,
       neighborhood: p.neighborhood,
+      educationLevel: p.educationLevel,
+      universitySpecialization: p.universitySpecialization,
+      skills: p.skills,
+      hobbies: p.hobbies,
+      notes: p.notes,
       gender: p.gender,
       ageAtRef: ageAt(p.birthDate, p.lifeStatus, p.deathDate, ref),
       fatherRel: father?.parent.fullName ?? null,
@@ -203,6 +234,11 @@ function cellValue(row: Row, key: string): string | number {
     case "governorate": return row.governorate ?? "";
     case "city": return row.city ?? "";
     case "neighborhood": return row.neighborhood ?? "";
+    case "educationLevel": return educationLabel(row.educationLevel) ?? "";
+    case "universitySpecialization": return row.universitySpecialization ?? "";
+    case "skills": return row.skills ?? "";
+    case "hobbies": return row.hobbies ?? "";
+    case "notes": return row.notes ?? "";
     case "fatherRel": return row.fatherRel ?? "";
     case "motherRel": return row.motherRel ?? "";
     default: return "";

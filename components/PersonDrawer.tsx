@@ -101,6 +101,11 @@ export function PersonDrawer({
   const [impact, setImpact] = useState<ArchiveImpact | null>(null);
   const [archiving, setArchiving] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  const onCloseRef = useRef(onClose);
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
 
   const load = useCallback(async () => {
     if (!personId) return;
@@ -110,11 +115,11 @@ export function PersonDrawer({
       setData(d);
     } catch (err) {
       toast.show((err as Error).message, "error");
-      onClose();
+      onCloseRef.current();
     } finally {
       setLoading(false);
     }
-  }, [personId, toast, onClose]);
+  }, [personId, toast]);
 
   useEffect(() => {
     if (personId) {

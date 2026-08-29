@@ -1,4 +1,6 @@
 import { randomBytes } from "crypto";
+import { mkdirSync, writeFileSync } from "fs";
+import { dirname } from "path";
 import { PrismaClient } from "@prisma/client";
 import { hash as argonHash } from "@node-rs/argon2";
 
@@ -48,12 +50,23 @@ async function main() {
     },
   });
 
-  console.log("==================================================");
-  console.log(" تم إنشاء حساب المدير الأولي");
-  console.log(` اسم المستخدم: ${username}`);
-  console.log(` كلمة المرور الأولية: ${password}`);
-  console.log(" (تظهر مرة واحدة فقط — سيُطلب تغييرها عند أول دخول)");
-  console.log("==================================================");
+  const offlineCredentialsFile = process.env.OFFLINE_INITIAL_CREDENTIALS_FILE;
+  if (offlineCredentialsFile) {
+    mkdirSync(dirname(offlineCredentialsFile), { recursive: true });
+    writeFileSync(
+      offlineCredentialsFile,
+      `اسم المستخدم: ${username}\nكلمة المرور الأولية: ${password}\n\nغيّر كلمة المرور بعد أول دخول، ثم احذف هذا الملف.\n`,
+      { encoding: "utf8", mode: 0o600 },
+    );
+    console.log(`[seed] بيانات المدير الأولي محفوظة محليًا في: ${offlineCredentialsFile}`);
+  } else {
+    console.log("==================================================");
+    console.log(" تم إنشاء حساب المدير الأولي");
+    console.log(` اسم المستخدم: ${username}`);
+    console.log(` كلمة المرور الأولية: ${password}`);
+    console.log(" (تظهر مرة واحدة فقط — سيُطلب تغييرها عند أول دخول)");
+    console.log("==================================================");
+  }
 }
 
 main()

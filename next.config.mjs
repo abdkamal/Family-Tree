@@ -1,5 +1,8 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  // ينتج خادماً مستقلاً يمكن تضمينه في الحزمة المحلية لويندوز، من دون
+  // الاعتماد على Node.js المثبت في جهاز المستخدم.
+  output: "standalone",
   reactStrictMode: true,
   poweredByHeader: false,
   // Telemetry is disabled via NEXT_TELEMETRY_DISABLED=1 in the Docker image.

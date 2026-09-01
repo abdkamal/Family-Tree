@@ -89,7 +89,14 @@ if (!existsSync(join(postgresData, "PG_VERSION"))) {
   command(join(pgBin, "initdb.exe"), ["-D", postgresData, "-U", databaseUser, "-A", "trust", "-E", "UTF8"]);
 }
 
-command(join(pgBin, "pg_ctl.exe"), ["-D", postgresData, "-l", pgLog, "-o", `-h 127.0.0.1 -p ${databasePort}`, "start"]);
+// pg_ctl في Windows قد يبقى منتظرًا رغم أن PostgreSQL صار جاهزًا؛ ابدأه
+// بصورة غير حاجبة ثم تحقّق فعليًا عبر pg_isready أدناه.
+const pgStart = spawn(
+  join(pgBin, "pg_ctl.exe"),
+  ["-D", postgresData, "-l", pgLog, "-o", `-h 127.0.0.1 -p ${databasePort}`, "start"],
+  { windowsHide: true, stdio: "ignore" },
+);
+pgStart.unref();
 waitForPostgres();
 
 const databaseUrl = `postgresql://${databaseUser}@127.0.0.1:${databasePort}/${databaseName}?schema=public`;
@@ -98,7 +105,8 @@ const env = {
   PATH: `${pgBin};${process.env.PATH ?? ""}`,
   NODE_ENV: "production",
   NEXT_TELEMETRY_DISABLED: "1",
-  HOSTNAME: "127.0.0.1",
+  // الربط على :: يسمح لاسم localhost بالعمل عبر IPv6 أو IPv4 في Windows.
+  HOSTNAME: "::",
   PORT: "8090",
   STORAGE_DIR: join(appRoot, "storage"),
   DATABASE_URL: databaseUrl,
@@ -126,7 +134,19 @@ command(nodeExe, ["--import", "tsx", join(appRoot, "prisma", "seed.ts")], { env 
 const appLog = openSync(join(logsRoot, "app.log"), "a");
 const runnerLog = openSync(join(logsRoot, "offline.log"), "a");
 writeFileSync(statePath, JSON.stringify({ runnerPid: process.pid, startedAt: new Date().toISOString(), databasePort }, null, 2));
-const app = spawn(nodeExe, [join(appRoot, "node_modules", "next", "dist", "bin", "next"), "start", "--hostname", "127.0.0.1", "--port", "8090"], {
+const standaloneServer = join(appRoot, ".next", "standalone", "server.js");
+const appArgs = existsSync(standaloneServer)
+  ? [standaloneServer]
+  : [
+      join(appRoot, "node_modules", "next", "dist", "bin", "next"),
+      "start",
+      "--hostname",
+      "::",
+      "--port",
+      "8090",
+    ];
+
+const app = spawn(nodeExe, appArgs, {
   cwd: appRoot,
   env,
   stdio: ["ignore", appLog, appLog],

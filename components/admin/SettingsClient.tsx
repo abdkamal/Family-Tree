@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { Palette, Settings2, ShieldCheck, KeyRound, Info } from "lucide-react";
+import { Palette, Settings2, ShieldCheck, KeyRound, Info, Database } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Input, Label } from "@/components/ui/Field";
 import { Modal } from "@/components/ui/Modal";
@@ -10,6 +10,7 @@ import { PersonPicker } from "@/components/PersonPicker";
 import { ChangePasswordForm } from "@/components/ChangePasswordForm";
 import { UsersClient } from "@/components/admin/UsersClient";
 import { AuditLogClient } from "@/components/admin/AuditLogClient";
+import { DatabaseBackupClient } from "@/components/admin/DatabaseBackupClient";
 import { useToast } from "@/components/ui/Toast";
 import { api } from "@/lib/client-api";
 import {
@@ -28,7 +29,7 @@ interface Settings {
   version: string;
 }
 
-type TabId = "general" | "colors" | "users" | "password" | "audit" | "about";
+type TabId = "general" | "colors" | "users" | "password" | "audit" | "database" | "about";
 
 const COLOR_ROWS: {
   key: keyof Pick<CardColorConfig, "deceased" | "child" | "female" | "insidePalestine" | "default">;
@@ -47,11 +48,13 @@ export function SettingsClient({
   canResetOtherPasswords,
   canManageRoles,
   canViewAudit,
+  canManageDatabase,
 }: {
   isAdmin: boolean;
   canResetOtherPasswords: boolean;
   canManageRoles: boolean;
   canViewAudit: boolean;
+  canManageDatabase: boolean;
 }) {
   const toast = useToast();
   const searchParams = useSearchParams();
@@ -68,6 +71,7 @@ export function SettingsClient({
           { id: "colors" as const, label: "ألوان البطاقات", icon: Palette },
           { id: "users" as const, label: "المستخدمون", icon: ShieldCheck },
           ...(canViewAudit ? [{ id: "audit" as const, label: "السجلات", icon: Info }] : []),
+          ...(canManageDatabase ? [{ id: "database" as const, label: "قاعدة البيانات", icon: Database }] : []),
         ]
       : []),
     { id: "password", label: "كلمة المرور", icon: KeyRound },
@@ -81,12 +85,13 @@ export function SettingsClient({
       "colors",
       "users",
       ...(canViewAudit ? (["audit"] as TabId[]) : []),
+      ...(canManageDatabase ? (["database"] as TabId[]) : []),
       "password",
       "about",
     ];
     const allowed: TabId[] = isAdmin ? adminTabs : ["password", "about"];
     if (requested && allowed.includes(requested)) setTab(requested);
-  }, [searchParams, isAdmin, canViewAudit]);
+  }, [searchParams, isAdmin, canViewAudit, canManageDatabase]);
 
   async function load() {
     const res = await api.get<Settings>("/api/v1/settings");
@@ -170,7 +175,7 @@ export function SettingsClient({
           })}
         </div>
 
-        {!s && tab !== "password" ? (
+        {!s && tab !== "password" && tab !== "database" ? (
           <div className="rounded-2xl border bg-[var(--surface)] p-6 text-[var(--text-muted)]">جارٍ التحميل...</div>
         ) : (
           <>
@@ -259,6 +264,7 @@ export function SettingsClient({
             )}
 
             {tab === "audit" && canViewAudit && <AuditLogClient />}
+            {tab === "database" && canManageDatabase && <DatabaseBackupClient />}
 
             {tab === "about" && (
               <section className="mx-auto max-w-lg rounded-2xl border bg-[var(--surface)] p-5 shadow-sm">

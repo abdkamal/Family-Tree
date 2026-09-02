@@ -5,7 +5,18 @@ import { recomputeKunyaFor } from "./kunya-service";
 import { orderedPair } from "./relationships";
 import { parentRoleFromGender } from "./labels";
 import type { PersonInput } from "./validation";
-import type { ParentRole } from "@prisma/client";
+import type { ParentRole, Person } from "@prisma/client";
+
+export interface SpouseMotherAssignment {
+  motherId: string | null;
+  fatherId: string | null;
+  motherName: string | null;
+  fatherName: string | null;
+  linkedChildren: { id: string; name: string }[];
+  preservedMothers: number;
+  skippedDates: number;
+  reason: "completed" | "multiple-spouses" | "not-applicable";
+}
 
 /** يصعد سلسلة الآباء من startId؛ إن وصل إلى targetId فهناك دائرة نسب. */
 async function ancestryReaches(
@@ -228,27 +239,91 @@ export async function createParentOf(
   });
 }
 
+/** الزوجة الوحيدة تصبح أمًا للأبناء المباشرين بلا أم؛ لا نستبدل نسبًا مسجلًا. */
+async function assignSpouseAsMother(
+  db: Db,
+  a: Person,
+  b: Person,
+): Promise<SpouseMotherAssignment> {
+  const result: SpouseMotherAssignment = {
+    motherId: null, fatherId: null, motherName: null, fatherName: null, linkedChildren: [],
+    preservedMothers: 0, skippedDates: 0, reason: "not-applicable",
+  };
+  if (a.gender === b.gender || a.isArchived || b.isArchived) return result;
+  const father = a.gender === "MALE" ? a : b;
+  const mother = a.gender === "FEMALE" ? a : b;
+  result.motherId = mother.id;
+  result.fatherId = father.id;
+  result.motherName = mother.fullName;
+  result.fatherName = father.fullName;
+
+  // يشمل العلاقات الأخرى حتى لو كان الزوج مؤرشفًا/متوفى؛ لا نفترض أمومة الزوجة الأحدث.
+  const otherSpouses = await db.spouseRelation.count({
+    where: {
+      OR: [
+        { personAId: father.id, personBId: { not: mother.id } },
+        { personBId: father.id, personAId: { not: mother.id } },
+      ],
+    },
+  });
+  if (otherSpouses > 0) {
+    result.reason = "multiple-spouses";
+    return result;
+  }
+
+  const children = await db.parentChild.findMany({
+    where: { parentId: father.id, parentRole: "FATHER", child: { isArchived: false } },
+    select: { child: { select: {
+      id: true, fullName: true, birthDate: true,
+      asChildLinks: { where: { parentRole: "MOTHER" }, select: { parentId: true } },
+    } } },
+  });
+  result.reason = "completed";
+  for (const { child } of children) {
+    if (child.asChildLinks.length) {
+      result.preservedMothers++;
+      continue;
+    }
+    if (child.birthDate && (
+      (mother.birthDate && mother.birthDate >= child.birthDate) ||
+      (mother.deathDate && mother.deathDate < child.birthDate)
+    )) {
+      result.skippedDates++;
+      continue;
+    }
+    // يتحقق من وحدانية الأم والدورات؛ أي فشل يعيد الزواج وكل روابط الأم في المعاملة.
+    await linkParentChild(db, mother.id, child.id, "MOTHER");
+    result.linkedChildren.push({ id: child.id, name: child.fullName });
+  }
+  if (result.linkedChildren.length) await recomputeKunyaFor(mother.id, db);
+  // لا تغيير لـ treeParentId أو ترتيب العرض أو أي حقول أسماء.
+  return result;
+}
+
 export async function addSpouse(aId: string, bId: string) {
   if (aId === bId) throw new AppError("لا يمكن ربط الشخص بنفسه", 400);
   const [personAId, personBId] = orderedPair(aId, bId);
   return prisma.$transaction(async (tx) => {
-    await getPerson(tx, aId);
-    await getPerson(tx, bId);
+    const a = await getPerson(tx, aId);
+    const b = await getPerson(tx, bId);
     const dup = await tx.spouseRelation.findUnique({
       where: { personAId_personBId: { personAId, personBId } },
     });
     if (dup) throw new AppError("هذه العلاقة موجودة مسبقًا", 409);
-    return tx.spouseRelation.create({ data: { personAId, personBId } });
+    const relation = await tx.spouseRelation.create({ data: { personAId, personBId } });
+    const motherAssignment = await assignSpouseAsMother(tx, a, b);
+    return { ...relation, motherAssignment };
   });
 }
 
 export async function createSpouseOf(personId: string, input: PersonInput) {
   return prisma.$transaction(async (tx) => {
-    await getPerson(tx, personId);
+    const person = await getPerson(tx, personId);
     const spouse = await createPerson(input, {}, tx);
     const [personAId, personBId] = orderedPair(personId, spouse.id);
     await tx.spouseRelation.create({ data: { personAId, personBId } });
-    return { id: spouse.id };
+    const motherAssignment = await assignSpouseAsMother(tx, person, spouse);
+    return { id: spouse.id, motherAssignment };
   });
 }
 

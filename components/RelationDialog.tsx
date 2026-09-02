@@ -145,27 +145,27 @@ export function RelationDialog({ open, anchor, onClose, onDone, onBulk }: Props)
 
   async function submitNew(payload: PersonPayload) {
     if (!option || !anchor) return;
-    const res = await api.post<{ id: string | null }>("/api/v1/relationships", {
+    const res = await api.post<{ id: string | null; message?: string }>("/api/v1/relationships", {
       action: option.action,
       personId: anchor.id,
       mode: "new",
       person: payload,
       ...(option.action === "add-child" ? { setAsTreeParent: true } : {}),
     });
-    toast.show("تمت الإضافة", "success");
+    toast.show(res.message ?? "تمت الإضافة", "success");
     onDone(res.id ?? undefined);
   }
 
   async function submitExisting(relatedId: string) {
     if (!option || !anchor) return;
     try {
-      await api.post("/api/v1/relationships", {
+      const res = await api.post<{ message?: string }>("/api/v1/relationships", {
         action: option.action,
         personId: anchor.id,
         mode: "existing",
         relatedId,
       });
-      toast.show("تمت الإضافة", "success");
+      toast.show(res.message ?? "تمت الإضافة", "success");
       onDone(relatedId);
     } catch (err) {
       toast.show((err as Error).message, "error");
@@ -181,6 +181,12 @@ export function RelationDialog({ open, anchor, onClose, onDone, onBulk }: Props)
 
   return (
     <Modal open={open} onClose={onClose} title={title}>
+      {option?.action === "add-spouse" && (
+        <p className="mb-4 rounded-lg border bg-[var(--surface)] p-3 text-sm text-[var(--text)]">
+          عند حفظ الزوجة الوحيدة تُربط كأم للأبناء الذين ليس لديهم أم مسجلة.
+          لن تُستبدل أي أم موجودة، وعند تعدد الزوجات يجب اختيار الأم يدويًا.
+        </p>
+      )}
       {step === "menu" && (
         <div className="space-y-4">
           <div>

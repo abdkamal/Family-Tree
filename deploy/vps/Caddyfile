@@ -1,0 +1,11 @@
+# وكيل HTTPS أمام التطبيق على الـ VPS.
+# Caddy يصدر شهادة Let's Encrypt تلقائيًا ويحوّل HTTP إلى HTTPS.
+{$APP_DOMAIN} {
+	encode zstd gzip
+
+	header Strict-Transport-Security "max-age=31536000"
+
+	# Caddy يضبط X-Forwarded-For/Proto بقيم موثوقة (يتجاهل ما يرسله العميل)،
+	# فيعمل حدّ محاولات الدخول لكل IP ويُفعَّل الكوكي الآمن (Secure) تلقائيًا.
+	reverse_proxy family-web:3000
+}

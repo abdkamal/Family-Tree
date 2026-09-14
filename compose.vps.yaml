@@ -1,0 +1,29 @@
+# طبقة النشر على VPS عام: تُضاف فوق compose.yaml.
+#   docker compose -f compose.yaml -f compose.vps.yaml up -d
+# التطبيق يبقى مربوطًا على 127.0.0.1 (APP_BIND_IP في .env)، وCaddy وحده مكشوف على 80/443.
+services:
+  family-caddy:
+    image: caddy:2-alpine
+    container_name: family-caddy
+    restart: unless-stopped
+    depends_on:
+      family-web:
+        condition: service_healthy
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./deploy/vps/Caddyfile:/etc/caddy/Caddyfile:ro
+      - family_caddy_data:/data
+      - family_caddy_config:/config
+    networks:
+      - family_net
+
+volumes:
+  family_caddy_data:
+    name: family_caddy_data
+  family_caddy_config:
+    name: family_caddy_config

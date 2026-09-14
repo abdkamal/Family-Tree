@@ -2,8 +2,8 @@
   "version": "0.0.1",
   "configurations": [
     {
-      "name": "family-tree (deployed)",
-      "url": "http://192.168.1.3:8090"
+      "name": "family-tree (VPS production)",
+      "url": "https://family.85-121-125-59.sslip.io"
     }
   ]
 }

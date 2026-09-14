@@ -15,9 +15,10 @@ STATE="${BACKUP_ROOT}/.last-fingerprint"
 # - عدّاد محاولات الدخول/القفل في جدول المستخدمين (نأخذ الحقول المهمة فقط).
 fingerprint() {
   {
+    # stderr مكتوم: تحذير القيود الدائرية غير مهم هنا (الناتج للبصمة فقط، لا للاستعادة).
     pg_dump -d "${DB}" --data-only --no-comments \
       --exclude-table-data='public."Session"' \
-      --exclude-table-data='public."User"' || return 1
+      --exclude-table-data='public."User"' 2>/dev/null || return 1
     psql -d "${DB}" -tAc 'SELECT id, username, "passwordHash", role, "isActive", "mustChangePassword" FROM "User" ORDER BY id;' || return 1
     find "${UPLOADS_DIR}" -type f -printf '%P %s %T@\n' 2>/dev/null | sort
   } | sha256sum | cut -d' ' -f1
@@ -41,5 +42,7 @@ while true; do
   else
     echo "[backup-on-change] could not read database (will retry)." >&2
   fi
+  # BACKUP_CHECK_ONCE=1: فحص واحد ثم خروج (للتشغيل اليدوي والاختبار)
+  [ "${BACKUP_CHECK_ONCE:-0}" = "1" ] && { echo "[backup-on-change] single check done."; exit 0; }
   sleep "${INTERVAL}"
 done

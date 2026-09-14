@@ -48,7 +48,14 @@ echo "[backup] packaging archive..."
 tar czf "${BACKUP_ROOT}/${NAME}.tar.gz" -C "${WORK}" "${NAME}"
 rm -rf "${WORK}"
 
-echo "[backup] applying retention (${RETENTION} days)..."
-find "${BACKUP_ROOT}" -maxdepth 1 -name 'family-tree-*.tar.gz' -type f -mtime "+${RETENTION}" -print -delete || true
+KEEP_MIN="${BACKUP_KEEP_MIN:-10}"
+echo "[backup] applying retention (${RETENTION} days, always keeping newest ${KEEP_MIN})..."
+# الأسماء مؤرّخة فتترتّب زمنيًا؛ نتجاوز أحدث KEEP_MIN نسخة ولا نحذف إلا الأقدم من مدة الاحتفاظ،
+# حتى لا تُمحى كل النسخ إذا بقيت البيانات دون تغيير لفترة طويلة.
+ls -1 "${BACKUP_ROOT}"/family-tree-*.tar.gz 2>/dev/null | sort -r | tail -n "+$((KEEP_MIN + 1))" | while read -r old; do
+  if [ -n "$(find "${old}" -maxdepth 0 -mtime "+${RETENTION}" 2>/dev/null)" ]; then
+    rm -f -- "${old}" && echo "${old}"
+  fi
+done || true
 
 echo "[backup] done: ${BACKUP_ROOT}/${NAME}.tar.gz"

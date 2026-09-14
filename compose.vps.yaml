@@ -2,6 +2,16 @@
 #   docker compose -f compose.yaml -f compose.vps.yaml up -d
 # التطبيق يبقى مربوطًا على 127.0.0.1 (APP_BIND_IP في .env)، وCaddy وحده مكشوف على 80/443.
 services:
+  # على الـ VPS: نسخة احتياطية عند تغيّر البيانات فقط (فحص كل 10 دقائق) بدل النسخة اليومية الثابتة.
+  # السيرفر المحلي يسحب النسخ الجديدة عبر scripts/pull-offsite-backups.sh.
+  family-backup:
+    environment:
+      BACKUP_CHECK_INTERVAL_SECONDS: ${BACKUP_CHECK_INTERVAL_SECONDS:-600}
+      BACKUP_KEEP_MIN: ${BACKUP_KEEP_MIN:-10}
+    volumes:
+      - ./scripts/backup-on-change.sh:/usr/local/bin/backup-on-change.sh:ro
+    entrypoint: ["bash", "/usr/local/bin/backup-on-change.sh"]
+
   family-caddy:
     image: caddy:2-alpine
     container_name: family-caddy

@@ -1,0 +1,9 @@
+[Unit]
+Description=Pull family-tree backups from the VPS to this server
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/family-tree-offsite/pull-offsite-backups.sh
+Nice=10

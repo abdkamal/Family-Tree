@@ -44,6 +44,19 @@ ls -lh storage/backups/
 - كل نسخة أرشيف `.tar.gz` يحوي: `database.dump` (pg_dump -Fc)، `uploads.tar.gz`،
   `manifest.json`، و`checksums.sha256`.
 
+### على الـ VPS: نسخة عند التغيير + نسخة خارج الـ VPS
+
+- `compose.vps.yaml` يشغّل `family-backup` بسكربت `scripts/backup-on-change.sh`: يفحص كل
+  10 دقائق (`BACKUP_CHECK_INTERVAL_SECONDS`) بصمة البيانات والصور، ولا يأخذ نسخة إلا عند
+  تغيّرها (الجلسات وعدّاد محاولات الدخول مستثناة). فحص يدوي واحد:
+  `docker exec -e BACKUP_CHECK_ONCE=1 family-backup bash /usr/local/bin/backup-on-change.sh`
+- الاحتفاظ يُبقي دائمًا أحدث `BACKUP_KEEP_MIN` نسخة (افتراضيًا 10) مهما طال عدم التغيير.
+- السيرفر المحلي يسحب النسخ الجديدة كل 15 دقيقة عبر `family-offsite-backup.timer`
+  (`scripts/pull-offsite-backups.sh`) إلى `/opt/family-tree-offsite/backups`، ويتحقّق من
+  checksums كل نسخة. مفتاحه على الـ VPS مقيَّد بـ `scripts/backup-serve.sh` (قراءة فقط).
+  الحالة: `systemctl list-timers family-offsite-backup.timer` و
+  `journalctl -u family-offsite-backup.service`.
+
 ## الاستعادة
 
 ```bash

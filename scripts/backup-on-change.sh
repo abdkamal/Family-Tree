@@ -16,9 +16,10 @@ STATE="${BACKUP_ROOT}/.last-fingerprint"
 fingerprint() {
   {
     # stderr مكتوم: تحذير القيود الدائرية غير مهم هنا (الناتج للبصمة فقط، لا للاستعادة).
+    # نحذف سطري \restrict/\unrestrict لأن pg_dump يضع فيهما رمزًا عشوائيًا في كل تشغيل.
     pg_dump -d "${DB}" --data-only --no-comments \
       --exclude-table-data='public."Session"' \
-      --exclude-table-data='public."User"' 2>/dev/null || return 1
+      --exclude-table-data='public."User"' 2>/dev/null | sed '/^\\\(un\)\?restrict /d' || return 1
     psql -d "${DB}" -tAc 'SELECT id, username, "passwordHash", role, "isActive", "mustChangePassword" FROM "User" ORDER BY id;' || return 1
     find "${UPLOADS_DIR}" -type f -printf '%P %s %T@\n' 2>/dev/null | sort
   } | sha256sum | cut -d' ' -f1

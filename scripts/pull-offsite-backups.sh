@@ -19,7 +19,10 @@ cleanup() { [ -n "${tmp}" ] && rm -f -- "${tmp}"; [ -n "${work}" ] && rm -rf -- 
 trap cleanup EXIT
 
 pulled=0
-for name in $("${SSH[@]}" list); do
+# نلتقط القائمة أولًا حتى يفشل السكربت (وتفشل خدمة systemd) إن تعذّر الاتصال،
+# بدل أن يمرّ بصمت بعبارة "0 نسخ جديدة".
+names="$("${SSH[@]}" list)"
+for name in ${names}; do
   [[ "${name}" =~ ${NAME_RE} ]] || continue
   [ -f "${DEST}/${name}" ] && continue
 

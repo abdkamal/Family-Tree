@@ -14,7 +14,7 @@ services:
       NODE_ENV: development
       APP_MODE: development
       NEXT_PUBLIC_APP_MODE: development
-      APP_VERSION: 1.3.0-dev
+      APP_VERSION: 1.4.0-dev
       APP_BUILD_COMMIT: ${APP_BUILD_COMMIT:-dev}
       APP_BUILD_DATE: ${APP_BUILD_DATE:-dev}
       TZ: ${APP_TIMEZONE:-Asia/Gaza}

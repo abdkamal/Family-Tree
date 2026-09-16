@@ -307,6 +307,7 @@ export function PersonDrawer({
                       <InfoRow label="الاسم" value={data.firstName} />
                       <InfoRow label="الأب" value={data.fatherName} />
                       <InfoRow label="الجد" value={data.grandfatherName} />
+                      <InfoRow label="اسم الأم" value={data.motherName} />
                       <InfoRow label="العائلة" value={data.familyName} />
                     </div>
                   )}
@@ -482,6 +483,7 @@ export function PersonDrawer({
               firstName: data.firstName ?? "",
               fatherName: data.fatherName ?? "",
               grandfatherName: data.grandfatherName ?? "",
+              motherName: data.motherName ?? "",
               familyName: data.familyName ?? "",
               gender: data.gender,
               nationalId: data.nationalId ?? "",

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { personAuditChanges } from "@/lib/audit";
 
 const person = {
-  firstName: "أحمد", fatherName: "محمد", grandfatherName: null, familyName: "أبوعون",
+  firstName: "أحمد", fatherName: "محمد", grandfatherName: null, motherName: null, familyName: "أبوعون",
   gender: "MALE" as const, birthDate: new Date("1990-01-01T00:00:00.000Z"), lifeStatus: "ALIVE" as const,
   deathDate: null, country: "فلسطين", districtRegion: null, governorate: null, city: null, neighborhood: null,
   kunya: null, educationLevel: null, universitySpecialization: null, skills: null, hobbies: null, notes: null,

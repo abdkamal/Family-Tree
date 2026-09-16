@@ -17,6 +17,7 @@ export interface PersonDetails {
   firstName: string | null;
   fatherName: string | null;
   grandfatherName: string | null;
+  motherName: string | null;
   familyName: string | null;
   legacyFullName: string | null;
   gender: Gender;
@@ -171,6 +172,7 @@ export async function getPersonDetails(
     firstName: p.firstName,
     fatherName: p.fatherName,
     grandfatherName: p.grandfatherName,
+    motherName: p.motherName,
     familyName: p.familyName,
     legacyFullName: p.legacyFullName,
     gender: p.gender,

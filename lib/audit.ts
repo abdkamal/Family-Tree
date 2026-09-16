@@ -18,6 +18,7 @@ type PersonAuditFields = {
   fatherName: string | null;
   grandfatherName: string | null;
   familyName: string | null;
+  motherName: string | null;
   gender: "MALE" | "FEMALE";
   birthDate: Date | null;
   lifeStatus: "ALIVE" | "DECEASED";
@@ -43,6 +44,7 @@ const PERSON_FIELD_LABELS: Record<keyof PersonAuditFields, string> = {
   fatherName: "الأب",
   grandfatherName: "الجد",
   familyName: "العائلة",
+  motherName: "اسم الأم",
   gender: "الجنس",
   birthDate: "تاريخ الميلاد",
   lifeStatus: "الحالة",

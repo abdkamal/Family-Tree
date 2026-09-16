@@ -51,6 +51,8 @@ model Person {
   firstName        String?
   fatherName       String?
   grandfatherName  String?
+  // اسم الأم كنص (من الاستمارات/الاستيراد) — لا يعني وجود علاقة أم مسجّلة.
+  motherName       String?
   familyName       String?
   // الاسم الكامل المعروض — مشتق من الأجزاء ويُخزَّن للقراءة والعرض السريع.
   fullName       String

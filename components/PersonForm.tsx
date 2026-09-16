@@ -9,6 +9,7 @@ export interface PersonFormValues {
   firstName: string;
   fatherName: string;
   grandfatherName: string;
+  motherName: string;
   familyName: string;
   gender: "MALE" | "FEMALE";
   nationalId: string;
@@ -36,6 +37,7 @@ const empty: PersonFormValues = {
   firstName: "",
   fatherName: "",
   grandfatherName: "",
+  motherName: "",
   familyName: "",
   gender: "MALE",
   nationalId: "",
@@ -63,6 +65,7 @@ export interface PersonPayload {
   firstName: string;
   fatherName: string | null;
   grandfatherName: string | null;
+  motherName: string | null;
   familyName: string | null;
   gender: "MALE" | "FEMALE";
   nationalId: string | null;
@@ -93,6 +96,7 @@ export function toPayload(v: PersonFormValues): PersonPayload {
     firstName: t(v.firstName),
     fatherName: orNull(v.fatherName),
     grandfatherName: orNull(v.grandfatherName),
+    motherName: orNull(v.motherName),
     familyName: orNull(v.familyName),
     gender: v.gender,
     nationalId: orNull(v.nationalId),
@@ -266,6 +270,14 @@ export function PersonForm({
           onChange={(val) => set("familyName", val)}
         />
       </div>
+
+      <NameField
+        id="motherName"
+        label="اسم الأم"
+        value={v.motherName}
+        isAuto={auto.has("motherName")}
+        onChange={(val) => set("motherName", val)}
+      />
 
       <div>
         <Label required>الجنس</Label>

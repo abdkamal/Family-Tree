@@ -31,6 +31,7 @@ interface Row {
   firstName: string | null;
   fatherName: string | null;
   grandfatherName: string | null;
+  motherName: string | null;
   familyName: string | null;
   kunya: string | null;
   nationalId: string | null;
@@ -64,6 +65,7 @@ const COLUMN_LABELS: Record<string, string> = {
   firstName: "الاسم",
   fatherName: "الأب",
   grandfatherName: "الجد",
+  motherName: "اسم الأم",
   familyName: "العائلة",
   kunya: "الكنية",
   nationalId: "رقم الهوية",
@@ -157,7 +159,7 @@ export async function collectMatching(filters: ExportFilters): Promise<Row[]> {
   const compactName = compactArabicSearch(q ?? "");
   const queryConditions: Prisma.PersonWhereInput[] = text ? [
     { fullName: text }, ...(compactName ? [{ fullNameCompactSearch: { contains: compactName } } as Prisma.PersonWhereInput] : []), { firstName: text }, { fatherName: text },
-    { grandfatherName: text }, { familyName: text }, { kunya: text },
+    { grandfatherName: text }, { motherName: text }, { familyName: text }, { kunya: text },
     { nationalId: text }, { phone: text }, { whatsapp: text }, { residence: text },
     { country: text }, { districtRegion: text }, { governorate: text },
     { city: text }, { neighborhood: text }, { universitySpecialization: text },
@@ -190,6 +192,7 @@ export async function collectMatching(filters: ExportFilters): Promise<Row[]> {
       firstName: p.firstName,
       fatherName: p.fatherName,
       grandfatherName: p.grandfatherName,
+      motherName: p.motherName,
       familyName: p.familyName,
       kunya: p.kunya,
       nationalId: p.nationalId,
@@ -223,6 +226,7 @@ function cellValue(row: Row, key: string): string | number {
     case "firstName": return row.firstName ?? "";
     case "fatherName": return row.fatherName ?? "";
     case "grandfatherName": return row.grandfatherName ?? "";
+    case "motherName": return row.motherName ?? "";
     case "familyName": return row.familyName ?? "";
     case "kunya": return row.kunya ?? "";
     case "nationalId": return row.nationalId ?? "";

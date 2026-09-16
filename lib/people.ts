@@ -24,6 +24,7 @@ export function toPersonData(input: PersonInput) {
   const firstName = normalizeNamePart(input.firstName);
   const fatherName = normalizeNamePart(input.fatherName ?? null);
   const grandfatherName = normalizeNamePart(input.grandfatherName ?? null);
+  const motherName = normalizeNamePart(input.motherName ?? null);
   const familyName = normalizeNamePart(input.familyName ?? null);
   // الاسم المعروض مشتق من الأجزاء ويُخزَّن للقراءة السريعة.
   const fullName = buildPersonDisplayName({
@@ -42,6 +43,7 @@ export function toPersonData(input: PersonInput) {
     firstName,
     fatherName,
     grandfatherName,
+    motherName,
     familyName,
     fullName,
     fullNameSearch,

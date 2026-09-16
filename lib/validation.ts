@@ -45,6 +45,7 @@ export const personCreateSchema = z
       .max(150, "الاسم طويل جدًا"),
     fatherName: optionalNamePart,
     grandfatherName: optionalNamePart,
+    motherName: optionalNamePart,
     familyName: optionalNamePart,
     gender: genderSchema,
     nationalId: z

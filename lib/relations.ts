@@ -41,7 +41,7 @@ async function ancestryReaches(
 }
 
 /** يصعد سلسلة الأب الشجري؛ إن وصل إلى targetId فهناك دائرة في شجرة العرض. */
-async function treeChainReaches(
+export async function treeChainReaches(
   db: Db,
   startId: string | null,
   targetId: string,
@@ -68,7 +68,7 @@ async function getPerson(db: Db, id: string) {
 }
 
 /** ينشئ رابط أب-ابن مع كل عمليات التحقق. لا يغيّر الأب الشجري. */
-async function linkParentChild(
+export async function linkParentChild(
   db: Db,
   parentId: string,
   childId: string,

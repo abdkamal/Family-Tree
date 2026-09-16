@@ -11,6 +11,7 @@ export const EXPORT_COLUMNS: ExportColumnDef[] = [
   { key: "firstName", label: "الاسم", default: false },
   { key: "fatherName", label: "الأب", default: false },
   { key: "grandfatherName", label: "الجد", default: false },
+  { key: "motherName", label: "اسم الأم", default: false },
   { key: "familyName", label: "العائلة", default: false },
   { key: "kunya", label: "الكنية", default: false },
   { key: "nationalId", label: "رقم الهوية", default: true },

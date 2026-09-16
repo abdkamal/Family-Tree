@@ -29,6 +29,7 @@ const base = (over: Partial<Parameters<typeof createPerson>[0]> = {}) => ({
   firstName: "شخص",
   fatherName: null,
   grandfatherName: null,
+  motherName: null,
   familyName: null,
   gender: "MALE" as const,
   lifeStatus: "ALIVE" as const,
@@ -388,5 +389,59 @@ describe("Archive", () => {
     await restorePerson(childId);
     const r = await prisma.person.findUnique({ where: { id: childId } });
     expect(r?.isArchived).toBe(false);
+  });
+});
+
+describe("Excel import approval", () => {
+  async function importAdmin() {
+    const { approveImport } = await import("@/lib/import-service");
+    const user = await prisma.user.upsert({
+      where: { username: "import-test-admin" },
+      update: {},
+      create: { username: "import-test-admin", passwordHash: "x", role: "ADMIN" },
+    });
+    return { approveImport, userId: user.id };
+  }
+  const row = (over: Record<string, string>) => ({
+    "الاسم": "", "الأب": "", "الجد": "", "اسم الأم": "", "العائلة": "جحجوح", "الجنس": "ذكر",
+    "رقم الهوية": "", "تاريخ الميلاد": "", "الحالة": "حي", "الحي": "", ...over,
+  });
+
+  it("ينشئ الأب والابن ويربطهما في الشجرة، ويرفض الصف الخاطئ بسبب واضح دون إفشال البقية", async () => {
+    const { approveImport, userId } = await importAdmin();
+    const result = await approveImport(userId, "t.xlsx", [
+      { rowNumber: 2, row: row({ "الاسم": "محمود", "الأب": "علان", "الجد": "سالم", "تاريخ الميلاد": "1950-01-01", "الحالة": "متوفي" }) },
+      { rowNumber: 3, row: row({ "الاسم": "أحمد", "الأب": "محمود", "الجد": "علان", "اسم الأم": "آمنة", "تاريخ الميلاد": "1980-05-01" }), fatherRef: "row:2" },
+      { rowNumber: 4, row: row({ "الاسم": "خطأ", "الجنس": "" }) },
+    ]);
+    expect(result.created).toBe(2);
+    expect(result.linked).toBe(1);
+    expect(result.conflicts).toBe(1);
+    expect(result.errors[0]).toMatchObject({ row: 4 });
+    expect(result.errors[0]!.message).toContain("الجنس");
+
+    const father = await prisma.person.findFirstOrThrow({ where: { firstName: "محمود" } });
+    const son = await prisma.person.findFirstOrThrow({ where: { firstName: "أحمد" } });
+    expect(father.lifeStatus).toBe("DECEASED");
+    expect(son.motherName).toBe("آمنة");
+    expect(son.treeParentId).toBe(father.id);
+    expect(son.isBranchRoot).toBe(false);
+    const link = await prisma.parentChild.findFirst({ where: { parentId: father.id, childId: son.id, parentRole: "FATHER" } });
+    expect(link).not.toBeNull();
+  });
+
+  it("تحديث شخص موجود لا يمحو حقولًا غير واردة في الملف", async () => {
+    const { approveImport, userId } = await importAdmin();
+    const existing = await createPerson(base({ firstName: "سالم", nationalId: "123456789", notes: "ملاحظة قديمة", educationLevel: "BACHELOR" }));
+    await approveImport(userId, "t.xlsx", [{
+      rowNumber: 2,
+      existingId: existing.id,
+      row: row({ "الاسم": "سالم", "رقم الهوية": "123456789", "الحي": "الرمال" }),
+      approvedFields: { neighborhood: true },
+    }]);
+    const after = await prisma.person.findUniqueOrThrow({ where: { id: existing.id } });
+    expect(after.neighborhood).toBe("الرمال");
+    expect(after.notes).toBe("ملاحظة قديمة");
+    expect(after.educationLevel).toBe("BACHELOR");
   });
 });

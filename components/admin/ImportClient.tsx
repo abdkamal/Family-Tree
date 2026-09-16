@@ -180,25 +180,29 @@ export function ImportClient() {
                 <Button disabled={busy || summary.total === summary.errors + summary.conflicts} loading={busy} onClick={() => void approve()}>اعتماد المراجعة</Button>
               </div>
 
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[900px] text-sm">
-                  <thead className="sticky top-0 bg-[var(--surface)]">
+              <div className="max-h-[70vh] overflow-auto rounded-lg border">
+                <table className="w-full min-w-[1000px] table-fixed border-collapse text-sm">
+                  <thead className="sticky top-0 z-10 bg-[var(--surface)] shadow-sm">
                     <tr className="text-right">
-                      <th className="p-2">صف</th><th className="p-2">الاسم</th><th className="p-2">الحالة</th>
-                      <th className="p-2">الأب</th><th className="p-2">الشخص المستهدف</th><th className="p-2">الحقول</th>
+                      <th className="w-[50px] border-b p-2">صف</th>
+                      <th className="w-[22%] border-b p-2">الاسم</th>
+                      <th className="w-[14%] border-b p-2">الحالة</th>
+                      <th className="w-[22%] border-b p-2">ربط الأب</th>
+                      <th className="w-[20%] border-b p-2">الشخص المستهدف</th>
+                      <th className="w-[14%] border-b p-2">الحقول المعتمدة</th>
                     </tr>
                   </thead>
                   <tbody>
                     {visible.map((r) => (
-                      <tr key={r._row} className="border-t align-top">
-                        <td className="p-2">{r._row}</td>
-                        <td className="p-2">
-                          {[r.values["الاسم"], r.values["الأب"], r.values["الجد"], r.values["العائلة"]].filter(Boolean).join(" ")}
-                          {r.values["اسم الأم"] && <div className="text-xs text-[var(--text-muted)]">الأم: {r.values["اسم الأم"]}</div>}
+                      <tr key={r._row} className="border-b border-[var(--border)] align-top hover:bg-[var(--surface-hover)]">
+                        <td className="p-2 text-center tabular-nums">{r._row}</td>
+                        <td className="truncate p-2">
+                          <span className="font-medium">{[r.values["الاسم"], r.values["الأب"], r.values["الجد"], r.values["العائلة"]].filter(Boolean).join(" ")}</span>
+                          {r.values["اسم الأم"] && <div className="truncate text-xs text-[var(--text-muted)]">الأم: {r.values["اسم الأم"]}</div>}
                           {r.values["تاريخ الميلاد"] && <div className="text-xs text-[var(--text-muted)]" dir="ltr">{r.values["تاريخ الميلاد"]}</div>}
                         </td>
                         <td className="p-2">
-                          <span className={r.errors.length || r.status.startsWith("تعارض") ? "text-red-600" : ""}>{r.status}</span>
+                          <span className={r.errors.length || r.status.startsWith("تعارض") ? "text-red-600" : "text-green-600"}>{r.status}</span>
                           {r.errors.length > 0 && (
                             <ul className="mt-1 list-inside list-disc text-xs text-red-600">{r.errors.map((e) => <li key={e}>{e}</li>)}</ul>
                           )}
@@ -206,7 +210,7 @@ export function ImportClient() {
                         <td className="p-2"><FatherCell row={r} value={fatherPick[r._row] ?? ""} onChange={(v) => setFatherPick((x) => ({ ...x, [r._row]: v }))} /></td>
                         <td className="p-2">
                           {isBlocked(r) ? "—" : r.candidates.length ? (
-                            <select aria-label={`مرشح الصف ${r._row}`} className="max-w-56 rounded border bg-[var(--surface)] px-1" value={choice[r._row] ?? ""} onChange={(e) => setChoice((x) => ({ ...x, [r._row]: e.target.value }))}>
+                            <select aria-label={`مرشح الصف ${r._row}`} className="w-full rounded border bg-[var(--surface)] px-1" value={choice[r._row] ?? ""} onChange={(e) => setChoice((x) => ({ ...x, [r._row]: e.target.value }))}>
                               <option value="">{r.requiresChoice ? "اختر صراحة أو سيُتجاوز" : "إضافة كشخص جديد"}</option>
                               {r.candidates.map((c) => <option key={c.id} value={c.id}>{c.fullName}{c.birthDate ? ` — ${c.birthDate}` : ""}</option>)}
                             </select>
@@ -214,16 +218,18 @@ export function ImportClient() {
                         </td>
                         <td className="p-2">
                           <details>
-                            <summary className="cursor-pointer">مراجعة الحقول</summary>
-                            {Object.entries(r.values).filter(([, v]) => v !== "").map(([h, v]) => {
-                              const field = fieldMap[h] ?? h;
-                              return (
-                                <label key={h} className="ml-2 inline-flex gap-1">
-                                  <input type="checkbox" checked={approved[r._row]?.[field] ?? false} onChange={(e) => setApproved((a) => ({ ...a, [r._row]: { ...a[r._row], [field]: e.target.checked } }))} />
-                                  {h}: {v}
-                                </label>
-                              );
-                            })}
+                            <summary className="cursor-pointer text-xs">◄ مراجعة الحقول</summary>
+                            <div className="mt-1 max-h-40 space-y-0.5 overflow-auto">
+                              {Object.entries(r.values).filter(([, v]) => v !== "").map(([h, v]) => {
+                                const field = fieldMap[h] ?? h;
+                                return (
+                                  <label key={h} className="flex items-start gap-1 text-xs">
+                                    <input type="checkbox" className="mt-0.5" checked={approved[r._row]?.[field] ?? false} onChange={(e) => setApproved((a) => ({ ...a, [r._row]: { ...a[r._row], [field]: e.target.checked } }))} />
+                                    <span className="break-all">{h}: {v}</span>
+                                  </label>
+                                );
+                              })}
+                            </div>
                           </details>
                         </td>
                       </tr>
@@ -231,6 +237,7 @@ export function ImportClient() {
                   </tbody>
                 </table>
               </div>
+              <p className="text-xs text-[var(--text-muted)]">يعرض {visible.length} من {rows.length} صف</p>
             </>
           )}
         </div>

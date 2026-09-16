@@ -47,6 +47,7 @@ import { PersonDrawer } from "@/components/PersonDrawer";
 import { RelationDialog, type RelationAnchor } from "@/components/RelationDialog";
 import { ExportDialog } from "@/components/ExportDialog";
 import { BulkAddDialog } from "@/components/BulkAddDialog";
+import { ExportImageButton } from "./ExportImageButton";
 import { Modal } from "@/components/ui/Modal";
 import { PersonForm, type PersonPayload } from "@/components/PersonForm";
 import { Button } from "@/components/ui/Button";
@@ -543,6 +544,7 @@ function InnerTree() {
               تصدير النتائج
             </Button>
           )}
+          <ExportImageButton />
           {isAdmin && data && data.nodes.length > 0 && (
             <Button size="sm" variant="secondary" onClick={() => setBranchOpen(true)}>
               <GitBranch className="h-4 w-4" />

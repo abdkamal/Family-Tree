@@ -57,6 +57,24 @@ ls -lh storage/backups/
   الحالة: `systemctl list-timers family-offsite-backup.timer` و
   `journalctl -u family-offsite-backup.service`.
 
+### عدة عائلات على نفس الـ VPS
+
+كل عائلة مشروع مستقل في مجلد خاص (`/opt/family-tree`, `/opt/family-tree-2`, …) مع `.env` يحدد
+`INSTANCE_NAME` و`APP_PORT` (منفذ محلي فريد على 127.0.0.1) و`APP_DOMAIN` و`APP_IMAGE`
+(صورة مثبّتة مثل `family-tree-web:v1.3.0`) وأسرار خاصة. التشغيل/التحديث من مجلد العائلة:
+
+```bash
+docker compose -f compose.yaml -f compose.instance.yaml up -d --no-build
+```
+
+- الحاويات والشبكة وقاعدة البيانات تُسمّى `${INSTANCE_NAME}-web/-db/-backup` و`${INSTANCE_NAME}_net`
+  و`${INSTANCE_NAME}_db_data`؛ `INSTANCE_NAME=family` يطابق أسماء النسخة الأصلية.
+- HTTPS لكل العائلات من وكيل واحد في `/opt/edge` (نسخة من `deploy/vps/edge/compose.yaml` +
+  `Caddyfile` مبني على `Caddyfile.example`). لإضافة عائلة: أضف كتلة نطاقها موجّهة إلى
+  `${INSTANCE_NAME}-app:3000` ثم `docker compose restart` داخل `/opt/edge`.
+- عند فك أرشيف الكود كـ root استخدم `--exclude=storage` ثم
+  `chown -R 1001:1001 storage/uploads storage/backups`، وإلا فشل التصدير ورفع الصور (EACCES).
+
 ## الاستعادة
 
 ```bash

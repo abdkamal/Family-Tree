@@ -1,0 +1,18 @@
+# انسخه إلى Caddyfile بجوار compose.yaml في مجلد الوكيل، وأضف كتلة لكل عائلة.
+# الهدف دائمًا ${INSTANCE_NAME}-app:3000 (اسم فريد على شبكة family_edge).
+
+(family_site) {
+	encode zstd gzip
+	header Strict-Transport-Security "max-age=31536000"
+	# Caddy يضبط X-Forwarded-For/Proto بقيم موثوقة → حدّ محاولات الدخول لكل IP والكوكي الآمن يعملان.
+}
+
+family.example.sslip.io {
+	import family_site
+	reverse_proxy family-app:3000
+}
+
+family2.example.sslip.io {
+	import family_site
+	reverse_proxy family2-app:3000
+}

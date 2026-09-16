@@ -1,0 +1,45 @@
+# تشغيل عدة عائلات (نُسخ مستقلة) على نفس الخادم — طبقة فوق compose.yaml:
+#   docker compose -f compose.yaml -f compose.instance.yaml up -d
+#
+# كل نسخة في مجلد خاص بها مع .env خاص يحدد INSTANCE_NAME و APP_PORT و APP_DOMAIN.
+# الأسماء تُشتق من INSTANCE_NAME: حاويات ${INSTANCE_NAME}-web/-db/-backup،
+# شبكة ${INSTANCE_NAME}_net، وقاعدة ${INSTANCE_NAME}_db_data — فلا تتشارك النسخ أي بيانات.
+# INSTANCE_NAME=family يطابق أسماء النسخة الأصلية تمامًا.
+#
+# HTTPS يقدّمه وكيل Caddy مشترك (deploy/vps/edge) عبر الشبكة الخارجية family_edge؛
+# التطبيق وحده ينضم إليها باسم فريد ${INSTANCE_NAME}-app، وتبقى قاعدة البيانات معزولة.
+name: ${INSTANCE_NAME:?INSTANCE_NAME is required}-tree
+
+services:
+  family-web:
+    # صورة مثبّتة لكل نسخة (مثل family-tree-web:v1.3.0) حتى لا يغيّر بناءُ نسخةٍ إصدارَ الأخرى.
+    image: ${APP_IMAGE:-family-tree-web:latest}
+    container_name: ${INSTANCE_NAME}-web
+    networks:
+      family_net: {}
+      edge:
+        aliases:
+          - ${INSTANCE_NAME}-app
+
+  family-db:
+    container_name: ${INSTANCE_NAME}-db
+
+  family-backup:
+    container_name: ${INSTANCE_NAME}-backup
+    environment:
+      BACKUP_CHECK_INTERVAL_SECONDS: ${BACKUP_CHECK_INTERVAL_SECONDS:-600}
+      BACKUP_KEEP_MIN: ${BACKUP_KEEP_MIN:-10}
+    volumes:
+      - ./scripts/backup-on-change.sh:/usr/local/bin/backup-on-change.sh:ro
+    entrypoint: ["bash", "/usr/local/bin/backup-on-change.sh"]
+
+networks:
+  family_net:
+    name: ${INSTANCE_NAME}_net
+  edge:
+    name: family_edge
+    external: true
+
+volumes:
+  family_db_data:
+    name: ${INSTANCE_NAME}_db_data

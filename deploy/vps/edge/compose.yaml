@@ -1,0 +1,35 @@
+# وكيل HTTPS مشترك لكل العائلات على الخادم (يملك المنفذين 80/443).
+# يعمل من مجلد مستقل على الخادم (مثل /opt/edge) مع Caddyfile يسرد نطاق كل عائلة:
+#   docker network create family_edge   # مرة واحدة
+#   docker compose up -d
+name: family-edge
+
+services:
+  caddy:
+    image: caddy:2-alpine
+    container_name: family-edge-caddy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # نعيد استخدام تخزين شهادات Caddy السابق حتى لا تُطلب الشهادات من جديد
+      - family_caddy_data:/data
+      - family_caddy_config:/config
+    networks:
+      - edge
+
+networks:
+  edge:
+    name: family_edge
+    external: true
+
+volumes:
+  family_caddy_data:
+    name: family_caddy_data
+    external: true
+  family_caddy_config:
+    name: family_caddy_config
+    external: true

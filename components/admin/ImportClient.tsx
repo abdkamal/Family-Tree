@@ -128,59 +128,62 @@ export function ImportClient() {
   }
 
   return (
-    <div className="mx-auto max-w-7xl space-y-4 overflow-auto p-5">
-      <h1 className="text-xl font-bold">استيراد البيانات</h1>
-      <p className="text-sm text-[var(--text-muted)]">رفع ← تحقق ← مراجعة المطابقة والآباء والحقول ← اعتماد. لا تُكتب البيانات عند المعاينة.</p>
-      <a className="inline-block text-brand-700 underline" href="/api/v1/import/template">تنزيل قالب Excel فارغ</a>
-
-      <div className="flex flex-wrap items-center gap-2">
-        <input type="file" accept=".xlsx,.csv" onChange={(e) => { setFile(e.target.files?.[0] ?? null); setPreview(null); setResult(null); }} />
-        <Button disabled={!file || busy} loading={busy && !preview} onClick={() => void runPreview()}>تحقق ومعاينة</Button>
+    <div className="mx-auto flex h-full max-w-7xl flex-col gap-2 overflow-hidden p-4">
+      {/* الرأس: عنوان + رفع الملف — سطر واحد مضغوط */}
+      <div className="flex flex-wrap items-center gap-3">
+        <h1 className="text-lg font-bold">استيراد البيانات</h1>
+        <a className="text-sm text-brand-700 underline" href="/api/v1/import/template">تنزيل القالب</a>
+        <div className="flex items-center gap-2">
+          <input type="file" accept=".xlsx,.csv" className="text-sm" onChange={(e) => { setFile(e.target.files?.[0] ?? null); setPreview(null); setResult(null); }} />
+          <Button size="sm" disabled={!file || busy} loading={busy && !preview} onClick={() => void runPreview()}>تحقق ومعاينة</Button>
+        </div>
       </div>
 
-      {message && <p className="rounded-lg bg-red-50 p-3 text-red-700">{message}</p>}
+      {message && <p className="rounded bg-red-50 px-3 py-1.5 text-sm text-red-700">{message}</p>}
 
       {preview && (
-        <div className="space-y-3">
+        <div className="flex min-h-0 flex-1 flex-col gap-2">
           {preview.missing.length > 0 && (
-            <p className="rounded-lg bg-red-50 p-3 text-red-700">أعمدة مطلوبة ناقصة: {preview.missing.join("، ")}</p>
+            <p className="rounded bg-red-50 px-3 py-1.5 text-sm text-red-700">أعمدة مطلوبة ناقصة: {preview.missing.join("، ")}</p>
           )}
           {preview.unknown.length > 0 && (
-            <p className="rounded-lg bg-amber-50 p-3 text-amber-800">أعمدة غير معروفة ستُتجاهل: {preview.unknown.join("، ")}</p>
+            <p className="rounded bg-amber-50 px-3 py-1.5 text-sm text-amber-800">أعمدة غير معروفة: {preview.unknown.join("، ")}</p>
           )}
           {preview.fileTemplateVersion && preview.fileTemplateVersion !== preview.templateVersion && (
-            <p className="rounded-lg bg-amber-50 p-3 text-amber-800">
-              هذا القالب إصدار {preview.fileTemplateVersion}، والإصدار الحالي {preview.templateVersion} (أُضيف عمود «اسم الأم»). يمكن المتابعة.
+            <p className="rounded bg-amber-50 px-3 py-1.5 text-sm text-amber-800">
+              قالب {preview.fileTemplateVersion} ← {preview.templateVersion} (أُضيف عمود «اسم الأم»). يمكن المتابعة.
             </p>
           )}
 
           {rows.length > 0 && (
             <>
-              <div className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
-                <Stat label="إجمالي الصفوف" value={summary.total} />
-                <Stat label="أشخاص جدد" value={summary.fresh} />
-                <Stat label="مطابقات مع النظام" value={summary.matches} />
-                <Stat label="صفوف فيها أخطاء/تعارض" value={summary.errors + summary.conflicts} tone={summary.errors + summary.conflicts ? "bad" : undefined} />
-                <Stat label="أب مقترح (محدد مسبقًا)" value={`${summary.fatherPreselected} / ${summary.fatherSuggested}`} />
-                <Stat label="عدة آباء محتملين" value={summary.fatherAmbiguous} tone={summary.fatherAmbiguous ? "warn" : undefined} />
-                <Stat label="بلا أب مطابق" value={summary.fatherNone} />
+              {/* الإحصائيات في شريط أفقي مضغوط */}
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded border bg-[var(--surface)] px-3 py-1.5 text-xs">
+                <span>الكل: <b>{summary.total}</b></span>
+                <span>جدد: <b>{summary.fresh}</b></span>
+                <span>مطابقات: <b>{summary.matches}</b></span>
+                {(summary.errors + summary.conflicts) > 0 && <span className="text-red-600">أخطاء: <b>{summary.errors + summary.conflicts}</b></span>}
+                <span>أب مقترح: <b>{summary.fatherPreselected}/{summary.fatherSuggested}</b></span>
+                {summary.fatherAmbiguous > 0 && <span className="text-amber-600">ملتبس: <b>{summary.fatherAmbiguous}</b></span>}
+                <span>بلا أب: <b>{summary.fatherNone}</b></span>
               </div>
 
+              {/* الفلاتر + زر الاعتماد */}
               <div className="flex flex-wrap items-center gap-2">
-                <label className="text-sm">عرض:
-                  <select className="mr-2 rounded border bg-[var(--surface)] px-2 py-1" value={filter} onChange={(e) => setFilter(e.target.value as Filter)}>
-                    <option value="all">كل الصفوف ({rows.length})</option>
-                    <option value="errors">أخطاء وتعارضات</option>
-                    <option value="father-suggested">أب مقترح</option>
-                    <option value="father-ambiguous">عدة آباء محتملين</option>
-                    <option value="father-none">بلا أب مطابق</option>
-                    <option value="matches">مطابقات مع النظام</option>
-                  </select>
-                </label>
-                <Button disabled={busy || summary.total === summary.errors + summary.conflicts} loading={busy} onClick={() => void approve()}>اعتماد المراجعة</Button>
+                <select className="rounded border bg-[var(--surface)] px-2 py-1 text-sm" value={filter} onChange={(e) => setFilter(e.target.value as Filter)}>
+                  <option value="all">كل الصفوف ({rows.length})</option>
+                  <option value="errors">أخطاء وتعارضات</option>
+                  <option value="father-suggested">أب مقترح</option>
+                  <option value="father-ambiguous">عدة آباء محتملين</option>
+                  <option value="father-none">بلا أب مطابق</option>
+                  <option value="matches">مطابقات مع النظام</option>
+                </select>
+                <span className="text-xs text-[var(--text-muted)]">{visible.length} من {rows.length}</span>
+                <Button size="sm" disabled={busy || summary.total === summary.errors + summary.conflicts} loading={busy} onClick={() => void approve()}>اعتماد المراجعة</Button>
               </div>
 
-              <div className="max-h-[70vh] overflow-auto rounded-lg border">
+              {/* الجدول يأخذ كل المساحة المتبقية */}
+              <div className="min-h-0 flex-1 overflow-auto rounded-lg border">
                 <table className="w-full min-w-[1000px] table-fixed border-collapse text-sm">
                   <thead className="sticky top-0 z-10 bg-[var(--surface)] shadow-sm">
                     <tr className="text-right">
@@ -237,42 +240,33 @@ export function ImportClient() {
                   </tbody>
                 </table>
               </div>
-              <p className="text-xs text-[var(--text-muted)]">يعرض {visible.length} من {rows.length} صف</p>
             </>
           )}
         </div>
       )}
 
       {result && (
-        <div className={`space-y-2 rounded-lg p-3 ${result.conflicts ? "bg-amber-50 text-amber-900" : "bg-green-50 text-green-800"}`}>
-          <p>تم الاعتماد: جديد {result.created}، تحديث {result.updated}، ربط بالأب {result.linked}، متجاوز {result.skipped}، مرفوض {result.conflicts}</p>
+        <div className={`shrink-0 space-y-2 rounded-lg p-3 ${result.conflicts ? "bg-amber-50 text-amber-900" : "bg-green-50 text-green-800"}`}>
+          <p className="text-sm">تم الاعتماد: جديد {result.created}، تحديث {result.updated}، ربط بالأب {result.linked}، متجاوز {result.skipped}، مرفوض {result.conflicts}</p>
           {result.errors.length > 0 && (
-            <ul className="max-h-64 list-inside list-disc overflow-auto text-sm">
+            <ul className="max-h-40 list-inside list-disc overflow-auto text-xs">
               {result.errors.map((e, i) => <li key={i}>{e.row ? `صف ${e.row}: ` : ""}{e.message}</li>)}
             </ul>
           )}
         </div>
       )}
 
-      <section className="border-t pt-4">
-        <h2 className="mb-2 font-semibold">سجل الاستيراد</h2>
-        {history.length === 0 ? <p className="text-sm text-[var(--text-muted)]">لا توجد عمليات استيراد معتمدة بعد.</p> : (
-          <table className="w-full text-sm">
-            <thead><tr><th>الملف</th><th>التاريخ</th><th>المدير</th><th>جديد</th><th>محدّث</th><th>متجاوز</th><th>مرفوض</th></tr></thead>
-            <tbody>{history.map((b) => <tr key={b.id}><td>{b.filename}</td><td dir="ltr">{new Date(b.createdAt).toLocaleString("en-GB")}</td><td>{b.adminUser.username}</td><td>{b.newPeople}</td><td>{b.updatedPeople}</td><td>{b.skipped}</td><td>{b.conflicts}</td></tr>)}</tbody>
-          </table>
-        )}
-      </section>
-    </div>
-  );
-}
-
-function Stat({ label, value, tone }: { label: string; value: number | string; tone?: "bad" | "warn" }) {
-  const color = tone === "bad" ? "text-red-600" : tone === "warn" ? "text-amber-600" : "";
-  return (
-    <div className="rounded-lg border p-2">
-      <div className="text-xs text-[var(--text-muted)]">{label}</div>
-      <div className={`text-lg font-semibold ${color}`}>{value}</div>
+      {!preview && (
+        <section className="shrink-0 border-t pt-3">
+          <h2 className="mb-1 text-sm font-semibold">سجل الاستيراد</h2>
+          {history.length === 0 ? <p className="text-xs text-[var(--text-muted)]">لا توجد عمليات استيراد معتمدة بعد.</p> : (
+            <table className="w-full text-xs">
+              <thead><tr><th>الملف</th><th>التاريخ</th><th>المدير</th><th>جديد</th><th>محدّث</th><th>متجاوز</th><th>مرفوض</th></tr></thead>
+              <tbody>{history.map((b) => <tr key={b.id}><td>{b.filename}</td><td dir="ltr">{new Date(b.createdAt).toLocaleString("en-GB")}</td><td>{b.adminUser.username}</td><td>{b.newPeople}</td><td>{b.updatedPeople}</td><td>{b.skipped}</td><td>{b.conflicts}</td></tr>)}</tbody>
+            </table>
+          )}
+        </section>
+      )}
     </div>
   );
 }

@@ -1,18 +1,20 @@
 "use client";
 
 import { useState } from "react";
-import { useReactFlow, getNodesBounds, getViewportForBounds } from "@xyflow/react";
+import { useReactFlow, getNodesBounds } from "@xyflow/react";
 import { toPng } from "html-to-image";
 import { Camera } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 
 /**
- * أعلى دقة ممكنة: نحسب الحدود الفعلية للعقد ونرسم الشجرة
- * بدقة مناسبة للطباعة على جلدية (150–300 DPI).
- * الحد الأقصى لعرض الصورة 16384 بكسل (حدّ المتصفح للـ Canvas).
+ * يصدّر الشجرة كصورة PNG بالحجم الطبيعي للبطاقات (zoom = 1)
+ * ثم يضرب الدقة بـ pixelRatio للوصول لأعلى جودة ممكنة.
+ *
+ * حدّ Canvas في المتصفح ≈ 16384 بكسل لكل بُعد.
+ * إذا كانت الشجرة أعرض من ذلك نخفض pixelRatio تلقائيًا.
  */
 const MAX_DIM = 16384;
-const PADDING = 80; // هامش حول الشجرة بالبكسل
+const PADDING = 60;
 
 export function ExportImageButton() {
   const rf = useReactFlow();
@@ -26,30 +28,42 @@ export function ExportImageButton() {
 
       const bounds = getNodesBounds(nodes);
 
-      // أبعاد الشجرة الحقيقية + هامش
-      const treeW = bounds.width + PADDING * 2;
-      const treeH = bounds.height + PADDING * 2;
+      // الحجم الطبيعي للشجرة (zoom = 1) + هامش
+      const naturalW = bounds.width + PADDING * 2;
+      const naturalH = bounds.height + PADDING * 2;
 
-      // نحدد مقياس لأعلى دقة ممكنة دون تجاوز حدود Canvas
-      const scale = Math.min(MAX_DIM / treeW, MAX_DIM / treeH, 4);
-      const imgW = Math.round(treeW * scale);
-      const imgH = Math.round(treeH * scale);
-
-      const viewport = getViewportForBounds(bounds, treeW, treeH, 0.1, 4, PADDING);
+      // pixelRatio لأعلى دقة ممكنة دون تجاوز حدّ Canvas
+      const pixelRatio = Math.min(
+        MAX_DIM / naturalW,
+        MAX_DIM / naturalH,
+        3, // حد أعلى معقول
+      );
 
       const el = document.querySelector<HTMLElement>(".react-flow__viewport");
       if (!el) throw new Error("لم يُعثر على عنصر الشجرة");
 
+      // نقطة بداية الشجرة مع الهامش
+      const tx = -bounds.x + PADDING;
+      const ty = -bounds.y + PADDING;
+
+      const bg =
+        getComputedStyle(document.documentElement)
+          .getPropertyValue("--bg")
+          .trim() || "#111613";
+
       const dataUrl = await toPng(el, {
-        backgroundColor: getComputedStyle(document.body).getPropertyValue("--bg").trim() || "#111613",
-        width: imgW,
-        height: imgH,
+        backgroundColor: bg,
+        width: naturalW,
+        height: naturalH,
+        pixelRatio,
         style: {
-          width: `${treeW}px`,
-          height: `${treeH}px`,
-          transform: `translate(${viewport.x}px, ${viewport.y}px) scale(${viewport.zoom})`,
+          width: `${naturalW}px`,
+          height: `${naturalH}px`,
+          // zoom = 1 → البطاقات بحجمها الأصلي، النصوص واضحة
+          transform: `translate(${tx}px, ${ty}px) scale(1)`,
         },
-        pixelRatio: 1, // التحكم بالدقة عبر width/height
+        // تضمين الخطوط والأنماط الخارجية
+        includeQueryParams: true,
       });
 
       const link = document.createElement("a");

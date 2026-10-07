@@ -4,6 +4,7 @@ import { createPerson } from "./people";
 import { recomputeKunyaFor } from "./kunya-service";
 import { normalizeNationalId } from "./arabic";
 import { parentRoleFromGender } from "./labels";
+import { attachUnderTreeParent } from "./tree-attach";
 import type { PersonInput } from "./validation";
 
 export interface BulkChildrenInput {
@@ -71,7 +72,7 @@ export async function bulkCreateChildren(
 
       let child;
       try {
-        child = await createPerson(merged, { treeParentId: input.parentId }, tx);
+        child = await createPerson(merged, {}, tx);
       } catch (e) {
         if (e instanceof AppError) {
           throw new AppError(`الصف ${i + 1}: ${e.message}`, e.status);
@@ -88,6 +89,8 @@ export async function bulkCreateChildren(
           data: { parentId: secondary.id, childId: child.id, parentRole: secondary.role },
         });
       }
+      // يرقّي الوالد إلى جذر فرع إن لم يكن مرئيًا حتى لا يختفي الأبناء
+      await attachUnderTreeParent(tx, child.id, input.parentId);
     }
 
     // إعادة حساب كنية الوالدين بعد إضافة الدفعة

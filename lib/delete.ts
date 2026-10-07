@@ -1,6 +1,8 @@
 import { prisma } from "./db";
 import { AppError } from "./api";
 import { deletePhoto } from "./photos";
+import { setRootPerson } from "./settings";
+import { ensureReachable, isReachableInTree, treeChainReaches } from "./tree-attach";
 
 export interface DeleteImpact {
   id: string;
@@ -72,7 +74,13 @@ export async function getDeleteImpact(id: string): Promise<DeleteImpact> {
         where: { id: suggestedTreeParentId },
         select: { fullName: true, isArchived: true },
       });
-      if (p && !p.isArchived) suggestedTreeParentName = p.fullName;
+      // نقترح فقط أبًا مرئيًا في الشجرة ولا يسبب دائرة (غير ذلك يخفي الأبناء)
+      let usable = !!p && !p.isArchived && (await isReachableInTree(prisma, suggestedTreeParentId));
+      for (const cid of childIds) {
+        if (!usable) break;
+        if (await treeChainReaches(prisma, suggestedTreeParentId, cid)) usable = false;
+      }
+      if (p && usable) suggestedTreeParentName = p.fullName;
       else {
         suggestedTreeParentId = null;
       }
@@ -143,10 +151,8 @@ export async function hardDeletePerson(id: string, opts: DeleteOptions = {}) {
         if (!nr || nr.isArchived) {
           throw new AppError("الجذر الجديد غير صالح", 400);
         }
-        await tx.appSettings.update({
-          where: { id: 1 },
-          data: { rootPersonId: opts.newRootId },
-        });
+        // الجذر الجديد يصبح جذر فرع (setRootPerson يتحقق منه أيضًا)
+        await setRootPerson(tx, opts.newRootId);
       } else {
         // آخر شخص: امسح الجذر
         await tx.appSettings.update({
@@ -177,6 +183,14 @@ export async function hardDeletePerson(id: string, opts: DeleteOptions = {}) {
         if (!rp || rp.isArchived) {
           throw new AppError("الأب الشجري البديل غير صالح", 400);
         }
+        // لا دوائر: الأب البديل لا يجوز أن يكون من ذرية أحد الأبناء
+        for (const c of treeChildren) {
+          if (await treeChainReaches(tx, opts.reparentTo, c.id)) {
+            throw new AppError("الأب الشجري البديل من ذرية أحد الأبناء", 400);
+          }
+        }
+        // الأب غير المرئي (مثل الزوجة) يصبح جذر فرع حتى لا يختفي الأبناء
+        await ensureReachable(tx, opts.reparentTo);
         target = opts.reparentTo;
       }
       // عند عدم تحديد أب بديل، يصبح الأبناء جذور فروع مستقلة (لا يُحذفون)

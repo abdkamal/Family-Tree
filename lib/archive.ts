@@ -1,5 +1,6 @@
 import { prisma } from "./db";
 import { AppError } from "./api";
+import { detachToBranchRoot, isReachableInTree } from "./tree-attach";
 
 export interface ArchiveImpact {
   childrenCount: number;
@@ -39,16 +40,21 @@ export async function getArchiveImpact(id: string): Promise<ArchiveImpact> {
 }
 
 export async function archivePerson(id: string) {
-  const impact = await getArchiveImpact(id);
-  // منع الأرشفة إذا كانت ستكسر موقع أبناء ظاهرين في الشجرة
-  if (impact.visibleTreeChildren > 0) {
-    throw new AppError(
-      "لا يمكن أرشفة هذا الشخص لأن له أبناء ظاهرين في الشجرة. أعِد تعيين فرعهم أولًا.",
-      409,
-    );
-  }
   return prisma.$transaction(async (tx) => {
-    if (impact.isRoot) {
+    const person = await tx.person.findUnique({ where: { id } });
+    if (!person) throw new AppError("الشخص غير موجود", 404);
+    // منع الأرشفة إذا كانت ستكسر موقع أبناء ظاهرين في الشجرة (داخل المعاملة)
+    const visibleTreeChildren = await tx.person.count({
+      where: { treeParentId: id, isArchived: false },
+    });
+    if (visibleTreeChildren > 0) {
+      throw new AppError(
+        "لا يمكن أرشفة هذا الشخص لأن له أبناء ظاهرين في الشجرة. أعِد تعيين فرعهم أولًا.",
+        409,
+      );
+    }
+    const settings = await tx.appSettings.findUnique({ where: { id: 1 } });
+    if (settings?.rootPersonId === id) {
       await tx.appSettings.update({
         where: { id: 1 },
         data: { rootPersonId: null },
@@ -62,11 +68,22 @@ export async function archivePerson(id: string) {
 }
 
 export async function restorePerson(id: string) {
-  const person = await prisma.person.findUnique({ where: { id } });
-  if (!person) throw new AppError("الشخص غير موجود", 404);
-  return prisma.person.update({
-    where: { id },
-    data: { isArchived: false, archivedAt: null },
+  return prisma.$transaction(async (tx) => {
+    const person = await tx.person.findUnique({ where: { id } });
+    if (!person) throw new AppError("الشخص غير موجود", 404);
+    const restored = await tx.person.update({
+      where: { id },
+      data: { isArchived: false, archivedAt: null },
+    });
+    // كان تحت أب مؤرشف/غير مرئي: يصبح جذر فرع حتى لا يبقى مخفيًا مع ذريته
+    if (
+      person.treeParentId &&
+      !person.isBranchRoot &&
+      !(await isReachableInTree(tx, id))
+    ) {
+      await detachToBranchRoot(tx, id);
+    }
+    return restored;
   });
 }
 

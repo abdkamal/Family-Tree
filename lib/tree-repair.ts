@@ -1,0 +1,68 @@
+// منطق نقي لإصلاح الأشخاص المخفيين من الشجرة (يستخدمه scripts/repair-orphans.ts).
+import { isReachableInMap } from "./tree-attach";
+
+export interface RepairPerson {
+  id: string;
+  fullName: string;
+  isArchived: boolean;
+  isBranchRoot: boolean;
+  treeParentId: string | null;
+}
+
+export interface RepairPlan {
+  /** أشخاص سيُعلَّمون جذور فرع (isBranchRoot=true). */
+  promote: { id: string; fullName: string; reason: string }[];
+  /** غير مرئيين لكن بلا أبناء شجريين ولا أب شجري: أزواج/أقارب خارج الشجرة عادةً (لا يُغيَّرون). */
+  unattached: { id: string; fullName: string }[];
+  /** أعضاء دوائر في treeParentId — تحتاج مراجعة يدوية. */
+  cycles: { id: string; fullName: string }[];
+}
+
+/**
+ * يحسب الإصلاح بنفس منطق buildTree. يرقّي غير المؤرشف غير المرئي إذا:
+ * - لا أب شجري له ولديه أبناء شجريون (فرع يتيم)، أو
+ * - أبوه الشجري مؤرشف/محذوف.
+ * مع includeUnattached يرقّي أيضًا من لا أب شجري له ولا أبناء.
+ */
+export function planOrphanRepair(
+  people: RepairPerson[],
+  opts: { includeUnattached?: boolean } = {},
+): RepairPlan {
+  const byId = new Map(people.map((p) => [p.id, p]));
+  const hasTreeChildren = new Set<string>();
+  for (const p of people) {
+    if (!p.isArchived && p.treeParentId) hasTreeChildren.add(p.treeParentId);
+  }
+  const plan: RepairPlan = { promote: [], unattached: [], cycles: [] };
+  for (const p of people) {
+    if (p.isArchived || isReachableInMap(p.id, (id) => byId.get(id))) continue;
+    if (p.treeParentId) {
+      const parent = byId.get(p.treeParentId);
+      if (!parent || parent.isArchived) {
+        plan.promote.push({ id: p.id, fullName: p.fullName, reason: "أبوه الشجري مؤرشف أو محذوف" });
+      } else if (inTreeCycle(p.id, byId)) {
+        plan.cycles.push({ id: p.id, fullName: p.fullName });
+      }
+      continue;
+    }
+    if (hasTreeChildren.has(p.id)) {
+      plan.promote.push({ id: p.id, fullName: p.fullName, reason: "فرع يتيم: له أبناء شجريون وليس جذر فرع" });
+    } else if (opts.includeUnattached) {
+      plan.promote.push({ id: p.id, fullName: p.fullName, reason: "غير مرتبط بالشجرة (--include-unattached)" });
+    } else {
+      plan.unattached.push({ id: p.id, fullName: p.fullName });
+    }
+  }
+  return plan;
+}
+
+function inTreeCycle(startId: string, byId: Map<string, RepairPerson>): boolean {
+  const seen = new Set<string>();
+  let cur: string | null = startId;
+  while (cur) {
+    if (seen.has(cur)) return cur === startId;
+    seen.add(cur);
+    cur = byId.get(cur)?.treeParentId ?? null;
+  }
+  return false;
+}

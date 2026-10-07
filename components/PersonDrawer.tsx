@@ -175,6 +175,7 @@ export function PersonDrawer({
 
   async function doDetach() {
     if (!personId) return;
+    if (!window.confirm("سيصبح هذا الشخص فرعًا مستقلًا بلا أب في الشجرة (تبقى ذريته معه). متابعة؟")) return;
     try {
       await api.post(`/api/v1/people/${personId}/detach`);
       toast.show("تم فك الفرع — أصبح فرعًا مستقلًا", "success");

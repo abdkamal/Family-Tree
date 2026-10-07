@@ -4,8 +4,16 @@ import { createPerson, type Db } from "./people";
 import { recomputeKunyaFor } from "./kunya-service";
 import { orderedPair } from "./relationships";
 import { parentRoleFromGender } from "./labels";
+import {
+  attachUnderTreeParent,
+  detachToBranchRoot,
+  isReachableInTree,
+  treeChainReaches,
+} from "./tree-attach";
 import type { PersonInput } from "./validation";
 import type { ParentRole, Person } from "@prisma/client";
+
+export { treeChainReaches, isReachableInTree };
 
 export interface SpouseMotherAssignment {
   motherId: string | null;
@@ -36,27 +44,6 @@ async function ancestryReaches(
       select: { parentId: true },
     });
     for (const p of parents) stack.push(p.parentId);
-  }
-  return false;
-}
-
-/** يصعد سلسلة الأب الشجري؛ إن وصل إلى targetId فهناك دائرة في شجرة العرض. */
-export async function treeChainReaches(
-  db: Db,
-  startId: string | null,
-  targetId: string,
-): Promise<boolean> {
-  let cur = startId;
-  const seen = new Set<string>();
-  while (cur) {
-    if (cur === targetId) return true;
-    if (seen.has(cur)) break;
-    seen.add(cur);
-    const p = await db.person.findUnique({
-      where: { id: cur },
-      select: { treeParentId: true },
-    });
-    cur = p?.treeParentId ?? null;
   }
   return false;
 }
@@ -104,34 +91,11 @@ export async function linkParentChild(
   return db.parentChild.create({ data: { parentId, childId, parentRole } });
 }
 
-/** إضافة والد (موجود) لشخص. الدور يُشتق من جنس الوالد. */
-/**
- * إضافة والد لشخص. مع setAsTreeParent=true يصبح هذا الوالد هو الأب الشجري
- * (يُستخدم لدمج فرع مستقل تحت أحد الأشخاص) فينتقل الشخص وذريّته تحته.
- */
 /**
  * يزيل والدًا مسجَّلًا من نفس الدور (أب/أم) لهذا الطفل إن كان شخصًا مختلفًا،
- * ويُفرغ الأب الشجري إن كان يشير إليه — تمهيدًا لاستبدال الأب. يعيد معرّف الأب القديم.
+ * ويجعل الطفل جذر فرع إن كان الأب الشجري يشير إليه — تمهيدًا لاستبدال الأب.
+ * يعيد معرّف الأب القديم.
  */
-/** هل الشخص مرئي في الشجرة (جذر فرع أو لديه سلسلة treeParentId تصل لجذر)؟ */
-async function isReachableInTree(db: Db, personId: string): Promise<boolean> {
-  let cur: string | null = personId;
-  const seen = new Set<string>();
-  while (cur) {
-    if (seen.has(cur)) return false;
-    seen.add(cur);
-    const p: { isBranchRoot: boolean; treeParentId: string | null } | null =
-      await db.person.findUnique({
-        where: { id: cur },
-        select: { isBranchRoot: true, treeParentId: true },
-      });
-    if (!p) return false;
-    if (p.isBranchRoot) return true;
-    cur = p.treeParentId;
-  }
-  return false;
-}
-
 async function clearSameRoleParent(
   db: Db,
   childId: string,
@@ -142,14 +106,23 @@ async function clearSameRoleParent(
     where: { childId_parentRole: { childId, parentRole: role } },
   });
   if (!existing || existing.parentId === newParentId) return null;
-  await db.person.updateMany({
-    where: { id: childId, treeParentId: existing.parentId },
-    data: { treeParentId: null, isBranchRoot: true },
+  const child = await db.person.findUnique({
+    where: { id: childId },
+    select: { treeParentId: true },
   });
+  if (child?.treeParentId === existing.parentId) {
+    await detachToBranchRoot(db, childId);
+  }
   await db.parentChild.delete({ where: { id: existing.id } });
   return existing.parentId;
 }
 
+/**
+ * إضافة والد (موجود) لشخص. الدور يُشتق من جنس الوالد.
+ * مع setAsTreeParent=true يصبح هذا الوالد هو الأب الشجري
+ * (يُستخدم لدمج فرع مستقل تحت أحد الأشخاص) فينتقل الشخص وذريّته تحته.
+ * إن كان الرابط نفسه موجودًا مسبقًا يُحدَّث موقع الشجرة فقط.
+ */
 export async function addParent(
   personId: string,
   parentId: string,
@@ -159,31 +132,23 @@ export async function addParent(
     const parent = await getPerson(tx, parentId);
     await getPerson(tx, personId);
     const role = parentRoleFromGender(parent.gender);
+    const existingLink = await tx.parentChild.findUnique({
+      where: { parentId_childId: { parentId, childId: personId } },
+    });
+    if (existingLink && !opts.setAsTreeParent) {
+      throw new AppError("هذه العلاقة موجودة مسبقًا", 409);
+    }
     // استبدال: أزل الأب/الأم الحالي من نفس الدور قبل الربط بالجديد
-    const oldParentId = opts.replace
-      ? await clearSameRoleParent(tx, personId, role, parentId)
-      : null;
-    const link = await linkParentChild(tx, parentId, personId, role);
+    const oldParentId =
+      opts.replace && !existingLink
+        ? await clearSameRoleParent(tx, personId, role, parentId)
+        : null;
+    const link =
+      existingLink ?? (await linkParentChild(tx, parentId, personId, role));
     if (oldParentId) await recomputeKunyaFor(oldParentId, tx);
     await recomputeKunyaFor(parentId, tx);
     if (opts.setAsTreeParent) {
-      if (await treeChainReaches(tx, parentId, personId)) {
-        throw new AppError(
-          "لا يمكن ربط الفرع لأنه سيسبب دائرة في الشجرة",
-          409,
-        );
-      }
-      // تأكد أن الأب مرئي في الشجرة وإلا اجعله جذر فرع
-      if (!(await isReachableInTree(tx, parentId))) {
-        await tx.person.update({
-          where: { id: parentId },
-          data: { isBranchRoot: true },
-        });
-      }
-      await tx.person.update({
-        where: { id: personId },
-        data: { treeParentId: parentId, isBranchRoot: false },
-      });
+      await attachUnderTreeParent(tx, personId, parentId);
     }
     return link;
   });
@@ -191,10 +156,7 @@ export async function addParent(
 
 /** فك فرع: يجعل الشخص جذر فرع مستقل (بلا أب شجري) دون حذف ذريته. */
 export async function detachBranch(personId: string) {
-  return prisma.person.update({
-    where: { id: personId },
-    data: { treeParentId: null, isBranchRoot: true },
-  });
+  return prisma.$transaction((tx) => detachToBranchRoot(tx, personId));
 }
 
 /** إضافة طفل (موجود) لوالد. يمكن ضبطه كأب شجري للطفل. */
@@ -207,30 +169,20 @@ export async function addExistingChild(
     const parent = await getPerson(tx, parentId);
     const child = await getPerson(tx, childId);
     const role = parentRoleFromGender(parent.gender);
-    const link = await linkParentChild(tx, parentId, childId, role);
+    const existingLink = await tx.parentChild.findUnique({
+      where: { parentId_childId: { parentId, childId } },
+    });
 
     // نضبط الأب الشجري فقط إذا طُلب صراحة أو لم يكن للطفل أب شجري بعد
     const shouldSetTree =
       opts.setAsTreeParent === true ||
       (opts.setAsTreeParent === undefined && !child.treeParentId);
-    if (shouldSetTree) {
-      if (await treeChainReaches(tx, parentId, childId)) {
-        throw new AppError(
-          "لا يمكن جعل هذا الشخص أبًا شجريًا لأنه سيسبب دائرة",
-          409,
-        );
-      }
-      if (!(await isReachableInTree(tx, parentId))) {
-        await tx.person.update({
-          where: { id: parentId },
-          data: { isBranchRoot: true },
-        });
-      }
-      await tx.person.update({
-        where: { id: childId },
-        data: { treeParentId: parentId, isBranchRoot: false },
-      });
+    if (existingLink && !shouldSetTree) {
+      throw new AppError("هذه العلاقة موجودة مسبقًا", 409);
     }
+    const link =
+      existingLink ?? (await linkParentChild(tx, parentId, childId, role));
+    if (shouldSetTree) await attachUnderTreeParent(tx, childId, parentId);
     await recomputeKunyaFor(parentId, tx);
     return link;
   });
@@ -244,14 +196,18 @@ export async function createChildOf(
   return prisma.$transaction(async (tx) => {
     const parent = await getPerson(tx, parentId);
     const role = parentRoleFromGender(parent.gender);
-    const child = await createPerson(input, { treeParentId: parentId }, tx);
+    const child = await createPerson(input, {}, tx);
     await linkParentChild(tx, parentId, child.id, role);
+    await attachUnderTreeParent(tx, child.id, parentId);
     await recomputeKunyaFor(parentId, tx);
     return { id: child.id };
   });
 }
 
-/** إنشاء والد جديد وربطه بشخص موجود (لا يغيّر الأب الشجري للشخص). */
+/**
+ * إنشاء والد جديد وربطه بشخص موجود. الأب الجديد لشخص هو جذر فرع (أو غير مرئي)
+ * يصبح جذر الفرع والشخص تحته؛ غير ذلك لا يتغيّر موقع الشخص في الشجرة.
+ */
 export async function createParentOf(
   childId: string,
   input: PersonInput,
@@ -265,6 +221,12 @@ export async function createParentOf(
       ? await clearSameRoleParent(tx, childId, role, parent.id)
       : null;
     await linkParentChild(tx, parent.id, childId, role);
+    if (role === "FATHER") {
+      const child = await getPerson(tx, childId);
+      if (child.isBranchRoot || !child.treeParentId) {
+        await attachUnderTreeParent(tx, childId, parent.id);
+      }
+    }
     if (oldParentId) await recomputeKunyaFor(oldParentId, tx);
     await recomputeKunyaFor(parent.id, tx);
     return { id: parent.id };
@@ -387,15 +349,19 @@ export type RelationshipKind = "parentchild" | "spouse" | "sibling";
 
 export async function removeRelationship(kind: RelationshipKind, id: string) {
   if (kind === "parentchild") {
-    const link = await prisma.parentChild.findUnique({ where: { id } });
-    if (!link) throw new AppError("العلاقة غير موجودة", 404);
     return prisma.$transaction(async (tx) => {
-      // إن كان هذا هو الأب الشجري، أزل الربط الشجري أيضًا
-      await tx.person.updateMany({
-        where: { id: link.childId, treeParentId: link.parentId },
-        data: { treeParentId: null },
+      const link = await tx.parentChild.findUnique({ where: { id } });
+      if (!link) throw new AppError("العلاقة غير موجودة", 404);
+      // إن كان هذا هو الأب الشجري، يبقى الابن مرئيًا كجذر فرع مستقل
+      const child = await tx.person.findUnique({
+        where: { id: link.childId },
+        select: { treeParentId: true },
       });
+      if (child?.treeParentId === link.parentId) {
+        await detachToBranchRoot(tx, link.childId);
+      }
       await tx.parentChild.delete({ where: { id } });
+      await recomputeKunyaFor(link.parentId, tx);
     });
   }
   if (kind === "spouse") {

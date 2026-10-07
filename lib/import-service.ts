@@ -8,7 +8,8 @@ import { personCreateSchema, type PersonInput } from "./validation";
 import { buildPersonDisplayName } from "./names";
 import { normalizeArabicName } from "./arabic";
 import { recomputeKunyaFor } from "./kunya-service";
-import { linkParentChild, treeChainReaches } from "./relations";
+import { linkParentChild } from "./relations";
+import { attachUnderTreeParent, treeChainReaches } from "./tree-attach";
 import { nameKey, suggestFathers, type FatherSuggestion, type LineagePerson } from "./import-lineage";
 
 /** يُرفع عند تغيير أعمدة القالب؛ القوالب الأقدم تُقبل مع تنبيه. */
@@ -443,6 +444,8 @@ export async function approveImport(adminId: string, filename: string, items: Ap
   await prisma.$transaction(async (tx) => {
     // 1) إنشاء/تحديث الأشخاص
     const idByRow = new Map<number, string>();
+    // الأشخاص الذين نجحت خطوة 1 لهم فقط (لا نربط صفًّا فشل إنشاؤه/تحديثه)
+    const childByItem = new Map<Approval, string>();
     for (const p of prepared) {
       const rowNo = p.item.rowNumber ?? null;
       if (p.item.skip) { skipped++; continue; }
@@ -453,10 +456,12 @@ export async function approveImport(adminId: string, filename: string, items: Ap
           if (!old) { errors.push({ row: rowNo, message: "الشخص المستهدف لم يعد موجودًا" }); continue; }
           await updatePerson(old.id, mergeApproved(old, p.input, p.item.row, p.item.approvedFields ?? {}), tx);
           updated++;
+          childByItem.set(p.item, old.id);
           if (rowNo !== null) idByRow.set(rowNo, old.id);
         } else {
           const person = await createPerson(p.input, { isBranchRoot: true }, tx);
           created++;
+          childByItem.set(p.item, person.id);
           if (rowNo !== null) idByRow.set(rowNo, person.id);
         }
       } catch (e) {
@@ -471,7 +476,7 @@ export async function approveImport(adminId: string, filename: string, items: Ap
     for (const p of prepared) {
       const rowNo = p.item.rowNumber ?? null;
       if (!p.item.fatherRef || p.item.skip || !p.input) continue;
-      const childId = p.item.existingId ?? (rowNo !== null ? idByRow.get(rowNo) : undefined);
+      const childId = childByItem.get(p.item);
       if (!childId) continue; // فشل إنشاء الشخص نفسه وسُجّل سببه
       const fatherId = resolveRef(p.item.fatherRef, idByRow);
       if (!fatherId) {
@@ -484,8 +489,9 @@ export async function approveImport(adminId: string, filename: string, items: Ap
         if (father.gender !== "MALE") throw new AppError("الأب المقترح ليس ذكرًا");
         await linkParentChild(tx, fatherId, childId, "FATHER");
         const child = await tx.person.findUnique({ where: { id: childId }, select: { treeParentId: true } });
+        // يرقّي الأب إلى جذر فرع إن لم يكن مرئيًا حتى لا تختفي السلسلة
         if (!child?.treeParentId && !(await treeChainReaches(tx, fatherId, childId))) {
-          await tx.person.update({ where: { id: childId }, data: { treeParentId: fatherId, isBranchRoot: false } });
+          await attachUnderTreeParent(tx, childId, fatherId);
         }
         fathers.add(fatherId);
         linked++;

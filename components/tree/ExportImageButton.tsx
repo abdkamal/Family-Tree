@@ -6,15 +6,12 @@ import { toPng } from "html-to-image";
 import { Camera } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 
-/**
- * يصدّر الشجرة كصورة PNG بالحجم الطبيعي للبطاقات (zoom = 1)
- * ثم يضرب الدقة بـ pixelRatio للوصول لأعلى جودة ممكنة.
- *
- * حدّ Canvas في المتصفح ≈ 16384 بكسل لكل بُعد.
- * إذا كانت الشجرة أعرض من ذلك نخفض pixelRatio تلقائيًا.
- */
 const MAX_DIM = 16384;
 const PADDING = 60;
+
+function filterExportHidden(node: HTMLElement): boolean {
+  return !node.hasAttribute?.("data-export-hide");
+}
 
 export function ExportImageButton() {
   const rf = useReactFlow();
@@ -28,21 +25,16 @@ export function ExportImageButton() {
 
       const bounds = getNodesBounds(nodes);
 
-      // الحجم الطبيعي للشجرة (zoom = 1) + هامش
       const naturalW = bounds.width + PADDING * 2;
       const naturalH = bounds.height + PADDING * 2;
 
-      // pixelRatio لأعلى دقة ممكنة دون تجاوز حدّ Canvas
-      const pixelRatio = Math.min(
-        MAX_DIM / naturalW,
-        MAX_DIM / naturalH,
-        3, // حد أعلى معقول
-      );
+      // pixelRatio: at least 2x for print quality, capped by canvas limit
+      let pixelRatio = Math.min(MAX_DIM / naturalW, MAX_DIM / naturalH, 3);
+      if (pixelRatio < 1) pixelRatio = 1;
 
       const el = document.querySelector<HTMLElement>(".react-flow__viewport");
       if (!el) throw new Error("لم يُعثر على عنصر الشجرة");
 
-      // نقطة بداية الشجرة مع الهامش
       const tx = -bounds.x + PADDING;
       const ty = -bounds.y + PADDING;
 
@@ -56,13 +48,12 @@ export function ExportImageButton() {
         width: naturalW,
         height: naturalH,
         pixelRatio,
+        filter: filterExportHidden,
         style: {
           width: `${naturalW}px`,
           height: `${naturalH}px`,
-          // zoom = 1 → البطاقات بحجمها الأصلي، النصوص واضحة
           transform: `translate(${tx}px, ${ty}px) scale(1)`,
         },
-        // تضمين الخطوط والأنماط الخارجية
         includeQueryParams: true,
       });
 

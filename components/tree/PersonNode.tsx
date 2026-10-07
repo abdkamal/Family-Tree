@@ -41,8 +41,8 @@ function PersonNodeImpl({ data, selected }: NodeProps) {
       >
         <Handle type="target" position={d.stacked ? Position.Left : Position.Top} />
         <button type="button" onClick={() => d.onSelect(p.id)} className="max-w-28 truncate font-medium outline-none">{p.fullName.split(" ")[0] || p.fullName}</button>
-        {d.hasChildren && <button type="button" onClick={(e)=>{e.stopPropagation();d.onToggleCollapse(p.id)}} aria-label={d.collapsed ? "توسيع" : "طي"} className="absolute -bottom-3 right-1/2 h-5 min-w-5 translate-x-1/2 rounded-full border bg-[var(--surface)] px-1 text-[10px]">{d.collapsed ? `+${p.childCount}` : "−"}</button>}
-        {d.isAdmin && <button type="button" onClick={(e)=>{e.stopPropagation();d.onAdd(p.id)}} aria-label="إضافة" data-testid="node-add" className="absolute -left-2 -top-2 hidden h-5 w-5 items-center justify-center rounded-full bg-brand-600 text-xs text-white group-hover:flex">+</button>}
+        {d.hasChildren && <button type="button" data-export-hide onClick={(e)=>{e.stopPropagation();d.onToggleCollapse(p.id)}} aria-label={d.collapsed ? "توسيع" : "طي"} className="absolute -bottom-3 right-1/2 h-5 min-w-5 translate-x-1/2 rounded-full border bg-[var(--surface)] px-1 text-[10px]">{d.collapsed ? `+${p.childCount}` : "−"}</button>}
+        {d.isAdmin && <button type="button" data-export-hide onClick={(e)=>{e.stopPropagation();d.onAdd(p.id)}} aria-label="إضافة" data-testid="node-add" className="absolute -left-2 -top-2 hidden h-5 w-5 items-center justify-center rounded-full bg-brand-600 text-xs text-white group-hover:flex">+</button>}
         <Handle type="source" position={Position.Bottom} />
       </div>
     );
@@ -102,6 +102,7 @@ function PersonNodeImpl({ data, selected }: NodeProps) {
       {d.hasChildren && (
         <button
           type="button"
+          data-export-hide
           onClick={(e) => {
             e.stopPropagation();
             d.onToggleCollapse(p.id);
@@ -121,6 +122,7 @@ function PersonNodeImpl({ data, selected }: NodeProps) {
       {d.isAdmin && (
         <button
           type="button"
+          data-export-hide
           onClick={(e) => {
             e.stopPropagation();
             d.onAdd(p.id);

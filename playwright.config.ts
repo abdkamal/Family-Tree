@@ -4,6 +4,7 @@ const BASE_URL = process.env.E2E_BASE_URL || "http://127.0.0.1:3100";
 
 export default defineConfig({
   testDir: "./tests/e2e",
+  globalSetup: "./tests/e2e/global-setup.ts",
   fullyParallel: false,
   workers: 1,
   retries: 1,
@@ -13,6 +14,8 @@ export default defineConfig({
   reporter: [["list"], ["html", { open: "never" }]],
   use: {
     baseURL: BASE_URL,
+    // جلسة المدير من globalSetup (دخول واحد لكل دور) حتى لا يبلغ حد الدخول 10/دقيقة.
+    storageState: "tests/e2e/.auth/admin.json",
     trace: "on-first-retry",
     screenshot: "only-on-failure",
     locale: "ar",

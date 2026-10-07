@@ -68,10 +68,18 @@ export function clientIp(
  * محدّد الدخول: لكل (IP+مستخدم) بحد صارم، ولكل IP بحد أوسع. عند جهل IP العميل
  * ("local": بلا TRUST_PROXY) لا نطبّق حد IP المشترك — وإلا استنفد مهاجم واحد حصة الجميع
  * وحجب كل المستخدمين؛ نعتمد حد اسم المستخدم وحده (القفل الذرّي للحساب يكمّله).
+ * حد الإنتاج 10 لكل مستخدم و30 لكل IP في الدقيقة.
+ * E2E_RELAX_LOGIN_LIMIT=1 يرفع الحد لتشغيل Playwright فقط (يُضبط في CI، لا في compose، وليس الافتراضي).
  */
+export function loginLimitMax(): { user: number; ip: number } {
+  if (process.env.E2E_RELAX_LOGIN_LIMIT === "1") return { user: 10_000, ip: 10_000 };
+  return { user: 10, ip: 30 };
+}
+
 export function createLoginLimiter(trustProxy?: () => boolean) {
-  const perUser = createRateLimiter({ windowMs: 60_000, max: 10 });
-  const perIp = createRateLimiter({ windowMs: 60_000, max: 30 });
+  const max = loginLimitMax();
+  const perUser = createRateLimiter({ windowMs: 60_000, max: max.user });
+  const perIp = createRateLimiter({ windowMs: 60_000, max: max.ip });
   return function limited(headers: Headers, username: string): boolean {
     const ip = clientIp(headers, trustProxy ? trustProxy() : undefined);
     const byIp = ip === "local" ? false : perIp.hit(ip);

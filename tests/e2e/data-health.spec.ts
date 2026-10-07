@@ -44,7 +44,7 @@ test("صحة البيانات: معاينة فرع مخفي وإظهاره في 
     await page.goto("/data-health");
     await expect(page.getByRole("heading", { name: "صحة البيانات" })).toBeVisible();
     const card = page.locator("section").filter({ hasText: childName });
-    await expect(card.getByText(childName)).toBeVisible();
+    await expect(card.getByRole("link", { name: childName, exact: true })).toBeVisible();
     await card.getByRole("button", { name: "إظهار كفرع مستقل" }).click();
     const dialog = page.getByRole("dialog", { name: "معاينة الإصلاح" });
     await expect(dialog.getByText(childName)).toBeVisible();

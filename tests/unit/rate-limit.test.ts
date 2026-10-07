@@ -1,5 +1,12 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { createRateLimiter, clientIp, createLoginLimiter } from "@/lib/rate-limit";
+
+beforeEach(() => {
+  delete process.env.E2E_RELAX_LOGIN_LIMIT;
+});
+afterEach(() => {
+  delete process.env.E2E_RELAX_LOGIN_LIMIT;
+});
 
 describe("createLoginLimiter", () => {
   it("IP مجهول: مستخدم واحد مُستنزَف لا يحجب مستخدمًا آخر", () => {
@@ -8,6 +15,17 @@ describe("createLoginLimiter", () => {
     for (let i = 0; i < 11; i++) limited(h, "victim");
     expect(limited(h, "victim")).toBe(true);
     for (let i = 0; i < 25; i++) expect(limited(h, `other${i}`)).toBe(false);
+  });
+  it("مفتاح الاختبار يرفع الحد، وغيابه يُبقي حد الإنتاج", () => {
+    delete process.env.E2E_RELAX_LOGIN_LIMIT;
+    const production = createLoginLimiter(() => false);
+    const headers = new Headers();
+    for (let i = 0; i < 10; i++) expect(production(headers, "admin")).toBe(false);
+    expect(production(headers, "admin")).toBe(true);
+
+    process.env.E2E_RELAX_LOGIN_LIMIT = "1";
+    const relaxed = createLoginLimiter(() => false);
+    for (let i = 0; i < 40; i++) expect(relaxed(headers, "admin")).toBe(false);
   });
   it("IP معروف: حد IP يعمل عبر أسماء مختلفة", () => {
     const limited = createLoginLimiter(() => true);

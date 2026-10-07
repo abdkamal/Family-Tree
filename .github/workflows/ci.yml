@@ -116,6 +116,8 @@ jobs:
       SESSION_SECRET: ci-session-secret-not-used-for-signing-0123456789abcdef
       ADMIN_USERNAME: admin
       ADMIN_FORCE_CHANGE: "false"
+      # حد الدخول في الإنتاج لا يتغيّر. هذا المفتاح لخادم الاختبار فقط ولا يُمرَّر في compose.
+      E2E_RELAX_LOGIN_LIMIT: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

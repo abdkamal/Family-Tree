@@ -13,6 +13,8 @@ import {
   fillNameParts,
   ADMIN_USER,
   ADMIN_PASS,
+  VIEWER_USER,
+  VIEWER_PASS,
 } from "./helpers";
 
 const SHOTS = "docs/screenshots";
@@ -23,9 +25,6 @@ test.beforeAll(() => {
 const GRAND = "مصطفى محمود أحمد أبو عقول";
 const MOH = "محمد مصطفى محمود أبو عقول";
 const ALI = "علي محمد مصطفى أبو عقول";
-const VIEWER_USER = "viewer1";
-const VIEWER_PASS = "viewer-e2e-pass";
-
 async function ensureViewer(page: Page) {
   await page.goto("/users");
   await expect(page.getByRole("heading", { name: "المستخدمون والصلاحيات" })).toBeVisible();

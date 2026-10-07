@@ -18,6 +18,7 @@ tsconfig.tsbuildinfo
 /playwright-report
 /blob-report
 /.playwright
+/tests/e2e/.auth
 
 # env & secrets
 .env

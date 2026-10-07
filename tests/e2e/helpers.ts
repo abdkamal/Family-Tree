@@ -2,8 +2,26 @@ import { type Page, expect } from "@playwright/test";
 
 export const ADMIN_USER = process.env.E2E_ADMIN_USER || "admin";
 export const ADMIN_PASS = process.env.E2E_ADMIN_PASS || "admin-e2e-password";
+export const VIEWER_USER = "viewer1";
+export const VIEWER_PASS = "viewer-e2e-pass";
+
+/** اسم المستخدم الظاهر في الترويسة، حتى لو أُخفي النص على الشاشة الضيقة. */
+async function currentUsername(page: Page): Promise<string | null> {
+  if (page.url() === "about:blank") await page.goto("/");
+  if (new URL(page.url()).pathname.startsWith("/login")) return null;
+  const text = await page
+    .locator("header span.hidden")
+    .first()
+    .textContent({ timeout: 8000 })
+    .catch(() => "");
+  const name = (text ?? "").replace(/\(مدير\)/g, "").replace(/\s+/g, " ").trim();
+  return name || null;
+}
 
 export async function login(page: Page, username: string, password: string) {
+  const current = await currentUsername(page);
+  if (current === username) return;
+  if (current) await logout(page);
   await page.goto("/login");
   const user = page.getByLabel("اسم المستخدم");
   const pass = page.getByLabel("كلمة المرور");
@@ -24,7 +42,7 @@ export async function login(page: Page, username: string, password: string) {
   } catch (err) {
     if (!page.url().includes("/login")) throw err;
     const message = (await page.getByRole("alert").textContent().catch(() => "")) ?? "";
-    if (message.includes("محاولات كثيرة")) throw err;
+    if (message.includes("محاولات كثيرة") || page.url().includes("error=rate")) throw err;
     await submitLogin();
     await page.waitForURL((url) => !url.pathname.startsWith("/login"), { timeout: 15000 });
   }

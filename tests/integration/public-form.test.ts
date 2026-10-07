@@ -1,13 +1,25 @@
+import { randomUUID } from "node:crypto";
+import { access, mkdtemp, mkdir, rm, utimes, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { NextRequest } from "next/server";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/db";
 import { AppError } from "@/lib/api";
 import { createPerson, personToInput, updatePerson } from "@/lib/people";
-import { addParent } from "@/lib/relations";
+import { addParent, addSpouse, createChildOf } from "@/lib/relations";
 import { buildTree } from "@/lib/tree-service";
 import { getSettings } from "@/lib/settings";
 import { personCreateSchema, type PersonInput } from "@/lib/validation";
+import { pendingPhotoPath } from "@/lib/photos";
+import { POST as verifyRoute } from "@/app/api/public/form/verify/route";
+import { GET as meRoute } from "@/app/api/public/form/me/route";
+import { POST as submitRoute } from "@/app/api/public/form/submit/route";
+import { POST as photoRoute } from "@/app/api/public/form/photo/route";
 import {
+  attachPendingPhoto,
   getEditRequestDetail,
+  loadFormView,
   resetPublicFormLimits,
   reviewEditRequest,
   submitEditRequest,
@@ -77,8 +89,10 @@ describe("نموذج العائلة على قاعدة الاختبار", () => {
     }
     await expect(verifyIdentity({ nationalId, birthDate: "1992-03-03", motherName: "فاطمة" }, "ip-lock-ok")).rejects.toThrow(/تعذّر التحقق/);
     const logs = await prisma.auditLog.findMany({ where: { action: "قفل التحقق من النموذج" } });
-    expect(logs.length).toBeGreaterThan(0);
+    expect(logs).toHaveLength(1);
     expect(JSON.stringify(logs)).not.toContain(nationalId);
+    await expect(verifyIdentity({ nationalId, birthDate: "1992-03-03", motherName: "فاطمة" }, "ip-lock-again")).rejects.toThrow(/تعذّر التحقق/);
+    expect(await prisma.auditLog.count({ where: { action: "قفل التحقق من النموذج" } })).toBe(1);
   });
 
   it("النموذج المغلق يعيد 403 حتى مع بيانات صحيحة", async () => {
@@ -165,7 +179,266 @@ describe("نموذج العائلة على قاعدة الاختبار", () => {
     expect((await prisma.person.findUniqueOrThrow({ where: { id: child } })).nationalId).toBeNull();
     expect((await prisma.editRequest.findUniqueOrThrow({ where: { id: pending.id } })).status).toBe("PENDING");
   });
+
+  it("اعتمادان متزامنان: أحدهما 409 والابن يُنشأ مرة واحدة", async () => {
+    const person = await createPerson(input({
+      firstName: "خالد", nationalId: "202020202", birthDate: "1970-02-02", motherName: "فاطمة",
+    }), { isBranchRoot: true });
+    const pending = await submitEditRequest(person.id, {
+      newChildren: [{ firstName: "توأم", gender: "MALE", lifeStatus: "ALIVE" }],
+    }, "ip-race", null);
+    const admin = await reviewer();
+    const results = await Promise.allSettled([
+      reviewEditRequest(pending.id, admin.id, { action: "approve" }),
+      reviewEditRequest(pending.id, admin.id, { action: "approve" }),
+    ]);
+    expect(results.filter((item) => item.status === "fulfilled")).toHaveLength(1);
+    const rejected = results.find((item) => item.status === "rejected");
+    expect(rejected && rejected.status === "rejected" && rejected.reason).toBeInstanceOf(AppError);
+    expect((rejected as PromiseRejectedResult).reason.status).toBe(409);
+    expect(await prisma.person.count({ where: { firstName: "توأم" } })).toBe(1);
+  });
+
+  it("يرث الابن اسم الأب والأم والزوجة اسم العائلة", async () => {
+    const person = await createPerson(input({
+      firstName: "أحمد", fatherName: "محمد", familyName: "القاسم",
+      nationalId: "303030303", birthDate: "1972-03-03", motherName: "فاطمة",
+    }), { isBranchRoot: true });
+    const wife = await createPerson(input({ firstName: "مريم", gender: "FEMALE" }));
+    await addSpouse(person.id, wife.id);
+    const pending = await submitEditRequest(person.id, {
+      newChildren: [{ firstName: "كريم", gender: "MALE", lifeStatus: "ALIVE", secondaryParentId: wife.id }],
+      newSpouses: [{ firstName: "سعاد", lifeStatus: "ALIVE" }],
+    }, "ip-names", null);
+    const admin = await reviewer();
+    await reviewEditRequest(pending.id, admin.id, { action: "approve" });
+    const child = await prisma.person.findFirstOrThrow({ where: { firstName: "كريم" } });
+    expect(child.fatherName).toBe("أحمد");
+    expect(child.grandfatherName).toBe("محمد");
+    expect(child.familyName).toBe("القاسم");
+    expect(child.motherName).toBe("مريم");
+    const spouse = await prisma.person.findFirstOrThrow({ where: { firstName: "سعاد" } });
+    expect(spouse.familyName).toBe("القاسم");
+    expect(spouse.fatherName).toBeNull();
+    expect(spouse.grandfatherName).toBeNull();
+  });
+
+  it("يرفض أمًا مزوّرة وتكرار القريب ويبقي هوية القريب كما هي", async () => {
+    const person = await createPerson(input({
+      nationalId: "404040404", birthDate: "1981-04-04", motherName: "فاطمة",
+    }), { isBranchRoot: true });
+    await expect(submitEditRequest(person.id, {
+      newChildren: [{ firstName: "س", gender: "MALE", secondaryParentId: "99999999-9999-4999-8999-999999999999" }],
+    }, "ip-mom", null)).rejects.toThrow(/ليست من أزواج/);
+    const child = await createChildOf(person.id, input({ firstName: "ابن", nationalId: "555444333" }));
+    await expect(submitEditRequest(person.id, {
+      relativesEdits: [
+        { personId: child.id, changes: { city: "غزة" } },
+        { personId: child.id, changes: { city: "رفح" } },
+      ],
+    }, "ip-dup-rel", null)).rejects.toThrow(/تكرار/);
+    const pending = await submitEditRequest(person.id, {
+      relativesEdits: [{ personId: child.id, changes: { nationalId: "999000111", city: "نابلس" } }],
+    }, "ip-keep-id", null);
+    const payload = (await prisma.editRequest.findUniqueOrThrow({ where: { id: pending.id } })).payload as {
+      relativesEdits: { changes: Record<string, string> }[];
+    };
+    expect(payload.relativesEdits[0]?.changes.nationalId).toBeUndefined();
+    expect(payload.relativesEdits[0]?.changes.city).toBe("نابلس");
+    await expect(submitEditRequest(person.id, {
+      self: { birthDate: "2000-01-02", deathDate: "1999-01-01" },
+    }, "ip-dates", null)).rejects.toThrow(/الوفاة/);
+  });
+
+  it("بطاقات الأقارب بلا تاريخ ميلاد ولا اسم أم", async () => {
+    const person = await createPerson(input({
+      nationalId: "606060606", birthDate: "1982-06-06", motherName: "فاطمة",
+    }), { isBranchRoot: true });
+    const child = await createChildOf(person.id, input({
+      firstName: "صغير", birthDate: "2010-05-05", motherName: "كنزيسر", nationalId: "123456789",
+    }));
+    const view = await loadFormView(person.id);
+    const card = view.children.find((item) => item.id === child.id);
+    expect(card).toBeTruthy();
+    expect(card?.birthYear).toBe("2010");
+    expect(card?.nationalIdMasked).toBe("•••• 6789");
+    expect(card?.prefill).not.toHaveProperty("birthDate");
+    expect(card?.prefill).not.toHaveProperty("motherName");
+    const packed = JSON.stringify(card);
+    expect(packed).not.toContain("2010-05-05");
+    expect(packed).not.toContain("كنزيسر");
+  });
+
+  it("عنوان local يصل إلى الحد العام مرة واحدة في التدقيق", async () => {
+    await createPerson(input({ nationalId: "707070707", birthDate: "1983-07-07", motherName: "فاطمة" }), { isBranchRoot: true });
+    for (let i = 0; i < 30; i++) {
+      await expect(verifyIdentity({ nationalId: `L${i}X`, birthDate: "1983-07-07", motherName: "فاطمة" }, "local")).rejects.toThrow(/تعذّر التحقق/);
+    }
+    await expect(verifyIdentity({ nationalId: "LOCKPROBE9988", birthDate: "1983-07-07", motherName: "فاطمة" }, "local")).rejects.toThrow(/تعذّر التحقق/);
+    const logs = await prisma.auditLog.findMany({ where: { action: "قفل التحقق من النموذج" } });
+    expect(logs).toHaveLength(1);
+    expect(JSON.stringify(logs)).not.toContain("LOCKPROBE9988");
+  }, 40_000);
+
+  it("المسارات: نموذج مغلق، جلسة منتهية، وكوكي الجلسة", async () => {
+    await createPerson(input({ nationalId: "808080808", birthDate: "1984-08-08", motherName: "فاطمة" }), { isBranchRoot: true });
+    const opened = await postVerify("808080808");
+    expect(opened.status).toBe(200);
+    const httpCookie = cookieHeader(opened);
+    expect(httpCookie.toLowerCase()).toContain("ft_form=");
+    expect(httpCookie.toLowerCase()).not.toContain("__host-ft_form=");
+    expect(httpCookie.toLowerCase()).toContain("httponly");
+    expect(httpCookie.toLowerCase()).toContain("samesite=strict");
+    expect(httpCookie.toLowerCase()).toContain("path=/");
+    expect(httpCookie.toLowerCase()).not.toContain("secure");
+    const token = cookieValue(opened, "ft_form");
+
+    const secure = await postVerify("808080808", true);
+    expect(secure.status).toBe(200);
+    const httpsCookie = cookieHeader(secure);
+    expect(httpsCookie).toContain("__Host-ft_form=");
+    expect(httpsCookie.toLowerCase()).toContain("httponly");
+    expect(httpsCookie.toLowerCase()).toContain("samesite=strict");
+    expect(httpsCookie.toLowerCase()).toContain("secure");
+
+    await prisma.appSettings.update({ where: { id: 1 }, data: { publicFormEnabled: false } });
+    const me = await meRoute(authedGet(token));
+    const submit = await submitRoute(authedPost("/api/public/form/submit", token, { self: { city: "غزة" } }));
+    const photo = await photoRoute(authedPost("/api/public/form/photo", token, {}));
+    for (const res of [me, submit, photo]) {
+      expect(res.status).toBe(403);
+      expect(await res.json()).toMatchObject({ error: expect.stringMatching(/مغلقة/) });
+    }
+
+    await prisma.appSettings.update({ where: { id: 1 }, data: { publicFormEnabled: true } });
+    await prisma.publicFormSession.updateMany({ data: { expiresAt: new Date(Date.now() - 60_000) } });
+    expect((await meRoute(authedGet(token))).status).toBe(401);
+  });
+
+  it("الإرسال ينهي الجلسة، والرفع بعدها لا يمس الطلب، والملف المفقود يُتخطى", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "ft-form-"));
+    const previous = process.env.STORAGE_DIR;
+    process.env.STORAGE_DIR = dir;
+    try {
+      await createPerson(input({
+        nationalId: "909090909", birthDate: "1986-09-09", motherName: "فاطمة", phone: "0590000000",
+      }), { isBranchRoot: true });
+      const opened = await postVerify("909090909", false, "1986-09-09");
+      const token = cookieValue(opened, "ft_form");
+      const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
+      const body = new FormData();
+      body.set("photo", new File([new Uint8Array(png)], "p.png", { type: "image/png" }));
+      const uploaded = await photoRoute(new NextRequest("http://127.0.0.1/api/public/form/photo", {
+        method: "POST",
+        headers: { origin: "http://127.0.0.1", host: "127.0.0.1", cookie: `ft_form=${token}` },
+        body,
+      }));
+      expect(uploaded.status).toBe(200);
+      const photoUploadId = ((await uploaded.json()) as { photoUploadId: string }).photoUploadId;
+      const submitted = await submitRoute(authedPost("/api/public/form/submit", token, { self: { phone: "0592222222" } }));
+      expect(submitted.status).toBe(201);
+      expect(await prisma.publicFormSession.count()).toBe(0);
+      const again = await photoRoute(new NextRequest("http://127.0.0.1/api/public/form/photo", {
+        method: "POST",
+        headers: { origin: "http://127.0.0.1", host: "127.0.0.1", cookie: `ft_form=${token}` },
+        body,
+      }));
+      expect(again.status).toBe(401);
+      const pending = await prisma.editRequest.findFirstOrThrow({ where: { photoUploadId } });
+      expect(pending.photoUploadId).toBe(photoUploadId);
+      await rm(pendingPhotoPath(photoUploadId), { force: true });
+      await rm(pendingPhotoPath(photoUploadId, true), { force: true });
+      const admin = await reviewer();
+      const reviewed = await reviewEditRequest(pending.id, admin.id, { action: "approve", selfFields: ["phone"], photo: true });
+      expect(reviewed.status).toBe("PARTIAL");
+      expect((await prisma.editRequest.findUniqueOrThrow({ where: { id: pending.id } })).reviewNote).toContain("لم تعد متاحة");
+      expect((await prisma.person.findFirstOrThrow({ where: { nationalId: "909090909" } })).phone).toBe("0592222222");
+
+      const session = await verifyIdentity({ nationalId: "909090909", birthDate: "1986-09-09", motherName: "فاطمة" }, "ip-cap");
+      const row = await prisma.publicFormSession.findFirstOrThrow({ where: { personId: session.view.self.id } });
+      await prisma.publicFormSession.update({ where: { id: row.id }, data: { photoUploads: 10 } });
+      await expect(attachPendingPhoto(row.id, randomUUID())).rejects.toMatchObject({ status: 429 });
+      expect((await prisma.publicFormSession.findUniqueOrThrow({ where: { id: row.id } })).pendingPhotoId).toBeNull();
+    } finally {
+      if (previous === undefined) delete process.env.STORAGE_DIR;
+      else process.env.STORAGE_DIR = previous;
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("تنظيف الصور المعلّقة يُبقي ملف الطلب المعلّق", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "ft-pending-"));
+    const previous = process.env.STORAGE_DIR;
+    process.env.STORAGE_DIR = dir;
+    try {
+      const person = await createPerson(input({
+        nationalId: "101010101", birthDate: "1987-10-10", motherName: "فاطمة", city: null,
+      }), { isBranchRoot: true });
+      const kept = randomUUID();
+      const orphan = randomUUID();
+      await mkdir(path.dirname(pendingPhotoPath(kept)), { recursive: true });
+      await writeFile(pendingPhotoPath(kept), "kept");
+      await writeFile(pendingPhotoPath(orphan), "orphan");
+      const old = new Date(Date.now() - 40 * 24 * 60 * 60 * 1000);
+      await utimes(pendingPhotoPath(kept), old, old);
+      await utimes(pendingPhotoPath(orphan), old, old);
+      await submitEditRequest(person.id, { self: { city: "غزة" } }, "ip-clean", kept);
+      resetPublicFormLimits();
+      await expect(verifyIdentity({ nationalId: "101010101", birthDate: "1987-10-10", motherName: "خطأ" }, "ip-clean-run")).rejects.toThrow(/تعذّر التحقق/);
+      await access(pendingPhotoPath(kept));
+      await expect(access(pendingPhotoPath(orphan))).rejects.toThrow();
+    } finally {
+      if (previous === undefined) delete process.env.STORAGE_DIR;
+      else process.env.STORAGE_DIR = previous;
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
 });
+
+function cookieHeader(res: Response) {
+  const listed = typeof res.headers.getSetCookie === "function" ? res.headers.getSetCookie() : [];
+  return listed.length ? listed.join("; ") : (res.headers.get("set-cookie") ?? "");
+}
+
+function cookieValue(res: Response, name: string) {
+  const header = cookieHeader(res);
+  const part = header.split(";").map((item) => item.trim()).find((item) => item.startsWith(`${name}=`));
+  return decodeURIComponent((part ?? "").slice(name.length + 1));
+}
+
+function postVerify(nationalId: string, secure = false, birthDate = "1984-08-08") {
+  const url = secure ? "https://tree.example/api/public/form/verify" : "http://127.0.0.1/api/public/form/verify";
+  const headers: Record<string, string> = {
+    origin: secure ? "https://tree.example" : "http://127.0.0.1",
+    host: secure ? "tree.example" : "127.0.0.1",
+    "content-type": "application/json",
+  };
+  if (secure) headers["x-forwarded-proto"] = "https";
+  return verifyRoute(new NextRequest(url, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ nationalId, birthDate, motherName: "فاطمة" }),
+  }));
+}
+
+function authedGet(token: string) {
+  return new NextRequest("http://127.0.0.1/api/public/form/me", {
+    headers: { cookie: `ft_form=${token}`, host: "127.0.0.1" },
+  });
+}
+
+function authedPost(pathname: string, token: string, body: unknown) {
+  return new NextRequest(`http://127.0.0.1${pathname}`, {
+    method: "POST",
+    headers: {
+      origin: "http://127.0.0.1",
+      host: "127.0.0.1",
+      "content-type": "application/json",
+      cookie: `ft_form=${token}`,
+    },
+    body: JSON.stringify(body),
+  });
+}
 
 async function createChildOfSafe(parentId: string) {
   const { createChildOf } = await import("@/lib/relations");

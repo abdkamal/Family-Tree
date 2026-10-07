@@ -278,8 +278,16 @@ function InnerTree() {
   // روابط إدارة البيانات ونتائج البحث تستعمل نفس مسار التنقل ولا تغيّر أي بيانات.
   useEffect(() => {
     if (!data || urlNavigationDone.current) return;
-    const id = new URLSearchParams(window.location.search).get("person");
-    if (id) { urlNavigationDone.current = true; focusOn(id, true); }
+    const params = new URLSearchParams(window.location.search);
+    const drawerId = params.get("drawer");
+    const id = params.get("person");
+    if (drawerId) {
+      urlNavigationDone.current = true;
+      setSelectedId(drawerId);
+    } else if (id) {
+      urlNavigationDone.current = true;
+      focusOn(id, true);
+    }
   // focusOn يعتمد على البيانات المحمّلة؛ نريد التنفيذ مرة واحدة فقط للرابط الأولي.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data]);

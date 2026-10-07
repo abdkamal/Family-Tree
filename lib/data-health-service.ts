@@ -1,11 +1,12 @@
 // تحميل الفحص من القاعدة، والتخزين المؤقت، والإصلاح الموجَّه.
+import { Prisma } from "@prisma/client";
 import { prisma } from "./db";
 import { AppError } from "./api";
 import { toISODate } from "./age";
 import { createPerson, type Db } from "./people";
 import { personCreateSchema } from "./validation";
-import { detachToBranchRoot } from "./tree-attach";
 import { createRepairSafetyBackup } from "./database-backup";
+import { DatabaseBackupError } from "./database-backup-format";
 import { recordAudit } from "./audit";
 import {
   dataFingerprint,
@@ -111,6 +112,7 @@ export interface RepairPreview {
   fingerprint: string;
   count: number;
   people: { id: string; fullName: string }[];
+  note: string | null;
 }
 
 export async function previewHealthRepair(scope: RepairScope, db: Db = prisma): Promise<RepairPreview> {
@@ -124,7 +126,7 @@ export async function previewHealthRepair(scope: RepairScope, db: Db = prisma): 
     }
     throw error;
   }
-  return { fingerprint: dataFingerprint(input), count: plan.people.length, people: plan.people };
+  return { fingerprint: dataFingerprint(input), count: plan.people.length, people: plan.people, note: plan.note };
 }
 
 export async function applyHealthRepair(
@@ -151,9 +153,15 @@ export async function applyHealthRepair(
     return { backupName: null, applied: 0, people: [] };
   }
 
-  const safety = await createRepairSafetyBackup();
+  let safety: { name: string };
   try {
-    await prisma.$transaction(async (tx) => {
+    safety = await createRepairSafetyBackup();
+  } catch (error) {
+    if (error instanceof DatabaseBackupError) throw new AppError(error.message, error.status);
+    throw error;
+  }
+  try {
+    await (db as typeof prisma).$transaction(async (tx) => {
       const current = await loadHealthInput(tx);
       if (dataFingerprint(current) !== fingerprint) {
         throw new AppError(
@@ -162,10 +170,23 @@ export async function applyHealthRepair(
         );
       }
       const again = planHealthRepair(current, scope);
-      for (const id of again.promoteIds) await detachToBranchRoot(tx, id);
+      if (again.promoteIds.length === 0) return;
+      const locked = Prisma.join(again.promoteIds.map((id) => Prisma.sql`${id}::uuid`));
+      await tx.$queryRaw(Prisma.sql`SELECT id FROM "Person" WHERE id IN (${locked}) FOR UPDATE`);
+      await tx.person.updateMany({
+        where: { id: { in: again.promoteIds } },
+        data: again.clearTreeParent
+          ? { isBranchRoot: true, treeParentId: null }
+          : { isBranchRoot: true },
+      });
+    }, {
+      timeout: 60_000,
+      maxWait: 10_000,
+      isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead,
     });
   } catch (error) {
     if (error instanceof AppError) throw error;
+    if (error instanceof DatabaseBackupError) throw new AppError(error.message, error.status);
     throw new AppError(`تعذّر الإصلاح. نسخة الأمان ${safety.name} ما زالت محفوظة.`, 500);
   }
 
@@ -176,7 +197,7 @@ export async function applyHealthRepair(
     summary: `إظهار ${plan.promoteIds.length} كجذر فرع بعد نسخة أمان`,
     metadata: { count: plan.promoteIds.length, code: scope.code, backupName: safety.name },
   });
-  await scanAndCache();
+  await scanAndCache(db);
   return { backupName: safety.name, applied: plan.promoteIds.length, people: plan.people };
 }
 

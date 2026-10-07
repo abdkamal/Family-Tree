@@ -2,7 +2,7 @@
 import { createHash } from "node:crypto";
 import { normalizeArabicName } from "./arabic";
 import { normalizeNamePart } from "./names";
-import { reachabilityMap, type TreePosition } from "./tree-attach";
+import { usesLegacyFallback, visibleInTree } from "./tree-repair";
 
 export type HealthSeverity = "ERROR" | "WARNING" | "INFO";
 
@@ -79,46 +79,39 @@ export interface RepairScope {
 
 const ACTIONS = {
   UNREACHABLE_BRANCH: "إظهار كفرع مستقل بعد أخذ نسخة احتياطية. لا يُنشأ أب ولا يُدمج أحد.",
-  SPOUSE_OUTSIDE: "لا إجراء — خارج الرسم عمدًا.",
+  SPOUSE_OUTSIDE: "لا إجراء. هؤلاء بلا موضع في الشجرة ولا أبناء شجريين، فهم خارج الرسم عمدًا.",
   TREE_CYCLE: "راجع سلسلة الأب الشجري يدويًا. لا إصلاح تلقائي للدوائر.",
   LINEAGE_CYCLE: "راجع روابط الأب والأم يدويًا. لا إصلاح تلقائي للدوائر.",
   ROLE_GENDER_MISMATCH: "صحّح جنس الوالد أو نوع الرابط من بطاقة الشخص. لا إصلاح تلقائي.",
-  ROOT_INVALID: "إظهار الجذر كفرع مستقل، أو اختر جذرًا صالحًا من الإعدادات.",
+  ROOT_INVALID: "تعليم الجذر كجذر فرع دون مسح أبيه الشجري، أو اختر جذرًا صالحًا من الإعدادات.",
   TREE_LINEAGE_MISMATCH: "راجع الأب الشجري مقابل روابط النسب. لا دمج تلقائي.",
   DUPLICATE_CANDIDATE: "راجع التطابق يدويًا. لا دمج تلقائي.",
   MISSING_FORM_KEYS: "أكمل رقم الهوية وتاريخ الميلاد واسم الأم ليتمكنوا من نموذج العائلة.",
 } as const;
 
-function position(person: HealthPerson): TreePosition {
-  return {
-    isBranchRoot: person.isBranchRoot,
-    treeParentId: person.treeParentId,
-    isArchived: person.isArchived,
-  };
-}
-
 function treeCycles(people: HealthPerson[]): string[][] {
-  const byId = new Map(people.map((person) => [person.id, person]));
+  const parentOf = new Map(people.map((person) => [person.id, person.treeParentId]));
   const color = new Map<string, 0 | 1 | 2>();
   const cycles: string[][] = [];
-
-  function walk(id: string, stack: string[]) {
-    color.set(id, 1);
-    stack.push(id);
-    const parent = byId.get(id)?.treeParentId;
-    if (parent && byId.has(parent)) {
+  for (const person of people) {
+    if ((color.get(person.id) ?? 0) !== 0) continue;
+    const stack: string[] = [];
+    let cur: string | undefined = person.id;
+    while (cur && (color.get(cur) ?? 0) === 0) {
+      color.set(cur, 1);
+      stack.push(cur);
+      const parent = parentOf.get(cur);
+      if (!parent || !parentOf.has(parent)) break;
       const state = color.get(parent) ?? 0;
       if (state === 1) {
         const at = stack.indexOf(parent);
         if (at >= 0) cycles.push(stack.slice(at));
-      } else if (state === 0) walk(parent, stack);
+        break;
+      }
+      if (state === 2) break;
+      cur = parent;
     }
-    stack.pop();
-    color.set(id, 2);
-  }
-
-  for (const person of people) {
-    if ((color.get(person.id) ?? 0) === 0) walk(person.id, []);
+    for (const id of stack) color.set(id, 2);
   }
   return cycles;
 }
@@ -133,23 +126,33 @@ function lineageCycles(links: HealthLink[], active: Set<string>): string[][] {
   }
   const color = new Map<string, 0 | 1 | 2>();
   const cycles: string[][] = [];
-
-  function walk(id: string, stack: string[]) {
-    color.set(id, 1);
-    stack.push(id);
-    for (const parent of parentsOf.get(id) ?? []) {
+  for (const start of active) {
+    if ((color.get(start) ?? 0) !== 0) continue;
+    const path: string[] = [start];
+    const stack: { id: string; next: number }[] = [{ id: start, next: 0 }];
+    color.set(start, 1);
+    while (stack.length) {
+      const frame = stack[stack.length - 1]!;
+      const parents = parentsOf.get(frame.id) ?? [];
+      if (frame.next >= parents.length) {
+        color.set(frame.id, 2);
+        path.pop();
+        stack.pop();
+        continue;
+      }
+      const parent = parents[frame.next++]!;
       const state = color.get(parent) ?? 0;
       if (state === 1) {
-        const at = stack.indexOf(parent);
-        if (at >= 0) cycles.push(stack.slice(at));
-      } else if (state === 0) walk(parent, stack);
+        const at = path.indexOf(parent);
+        if (at >= 0) cycles.push(path.slice(at));
+        continue;
+      }
+      if (state === 0) {
+        color.set(parent, 1);
+        path.push(parent);
+        stack.push({ id: parent, next: 0 });
+      }
     }
-    stack.pop();
-    color.set(id, 2);
-  }
-
-  for (const id of active) {
-    if ((color.get(id) ?? 0) === 0) walk(id, []);
   }
   return cycles;
 }
@@ -195,22 +198,11 @@ export function scanDataHealth(input: HealthInput): HealthReport {
   const people = input.people.filter((person) => !person.isArchived);
   const byId = new Map(people.map((person) => [person.id, person]));
   const active = new Set(people.map((person) => person.id));
-  const get = (id: string) => {
-    const person = byId.get(id);
-    return person ? position(person) : undefined;
-  };
-  const reachable = reachabilityMap(active, get, input.rootPersonId);
+  const visible = visibleInTree(people, input.rootPersonId);
 
-  const childOf = new Set<string>();
   const recordedParents = new Set<string>();
   for (const link of input.parentLinks) {
-    childOf.add(link.childId);
     recordedParents.add(`${link.parentId}>${link.childId}`);
-  }
-  const spouses = new Set<string>();
-  for (const spouse of input.spouses) {
-    spouses.add(spouse.personAId);
-    spouses.add(spouse.personBId);
   }
 
   const cycleMembers = new Set<string>();
@@ -276,23 +268,35 @@ export function scanDataHealth(input: HealthInput): HealthReport {
     }
   }
 
+  const hasTreeChildren = new Set<string>();
+  for (const person of people) {
+    if (person.treeParentId) hasTreeChildren.add(person.treeParentId);
+  }
   const unreachable = new Set<string>();
   const outside: string[] = [];
+  const heads: string[] = [];
   for (const person of people) {
-    if (reachable.get(person.id)) continue;
-    if (cycleMembers.has(person.id)) continue;
-    if (spouses.has(person.id) && !childOf.has(person.id)) {
-      outside.push(person.id);
+    if (visible.has(person.id) || cycleMembers.has(person.id)) continue;
+    if (person.treeParentId) {
+      const parent = byId.get(person.treeParentId);
+      // رأس السلسلة المكسورة فقط: أبوه مؤرشف أو مفقود. المتزوج هنا يُصلح هو لا أبناؤه.
+      if (!parent || parent.isArchived) heads.push(person.id);
+      unreachable.add(person.id);
       continue;
     }
-    unreachable.add(person.id);
+    if (hasTreeChildren.has(person.id)) {
+      heads.push(person.id);
+      unreachable.add(person.id);
+      continue;
+    }
+    outside.push(person.id);
   }
   if (outside.length) {
     issues.push({
       code: "SPOUSE_OUTSIDE",
       severity: "INFO",
       personIds: outside,
-      message: `${outside.length} خارج الرسم عمدًا (زوج بلا رابط ابن).`,
+      message: `${outside.length} خارج الرسم عمدًا (بلا موضع في الشجرة ولا أبناء).`,
       action: ACTIONS.SPOUSE_OUTSIDE,
       repairable: false,
     });
@@ -305,10 +309,6 @@ export function scanDataHealth(input: HealthInput): HealthReport {
     list.push(person.id);
     childrenByParent.set(person.treeParentId, list);
   }
-  const heads = [...unreachable].filter((id) => {
-    const parent = byId.get(id)?.treeParentId;
-    return !parent || !unreachable.has(parent);
-  });
   for (const head of heads) {
     const personIds: string[] = [];
     const stack = [head];
@@ -393,14 +393,22 @@ export function scanDataHealth(input: HealthInput): HealthReport {
   };
 }
 
+export interface HealthRepairPlan {
+  promoteIds: string[];
+  /** للجذر الأساسي: لا نمسح treeParentId. لباقي الإصلاح نفصله ليصبح جذر فرع. */
+  clearTreeParent: boolean;
+  people: { id: string; fullName: string }[];
+  note: string | null;
+}
+
 /** من سيُرقّى إلى جذر فرع، ومن سيصبح ظاهرًا بعد ذلك. لا يغيّر روابط النسب. */
-export function planHealthRepair(
-  input: HealthInput,
-  scope: RepairScope,
-): { promoteIds: string[]; people: { id: string; fullName: string }[] } {
+export function planHealthRepair(input: HealthInput, scope: RepairScope): HealthRepairPlan {
   const report = scanDataHealth(input);
-  const byId = new Map(input.people.filter((person) => !person.isArchived).map((person) => [person.id, person]));
+  const active = input.people.filter((person) => !person.isArchived);
+  const byId = new Map(active.map((person) => [person.id, person]));
   let promoteIds: string[] = [];
+  let note: string | null = null;
+  const clearTreeParent = scope.code !== "ROOT_INVALID";
 
   if (scope.code === "ROOT_INVALID") {
     const issue = report.issues.find((item) => item.code === "ROOT_INVALID" && item.repairable);
@@ -409,36 +417,38 @@ export function planHealthRepair(
       throw new Error("ROOT_NOT_REPAIRABLE");
     }
     promoteIds = [root.id];
+    note = "سيُعلَّم الجذر كجذر فرع فقط، ويبقى أبوه الشجري كما هو.";
   } else {
     const branches = report.issues.filter((item) => item.code === "UNREACHABLE_BRANCH" && item.repairable);
     const selected = scope.all
       ? branches
       : branches.filter((item) => item.personIds[0] === scope.personId || item.personIds.includes(scope.personId ?? ""));
     promoteIds = selected.map((item) => item.personIds[0]!).filter(Boolean);
+    if (promoteIds.length && usesLegacyFallback(active, input.rootPersonId)) {
+      const seeds = active.filter((person) => !person.treeParentId).map((person) => person.id);
+      promoteIds = [...new Set([...promoteIds, ...seeds])];
+      note = "لا توجد جذور فروع. سيُعلَّم كل من يظهر اليوم كبداية شجرة حتى لا يختفي أحد.";
+    }
   }
 
   const overrides = new Set(promoteIds);
-  const get = (id: string): TreePosition | undefined => {
-    const person = byId.get(id);
-    if (!person) return undefined;
-    if (overrides.has(id)) return { isBranchRoot: true, treeParentId: null, isArchived: false };
-    return position(person);
-  };
-  const before = reachabilityMap(byId.keys(), (id) => {
-    const person = byId.get(id);
-    return person ? position(person) : undefined;
-  }, input.rootPersonId);
-  const after = reachabilityMap(byId.keys(), get, input.rootPersonId);
+  const before = visibleInTree(active, input.rootPersonId);
+  const afterPeople = active.map((person) =>
+    overrides.has(person.id)
+      ? { ...person, isBranchRoot: true, treeParentId: clearTreeParent ? null : person.treeParentId }
+      : person,
+  );
+  const after = visibleInTree(afterPeople, input.rootPersonId);
   const seen = new Set<string>();
   const people: { id: string; fullName: string }[] = [];
   for (const id of [...promoteIds, ...byId.keys()]) {
     if (seen.has(id)) continue;
     const person = byId.get(id);
     if (!person) continue;
-    const shown = overrides.has(id) || (!before.get(id) && after.get(id));
+    const shown = overrides.has(id) || (!before.has(id) && after.has(id));
     if (!shown) continue;
     seen.add(id);
     people.push({ id, fullName: person.fullName });
   }
-  return { promoteIds, people };
+  return { promoteIds, clearTreeParent, people, note };
 }

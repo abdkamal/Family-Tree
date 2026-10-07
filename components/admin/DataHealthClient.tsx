@@ -25,6 +25,7 @@ interface Preview {
   fingerprint: string;
   count: number;
   people: { id: string; fullName: string }[];
+  note: string | null;
   scope: { code: "UNREACHABLE_BRANCH" | "ROOT_INVALID"; personId?: string; all?: boolean };
 }
 
@@ -41,6 +42,53 @@ const CODE_LABEL: Record<HealthIssue["code"], string> = {
 };
 
 const SEVERITY_LABEL = { ERROR: "أخطاء", WARNING: "تنبيهات", INFO: "ملاحظات" };
+const LIST_CAP = 50;
+
+function NameList({ people }: { people: { id: string; fullName: string }[] }) {
+  const [expanded, setExpanded] = useState(false);
+  const shown = expanded ? people : people.slice(0, LIST_CAP);
+  return (
+    <ul className="max-h-64 space-y-1 overflow-y-auto">
+      {shown.map((person) => (
+        <li key={person.id} className="text-sm">{person.fullName}</li>
+      ))}
+      {!expanded && people.length > LIST_CAP && (
+        <li>
+          <button type="button" className="min-h-11 text-sm text-brand-700 underline" onClick={() => setExpanded(true)}>
+            عرض المزيد ({people.length - LIST_CAP})
+          </button>
+        </li>
+      )}
+    </ul>
+  );
+}
+
+function PersonLinks({ issue }: { issue: IssueView }) {
+  const [expanded, setExpanded] = useState(false);
+  const direct = issue.code === "UNREACHABLE_BRANCH" || issue.code === "SPOUSE_OUTSIDE";
+  const shown = expanded ? issue.people : issue.people.slice(0, LIST_CAP);
+  return (
+    <ul className="mt-2 space-y-1">
+      {shown.map((person) => (
+        <li key={person.id}>
+          <Link
+            href={direct ? `/?drawer=${person.id}` : `/?person=${person.id}`}
+            className="text-sm text-brand-700 underline-offset-2 hover:underline"
+          >
+            {person.fullName}
+          </Link>
+        </li>
+      ))}
+      {!expanded && issue.people.length > LIST_CAP && (
+        <li>
+          <button type="button" className="min-h-11 text-sm text-brand-700 underline" onClick={() => setExpanded(true)}>
+            عرض المزيد ({issue.people.length - LIST_CAP})
+          </button>
+        </li>
+      )}
+    </ul>
+  );
+}
 
 export function DataHealthClient() {
   const [report, setReport] = useState<Report | null>(null);
@@ -177,15 +225,7 @@ export function DataHealthClient() {
                   {issue.code === "MISSING_FORM_KEYS" ? (
                     <p className="mt-2 text-sm font-medium">{issue.count} شخص</p>
                   ) : (
-                    <ul className="mt-2 space-y-1">
-                      {issue.people.map((person) => (
-                        <li key={person.id}>
-                          <Link href={`/?person=${person.id}`} className="text-sm text-brand-700 underline-offset-2 hover:underline">
-                            {person.fullName}
-                          </Link>
-                        </li>
-                      ))}
-                    </ul>
+                    <PersonLinks issue={issue} />
                   )}
                   {issue.repairable && (
                     <Button
@@ -216,11 +256,8 @@ export function DataHealthClient() {
             <p className="text-sm">
               سيظهر {preview.count} شخصًا في الشجرة. لا يُنشأ أب ولا يُدمج سجل، وبعد التأكيد تُحفظ نسخة أمان.
             </p>
-            <ul className="max-h-64 space-y-1 overflow-y-auto">
-              {preview.people.map((person) => (
-                <li key={person.id} className="text-sm">{person.fullName}</li>
-              ))}
-            </ul>
+            {preview.note && <p className="text-sm text-[var(--text-muted)]">{preview.note}</p>}
+            <NameList people={preview.people} />
             <div className="flex flex-wrap justify-end gap-2">
               <Button className="min-h-11" variant="secondary" disabled={busy} onClick={() => setPreview(null)}>
                 إلغاء

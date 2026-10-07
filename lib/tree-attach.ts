@@ -42,27 +42,43 @@ export function reachabilityMap(
   rootPersonId: string | null = null,
 ): Map<string, boolean> {
   const memo = new Map<string, boolean>();
-  const visiting = new Set<string>();
 
-  function walk(id: string): boolean {
-    const cached = memo.get(id);
+  function resolve(start: string): boolean {
+    const cached = memo.get(start);
     if (cached !== undefined) return cached;
-    if (visiting.has(id)) return false;
-    visiting.add(id);
-    const person = get(id);
+    const chain: string[] = [];
+    const seen = new Set<string>();
+    let cur: string | null = start;
     let result = false;
-    if (person && !person.isArchived && (person.isBranchRoot || id === rootPersonId)) {
-      result = true;
-    } else if (person && !person.isArchived && person.treeParentId) {
-      result = walk(person.treeParentId);
+    while (cur) {
+      const known = memo.get(cur);
+      if (known !== undefined) {
+        result = known;
+        break;
+      }
+      if (seen.has(cur)) {
+        result = false;
+        break;
+      }
+      seen.add(cur);
+      chain.push(cur);
+      const person = get(cur);
+      if (!person || person.isArchived) {
+        result = false;
+        break;
+      }
+      if (person.isBranchRoot || cur === rootPersonId) {
+        result = true;
+        break;
+      }
+      cur = person.treeParentId;
     }
-    visiting.delete(id);
-    memo.set(id, result);
+    for (const id of chain) memo.set(id, result);
     return result;
   }
 
   const out = new Map<string, boolean>();
-  for (const id of ids) out.set(id, walk(id));
+  for (const id of ids) out.set(id, resolve(id));
   return out;
 }
 

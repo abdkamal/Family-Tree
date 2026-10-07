@@ -1,5 +1,4 @@
-// منطق نقي لإصلاح الأشخاص المخفيين من الشجرة (يستخدمه scripts/repair-orphans.ts).
-import { isReachableInMap } from "./tree-attach";
+// منطق نقي لإصلاح الأشخاص المخفيين من الشجرة (يستخدمه scripts/repair-orphans.ts وفحص صحة البيانات).
 
 export interface RepairPerson {
   id: string;
@@ -28,6 +27,45 @@ export interface RepairPlan {
  * ويرقّي الجذر الأساسي إن لم يكن isBranchRoot (buildTree يراه بذرة، لكن بقية الشيفرة تفحص العلم).
  * مع includeUnattached يرقّي أيضًا من لا أب شجري له ولا أبناء.
  */
+export interface TreeMember {
+  id: string;
+  isArchived: boolean;
+  isBranchRoot: boolean;
+  treeParentId: string | null;
+}
+
+/**
+ * من يظهر في buildTree: جذور الفروع (والجذر الأساسي) وذريتهم.
+ * إن لم يوجد أي جذر ولا rootPersonId، كل من بلا أب شجري بذرة (التوافق القديم).
+ */
+export function visibleInTree(people: TreeMember[], rootPersonId: string | null): Set<string> {
+  const active = people.filter((person) => !person.isArchived);
+  const activeIds = new Set(active.map((person) => person.id));
+  const branchRoots = active.filter((person) => person.isBranchRoot || person.id === rootPersonId);
+  const seeds = branchRoots.length > 0 ? branchRoots : active.filter((person) => !person.treeParentId);
+  const children = new Map<string, string[]>();
+  for (const person of active) {
+    if (!person.treeParentId || !activeIds.has(person.treeParentId)) continue;
+    const list = children.get(person.treeParentId) ?? [];
+    list.push(person.id);
+    children.set(person.treeParentId, list);
+  }
+  const forest = new Set<string>();
+  const stack = seeds.map((seed) => seed.id);
+  while (stack.length) {
+    const cur = stack.pop()!;
+    if (forest.has(cur) || !activeIds.has(cur)) continue;
+    forest.add(cur);
+    for (const child of children.get(cur) ?? []) stack.push(child);
+  }
+  return forest;
+}
+
+/** لا جذور فروع ولا جذر أساسي: الشجرة كلها على بذور «بلا أب شجري». */
+export function usesLegacyFallback(people: TreeMember[], rootPersonId: string | null): boolean {
+  return !people.some((person) => !person.isArchived && (person.isBranchRoot || person.id === rootPersonId));
+}
+
 export function planOrphanRepair(
   people: RepairPerson[],
   opts: { includeUnattached?: boolean; rootPersonId?: string | null } = {},
@@ -38,6 +76,7 @@ export function planOrphanRepair(
   for (const p of people) {
     if (!p.isArchived && p.treeParentId) hasTreeChildren.add(p.treeParentId);
   }
+  const visible = visibleInTree(people, rootPersonId);
   const plan: RepairPlan = { promote: [], unattached: [], cycles: [] };
 
   const root = rootPersonId ? byId.get(rootPersonId) : undefined;
@@ -51,7 +90,7 @@ export function planOrphanRepair(
 
   for (const p of people) {
     if (p.isArchived || p.id === root?.id) continue;
-    if (isReachableInMap(p.id, (id) => byId.get(id), rootPersonId)) continue;
+    if (visible.has(p.id)) continue;
     if (p.treeParentId) {
       const parent = byId.get(p.treeParentId);
       if (!parent || parent.isArchived) {

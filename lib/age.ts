@@ -13,17 +13,43 @@ function toYMD(value: Date | string): { y: number; m: number; d: number } {
   };
 }
 
+export function isLeapYear(year: number): boolean {
+  return year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+}
+
+/**
+ * تاريخ "اليوم" في منطقة زمنية معيّنة كـ Date-only (منتصف ليل UTC لذلك اليوم المحلي).
+ * يمنع انزياح اليوم قرب منتصف الليل عند الاعتماد على UTC فقط.
+ */
+export function todayInTimezone(timeZone: string, now: Date = new Date()): Date {
+  try {
+    const parts = new Intl.DateTimeFormat("en-CA", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).formatToParts(now);
+    const get = (t: string) => Number(parts.find((p) => p.type === t)?.value);
+    const y = get("year"), m = get("month"), d = get("day");
+    if (y && m && d) return new Date(Date.UTC(y, m - 1, d));
+  } catch {
+    // منطقة غير صالحة: نرجع إلى UTC
+  }
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+}
+
 /**
  * يحسب عدد السنوات الكاملة بين تاريخين.
  * يتعامل مع 29 فبراير: من وُلد في 29/2 يُحسب عيد ميلاده في 28/2 في السنوات
- * غير الكبيسة (يبلغ عامًا جديدًا في آخر يوم فبراير).
+ * غير الكبيسة (يبلغ عامًا جديدًا في آخر يوم فبراير) — نفس قاعدة أعياد الميلاد.
  */
 export function yearsBetween(from: Date | string, to: Date | string): number {
   const a = toYMD(from);
   const b = toYMD(to);
   let years = b.y - a.y;
+  const birthdayDay = a.m === 1 && a.d === 29 && !isLeapYear(b.y) ? 28 : a.d;
   // هل مرّ عيد الميلاد هذا العام؟
-  const hadBirthday = b.m > a.m || (b.m === a.m && b.d >= a.d);
+  const hadBirthday = b.m > a.m || (b.m === a.m && b.d >= birthdayDay);
   if (!hadBirthday) years -= 1;
   return years;
 }

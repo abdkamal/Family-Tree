@@ -4,8 +4,20 @@
  * وندمج فيه النسخة الأحدث (نقل الهوية/الميلاد/الجوال + إعادة ربط الأبناء + treeParent) ثم نحذفها.
  * بعدها نعيد ربط الأشخاص المستوردين المستقلين الذين صار لهم أب فريد.
  * DRY=1 للتشغيل التجريبي (تراجع).
+ *
+ * ⚠️ خطِر: يدمج أشخاصًا بمجرّد تطابق ثلاثة أسماء (الاسم|الأب|الجد) ويحذف الأحدث نهائيًا،
+ * وقد يدمج أشخاصًا مختلفين فعلًا. لا يعمل بلا --i-understand. شغّله DRY=1 أولًا وراجع
+ * الناتج، وخذ نسخة احتياطية قبل أي تشغيل فعلي.
  */
 import { prisma } from "../lib/db";
+
+if (!process.argv.includes("--i-understand")) {
+  console.error(
+    "تم الرفض: هذا السكربت يحذف أشخاصًا نهائيًا بعد دمجهم بمطابقة الأسماء فقط.\n" +
+      "راجع الهيكل أعلى الملف، شغّله DRY=1 أولًا، ثم أضف --i-understand إن كنت متأكدًا.",
+  );
+  process.exit(1);
+}
 
 const DRY = process.env.DRY === "1";
 function norm(s: string | null | undefined): string {
@@ -36,7 +48,8 @@ async function main() {
       // 1) مجموعات التكرار
       const groups = new Map<string, typeof all>();
       for (const p of all) {
-        const k = key3(p.firstName, p.fatherName, p.grandfatherName);
+        // الجنس ضمن المفتاح: لا ندمج ذكرًا بأنثى (يقلب دور الأب/الأم)
+        const k = `${p.gender}|${key3(p.firstName, p.fatherName, p.grandfatherName)}`;
         if (!groups.has(k)) groups.set(k, []);
         groups.get(k)!.push(p);
       }
@@ -70,6 +83,11 @@ async function main() {
           // أبناء المكرّرة (كأب) → الأصل
           const childLinks = await tx.parentChild.findMany({ where: { parentId: dup.id } });
           for (const l of childLinks) {
+            // الأصل ابن للمكرّرة: نقل الرابط يجعله أبًا لنفسه — نحذف الرابط
+            if (l.childId === keeper.id) {
+              await tx.parentChild.delete({ where: { id: l.id } });
+              continue;
+            }
             const clash = await tx.parentChild.findFirst({
               where: {
                 OR: [
@@ -81,9 +99,19 @@ async function main() {
             if (clash) await tx.parentChild.delete({ where: { id: l.id } });
             else await tx.parentChild.update({ where: { id: l.id }, data: { parentId: keeper.id } });
           }
-          // من كان أبوه الشجري = المكرّرة → الأصل
+          // الأصل نفسه تحت المكرّرة شجريًا: يرث موضعها بدل أن يشير إلى نفسه
+          const keeperNow = await tx.person.findUnique({ where: { id: keeper.id } });
+          if (keeperNow?.treeParentId === dup.id) {
+            await tx.person.update({
+              where: { id: keeper.id },
+              data: dup.treeParentId && dup.treeParentId !== keeper.id
+                ? { treeParentId: dup.treeParentId, isBranchRoot: false }
+                : { treeParentId: null, isBranchRoot: true },
+            });
+          }
+          // من كان أبوه الشجري = المكرّرة → الأصل (عدا الأصل نفسه)
           await tx.person.updateMany({
-            where: { treeParentId: dup.id },
+            where: { treeParentId: dup.id, id: { not: keeper.id } },
             data: { treeParentId: keeper.id },
           });
           // حذف المكرّرة (بقية علاقاتها تُحذف Cascade)
@@ -97,6 +125,7 @@ async function main() {
       const after = await tx.person.findMany();
       const fatherIndex = new Map<string, string[]>();
       for (const p of after) {
+        if (p.gender !== "MALE") continue; // الأب ذكر فقط (لا نربط أنثى بدور أب)
         const kk = key2(p.firstName, p.fatherName);
         if (!fatherIndex.has(kk)) fatherIndex.set(kk, []);
         fatherIndex.get(kk)!.push(p.id);

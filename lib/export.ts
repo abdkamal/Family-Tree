@@ -1,14 +1,15 @@
 import ExcelJS from "exceljs";
 import { prisma } from "./db";
 import { buildTree } from "./tree-service";
-import { matchesFilters, type FilterCriteria } from "./filters";
-import { yearsBetween, formatDateAr } from "./age";
+import { matchesFilters, type FilterCriteria, type FilterablePerson } from "./filters";
+import { yearsBetween, formatDateAr, todayInTimezone } from "./age";
 import { genderLabel } from "./labels";
 import { parseDateOnly } from "./people";
 import { educationLabel, matchingEducationLevels, type EducationLevelValue } from "./education";
 import type { Prisma } from "@prisma/client";
 import { compactArabicSearch } from "./arabic";
 import { csvCell } from "./csv";
+import { getAppToday } from "./settings";
 
 export interface ExportFilters {
   query?: string;
@@ -24,6 +25,8 @@ export interface ExportFilters {
   neighborhood?: string[];
   countryScope?: "all" | "inside" | "outside" | "unknown";
   includeUnknownAge?: boolean;
+  /** يشمل غير المؤرشفين الذين لا يظهرون في الشجرة (أزواج/أصهار). */
+  includeOutsideTree?: boolean;
   asOf?: string | null; // YYYY-MM-DD
 }
 
@@ -91,9 +94,9 @@ const COLUMN_LABELS: Record<string, string> = {
   motherRel: "الأم المسجلة",
 };
 
-function refDate(asOf?: string | null): Date {
+function refDate(asOf: string | null | undefined, today: Date): Date {
   const d = parseDateOnly(asOf ?? null);
-  return d ?? new Date();
+  return d ?? today;
 }
 
 /** العمر الفعّال عند التاريخ المرجعي (عمر الوفاة للمتوفى). */
@@ -113,9 +116,24 @@ function ageAt(
 
 /** يجمع الأشخاص المطابقين للفلاتر — بنفس مجموعة الشجرة ومنطق الفلاتر في الواجهة. */
 export async function collectMatching(filters: ExportFilters): Promise<Row[]> {
-  const ref = refDate(filters.asOf);
-  const tree = await buildTree();
   const settings = await prisma.appSettings.findUnique({ where: { id: 1 } });
+  const ref = refDate(filters.asOf, todayInTimezone(settings?.timezone ?? "Asia/Gaza"));
+  const tree = await buildTree();
+  let candidates: (FilterablePerson & { id: string })[] = tree.nodes;
+  if (filters.includeOutsideTree) {
+    // أشخاص غير مؤرشفين خارج الشجرة (أزواج وأصهار) بعد أشخاص الشجرة
+    const inTree = new Set(tree.nodes.map((n) => n.id));
+    const outside = await prisma.person.findMany({
+      where: { isArchived: false, id: { notIn: [...inTree] } },
+      orderBy: { fullName: "asc" },
+      select: {
+        id: true, gender: true, birthDate: true, lifeStatus: true, deathDate: true,
+        residence: true, country: true, districtRegion: true, governorate: true,
+        city: true, neighborhood: true,
+      },
+    });
+    candidates = [...tree.nodes, ...outside];
+  }
   const criteria: FilterCriteria = {
     gender: filters.gender ?? null,
     minAge: filters.minAge ?? null,
@@ -133,7 +151,7 @@ export async function collectMatching(filters: ExportFilters): Promise<Row[]> {
     now: ref,
   };
 
-  const matchIds = tree.nodes
+  const matchIds = candidates
     .filter((n) =>
       matchesFilters(
         {
@@ -263,6 +281,7 @@ function filtersSummary(filters: ExportFilters): string[] {
   if (filters.maxAge != null) s.push(`العمر إلى: ${filters.maxAge}`);
   if (filters.residence) s.push(`الإقامة: ${filters.residence}`);
   if (filters.includeUnknownAge) s.push("يشمل مجهولي العمر");
+  if (filters.includeOutsideTree) s.push("يشمل الأشخاص خارج الشجرة");
   return s;
 }
 
@@ -314,7 +333,7 @@ export async function generateXlsx(
     views: [{ rightToLeft: true }],
   });
   info.columns = [{ width: 22 }, { width: 40 }];
-  const ref = refDate(filters.asOf);
+  const ref = refDate(filters.asOf, await getAppToday());
   info.addRow(["عدد النتائج", rows.length]);
   info.addRow(["التاريخ المرجعي للعمر", formatDateAr(ref) ?? ""]);
   const summary = filtersSummary(filters);

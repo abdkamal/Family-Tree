@@ -2,6 +2,7 @@ import { prisma } from "./db";
 import { AppError } from "./api";
 import { deletePhoto } from "./photos";
 import { setRootPerson } from "./settings";
+import { recomputeKunyaFor } from "./kunya-service";
 import { ensureReachable, isReachableInTree, treeChainReaches } from "./tree-attach";
 
 export interface DeleteImpact {
@@ -200,8 +201,15 @@ export async function hardDeletePerson(id: string, opts: DeleteOptions = {}) {
       });
     }
 
+    // آباء المحذوف تتغيّر كنيتهم بعد حذفه (كان ابنًا محتملًا للكنية)
+    const parentLinks = await tx.parentChild.findMany({
+      where: { childId: id },
+      select: { parentId: true },
+    });
+
     // حذف الشخص — علاقاته تُحذف تلقائيًا عبر Cascade (لا تمسّ أشخاصًا آخرين)
     await tx.person.delete({ where: { id } });
+    for (const l of parentLinks) await recomputeKunyaFor(l.parentId, tx);
     return person.photoId;
   });
 

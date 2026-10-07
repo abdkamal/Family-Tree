@@ -2,6 +2,7 @@ import { prisma } from "./db";
 import { Prisma } from "@prisma/client";
 import { AppError } from "./api";
 import { ensureReachable } from "./tree-attach";
+import { todayInTimezone } from "./age";
 import type { Db } from "./people";
 
 export async function getSettings() {
@@ -14,6 +15,12 @@ export async function getSettings() {
       timezone: process.env.APP_TIMEZONE || "Asia/Gaza",
     },
   });
+}
+
+/** تاريخ اليوم (Date-only) بتوقيت إعدادات التطبيق لا بتوقيت UTC. */
+export async function getAppToday(): Promise<Date> {
+  const s = await getSettings();
+  return todayInTimezone(s.timezone);
 }
 
 /**

@@ -76,6 +76,8 @@ export type ImportRow = {
   /** أسباب رفض الصف (تُعرض قبل الاعتماد؛ الصف لا يُكتب). */
   errors: string[];
   father: FatherSuggestion | null;
+  /** الشخص المطابق بقوة (بالهوية)؛ يُحدَّد من الخادم لا من ترتيب المرشحين. */
+  matchedId: string | null;
 };
 
 // ---------------------------------------------------------------- قراءة الخلايا
@@ -281,6 +283,7 @@ export async function parseImport(file: File) {
       requiresChoice: false,
       errors,
       father: null,
+      matchedId: null,
     });
   });
 
@@ -300,20 +303,35 @@ export async function parseImport(file: File) {
 
   // المطابقة مع الأشخاص الموجودين (بالهوية، ثم بالاسم الكامل المطبّع)
   const matchedPerson = new Map<number, string>();
-  for (const r of rows) {
-    if (r.errors.length || r.status.startsWith("تعارض")) continue;
+  const searchOf = (r: ImportRow) => normalizeArabicName(buildPersonDisplayName({
+    firstName: r.values["الاسم"], fatherName: r.values["الأب"],
+    grandfatherName: r.values["الجد"], familyName: r.values["العائلة"],
+  }));
+  // استعلام واحد لكل الصفوف (بدل استعلام لكل صف)
+  const lookupRows = rows.filter((r) => !r.errors.length && !r.status.startsWith("تعارض"));
+  const lookupIds = [...new Set(lookupRows.map((r) => r.values["رقم الهوية"]).filter((v): v is string => !!v))];
+  const lookupSearches = [...new Set(lookupRows.map(searchOf))];
+  const existingPeople = lookupRows.length
+    ? await prisma.person.findMany({
+        where: { isArchived: false, OR: [...(lookupIds.length ? [{ nationalId: { in: lookupIds } }] : []), { fullNameSearch: { in: lookupSearches } }] },
+        select: { id: true, fullName: true, fullNameSearch: true, birthDate: true, nationalId: true },
+      })
+    : [];
+  const byNationalId = new Map<string, typeof existingPeople>();
+  const bySearch = new Map<string, typeof existingPeople>();
+  for (const p of existingPeople) {
+    if (p.nationalId) byNationalId.set(p.nationalId, [...(byNationalId.get(p.nationalId) ?? []), p]);
+    bySearch.set(p.fullNameSearch, [...(bySearch.get(p.fullNameSearch) ?? []), p]);
+  }
+  for (const r of lookupRows) {
     const id = r.values["رقم الهوية"];
     const dob = r.values["تاريخ الميلاد"];
-    const fullName = buildPersonDisplayName({
-      firstName: r.values["الاسم"], fatherName: r.values["الأب"],
-      grandfatherName: r.values["الجد"], familyName: r.values["العائلة"],
-    });
-    const search = normalizeArabicName(fullName);
-    const found = await prisma.person.findMany({
-      where: { isArchived: false, OR: [...(id ? [{ nationalId: id }] : []), { fullNameSearch: search }] },
-      select: { id: true, fullName: true, fullNameSearch: true, birthDate: true, nationalId: true },
-      take: 10,
-    });
+    const search = searchOf(r);
+    const merged = new Map<string, (typeof existingPeople)[number]>();
+    for (const p of [...(id ? byNationalId.get(id) ?? [] : []), ...(bySearch.get(search) ?? [])]) merged.set(p.id, p);
+    const found = [...merged.values()].slice(0, 10);
+    // مطابقات الهوية أولًا ليكون ترتيب المرشحين ثابتًا
+    found.sort((a, b) => Number(!!id && b.nationalId === id) - Number(!!id && a.nationalId === id));
     r.candidates = found.map((c) => ({ id: c.id, fullName: c.fullName, nationalId: c.nationalId, birthDate: c.birthDate ? iso(c.birthDate) : null }));
     const idMatches = id ? found.filter((c) => c.nationalId === id) : [];
     if (idMatches.length > 1) {
@@ -328,6 +346,7 @@ export async function parseImport(file: File) {
       } else {
         r.status = "مطابقة قوية بالهوية";
         matchedPerson.set(r._row, c.id);
+        r.matchedId = c.id;
       }
     } else if (found.length > 1) {
       r.status = "عدة مطابقات محتملة";

@@ -1,5 +1,6 @@
 import { prisma } from "./db";
 import { AppError } from "./api";
+import { getAppToday } from "./settings";
 import { computeAge, formatDateAr, toISODate } from "./age";
 import type { Gender } from "./labels";
 import type { EducationLevelValue } from "./education";
@@ -58,14 +59,14 @@ export interface PersonDetails {
   sisters: PersonRef[];
 }
 
-function toRef(p: {
+function toRefAt(p: {
   id: string;
   fullName: string;
   gender: Gender;
   birthDate: Date | null;
   lifeStatus: "ALIVE" | "DECEASED";
   deathDate: Date | null;
-}): PersonRef {
+}, now: Date): PersonRef {
   return {
     id: p.id,
     fullName: p.fullName,
@@ -74,6 +75,7 @@ function toRef(p: {
       birthDate: p.birthDate,
       lifeStatus: p.lifeStatus,
       deathDate: p.deathDate,
+      now,
     }).label,
   };
 }
@@ -96,6 +98,9 @@ export async function getPersonDetails(
   if (!p) throw new AppError("الشخص غير موجود", 404);
   // المؤرشفون للمدير فقط
   if (p.isArchived && role !== "ADMIN") throw new AppError("الشخص غير موجود", 404);
+  // "اليوم" بتوقيت إعدادات التطبيق (لا UTC) لحساب الأعمار
+  const now = await getAppToday();
+  const toRef = (r: Parameters<typeof toRefAt>[0]) => toRefAt(r, now);
 
   // الآباء
   const parentLinks = await prisma.parentChild.findMany({
@@ -164,6 +169,7 @@ export async function getPersonDetails(
     birthDate: p.birthDate,
     lifeStatus: p.lifeStatus,
     deathDate: p.deathDate,
+    now,
   });
 
   const isAdmin = role === "ADMIN";

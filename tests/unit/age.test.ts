@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { computeAge, yearsBetween, formatDateAr, toISODate } from "@/lib/age";
+import { computeAge, yearsBetween, formatDateAr, toISODate, todayInTimezone } from "@/lib/age";
 
 const NOW = new Date("2026-08-18T12:00:00.000Z");
 
@@ -14,10 +14,24 @@ describe("yearsBetween", () => {
     expect(yearsBetween("2000-08-18", NOW)).toBe(26);
   });
   it("يتعامل مع 29 فبراير", () => {
-    // مولود 2000-02-29، في 2026-02-28 لم يكمل بعد (28 < 29) => 25
-    expect(yearsBetween("2000-02-29", new Date("2026-02-28T00:00:00Z"))).toBe(25);
-    // في 2026-03-01 أكمل => 26
+    // مولود 2000-02-29: في السنة غير الكبيسة عيده 28/2 (نفس قاعدة أعياد الميلاد)
+    expect(yearsBetween("2000-02-29", new Date("2026-02-27T00:00:00Z"))).toBe(25);
+    expect(yearsBetween("2000-02-29", new Date("2026-02-28T00:00:00Z"))).toBe(26);
     expect(yearsBetween("2000-02-29", new Date("2026-03-01T00:00:00Z"))).toBe(26);
+    // سنة كبيسة: يبقى 29/2
+    expect(yearsBetween("2000-02-29", new Date("2028-02-28T00:00:00Z"))).toBe(27);
+    expect(yearsBetween("2000-02-29", new Date("2028-02-29T00:00:00Z"))).toBe(28);
+  });
+});
+
+describe("todayInTimezone", () => {
+  it("يحسب اليوم المحلي لا اليوم بتوقيت UTC", () => {
+    const late = new Date("2026-08-18T22:30:00Z"); // بعد منتصف الليل في غزة (UTC+3 صيفًا)
+    expect(todayInTimezone("Asia/Gaza", late).toISOString().slice(0, 10)).toBe("2026-08-19");
+    expect(todayInTimezone("UTC", late).toISOString().slice(0, 10)).toBe("2026-08-18");
+  });
+  it("منطقة غير صالحة ترجع إلى UTC", () => {
+    expect(todayInTimezone("Not/AZone", new Date("2026-08-18T22:30:00Z")).toISOString().slice(0, 10)).toBe("2026-08-18");
   });
 });
 

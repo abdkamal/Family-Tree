@@ -1,5 +1,5 @@
 import { prisma } from "./db";
-import { computeAge, yearsBetween, toISODate } from "./age";
+import { computeAge, yearsBetween, toISODate, todayInTimezone } from "./age";
 import type { Gender } from "./labels";
 
 export interface TreeNode {
@@ -83,7 +83,8 @@ export async function buildTree(): Promise<TreePayload> {
       isBranchRoot: true,
     },
   });
-  const now = new Date();
+  const settings = await prisma.appSettings.findUnique({ where: { id: 1 } });
+  const now = todayInTimezone(settings?.timezone ?? process.env.APP_TIMEZONE ?? "Asia/Gaza");
 
   // خريطة الأبناء لكل أب شجري
   const childrenByParent = new Map<string, string[]>();
@@ -95,7 +96,6 @@ export async function buildTree(): Promise<TreePayload> {
     }
   }
 
-  const settings = await prisma.appSettings.findUnique({ where: { id: 1 } });
   const primaryId = settings?.rootPersonId ?? null;
 
   // جذور الفروع = الأشخاص المعلَّمون كجذور فرع (+ الجذر الأساسي احتياطًا)
@@ -151,6 +151,7 @@ export async function buildTree(): Promise<TreePayload> {
         birthDate: p.birthDate,
         lifeStatus: p.lifeStatus,
         deathDate: p.deathDate,
+        now,
       }).label,
       age: effectiveAge(p.birthDate, p.lifeStatus, p.deathDate, now),
       birthDate: toISODate(p.birthDate),

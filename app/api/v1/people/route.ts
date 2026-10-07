@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
 import { handle, ok, requireAdmin, requireUser } from "@/lib/api";
 import { createPerson, findPossibleDuplicates } from "@/lib/people";
-import { ensureRoot } from "@/lib/settings";
+import { ensureRoot, getAppToday } from "@/lib/settings";
 import { prisma } from "@/lib/db";
 import { personCreateSchema } from "@/lib/validation";
 import type { Prisma } from "@prisma/client";
@@ -42,8 +42,9 @@ export async function GET(req: NextRequest) {
         prisma.person.count({ where }),
         prisma.person.findMany({ where, orderBy: { [sort]: dir }, skip: (page - 1) * take, take, select: { id: true, fullName: true, firstName: true, fatherName: true, grandfatherName: true, motherName: true, familyName: true, kunya: true, gender: true, nationalId: true, birthDate: true, lifeStatus: true, deathDate: true, phone: true, whatsapp: true, residence: true, country: true, districtRegion: true, governorate: true, city: true, neighborhood: true, educationLevel: true, universitySpecialization: true, skills: true, hobbies: true, notes: true, asChildLinks: { select: { parentRole: true, parent: { select: { id: true, fullName: true } } } } } }),
       ]);
+      const today = await getAppToday();
       return ok({ people: people.map(p => {
-        const age = computeAge({ birthDate: p.birthDate, lifeStatus: p.lifeStatus, deathDate: p.deathDate });
+        const age = computeAge({ birthDate: p.birthDate, lifeStatus: p.lifeStatus, deathDate: p.deathDate, now: today });
         return { ...p, age: age.years, ageLabel: age.label, fatherRel: p.asChildLinks.find(x => x.parentRole === "FATHER")?.parent ?? null, motherRel: p.asChildLinks.find(x => x.parentRole === "MOTHER")?.parent ?? null, asChildLinks: undefined };
       }), total, pages: Math.max(1, Math.ceil(total / take)) });
     }

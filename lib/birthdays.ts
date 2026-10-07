@@ -1,4 +1,5 @@
 import { prisma } from "./db";
+import { getAppToday } from "./settings";
 
 export interface BirthdaySource {
   id: string;
@@ -64,7 +65,8 @@ export function calculateUpcomingBirthdays(
     );
 }
 
-export async function getUpcomingBirthdays(days = 30, from = new Date()) {
+export async function getUpcomingBirthdays(days = 30, from?: Date) {
+  const today = from ?? (await getAppToday());
   const people = await prisma.person.findMany({
     where: {
       isArchived: false,
@@ -76,7 +78,7 @@ export async function getUpcomingBirthdays(days = 30, from = new Date()) {
 
   return calculateUpcomingBirthdays(
     people.filter((person): person is typeof person & { birthDate: Date } => Boolean(person.birthDate)),
-    from,
+    today,
     days,
   );
 }

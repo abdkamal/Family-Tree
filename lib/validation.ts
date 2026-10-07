@@ -241,6 +241,7 @@ export const exportFiltersSchema = z.object({
   // داخل/خارج الدولة الأساسية/غير معروف
   countryScope: z.enum(["all", "inside", "outside", "unknown"]).optional(),
   includeUnknownAge: z.boolean().optional(),
+  includeOutsideTree: z.boolean().optional(),
   asOf: dateOnly.nullable().optional(),
 });
 

@@ -120,6 +120,16 @@ export async function updatePerson(id: string, input: PersonInput, db: Db = pris
   await assertNationalIdUnique(db, data.nationalId, id);
   const existing = await db.person.findUnique({ where: { id } });
   if (!existing) throw new AppError("الشخص غير موجود", 404);
+  // تغيير الجنس يقلب دور الأب/الأم في روابط أبنائه (أب يصبح أمًّا بلا تحقق): نمنعه
+  if (existing.gender !== data.gender) {
+    const asParent = await db.parentChild.count({ where: { parentId: id } });
+    if (asParent > 0) {
+      throw new AppError(
+        "لا يمكن تغيير الجنس لشخص مسجّل كأب/أم لأبناء. أزل روابط الأبوّة أولًا.",
+        409,
+      );
+    }
+  }
   const result = await db.person.update({ where: { id }, data });
   // إن كانت الكنية تلقائية أعد حسابها؛ وأعد حساب كنية الوالدين (قد يتغيّر الابن الأكبر)
   if (result.kunyaMode === "AUTO") await recomputeKunyaFor(id, db);

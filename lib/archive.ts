@@ -1,6 +1,8 @@
 import { prisma } from "./db";
 import { AppError } from "./api";
 import { detachToBranchRoot, isReachableInTree } from "./tree-attach";
+import { recomputeKunyaFor } from "./kunya-service";
+import type { Db } from "./people";
 
 export interface ArchiveImpact {
   childrenCount: number;
@@ -60,11 +62,22 @@ export async function archivePerson(id: string) {
         data: { rootPersonId: null },
       });
     }
-    return tx.person.update({
+    const archived = await tx.person.update({
       where: { id },
       data: { isArchived: true, archivedAt: new Date() },
     });
+    // المؤرشف لا يُحتسب ابنًا في كنية والديه
+    await recomputeParentsKunya(tx, id);
+    return archived;
   });
+}
+
+async function recomputeParentsKunya(tx: Db, childId: string) {
+  const parents = await tx.parentChild.findMany({
+    where: { childId },
+    select: { parentId: true },
+  });
+  for (const p of parents) await recomputeKunyaFor(p.parentId, tx);
 }
 
 export async function restorePerson(id: string) {
@@ -83,6 +96,7 @@ export async function restorePerson(id: string) {
     ) {
       await detachToBranchRoot(tx, id);
     }
+    await recomputeParentsKunya(tx, id);
     return restored;
   });
 }

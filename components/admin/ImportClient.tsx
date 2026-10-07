@@ -16,6 +16,7 @@ type Row = {
   requiresChoice: boolean;
   errors: string[];
   father: FatherSuggestion | null;
+  matchedId: string | null;
 };
 type Preview = { rows: Row[]; unknown: string[]; missing: string[]; templateVersion: string; fileTemplateVersion: string | null };
 type ApproveResult = { created: number; updated: number; skipped: number; linked: number; conflicts: number; errors: { row: number | null; message: string }[] };
@@ -61,7 +62,7 @@ export function ImportClient() {
       if (!r.ok) throw new Error(d.error || "تعذرت قراءة الملف");
       const p = d as Preview;
       setPreview(p);
-      setChoice(Object.fromEntries(p.rows.filter((x) => x.status === "مطابقة قوية بالهوية").map((x) => [x._row, x.candidates[0]?.id ?? ""])));
+      setChoice(Object.fromEntries(p.rows.filter((x) => x.status === "مطابقة قوية بالهوية").map((x) => [x._row, x.matchedId ?? ""])));
       setApproved(Object.fromEntries(p.rows.map((x) => [x._row, Object.fromEntries(Object.entries(x.values).filter(([, v]) => v !== "").map(([h]) => [fieldMap[h] ?? h, true]))])));
       setFatherPick(Object.fromEntries(p.rows.map((x) => [x._row, x.father?.status === "suggested" && x.father.preselect ? x.father.ref ?? "" : ""])));
       setFilter("all");

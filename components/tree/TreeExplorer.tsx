@@ -578,6 +578,18 @@ function InnerTree() {
             <SlidersHorizontal className="h-4 w-4" />
             الفلاتر
           </Button>
+          {focusRootId && (
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => {
+                setFocusRootId(null);
+                firstFit.current = false;
+              }}
+            >
+              العودة إلى الشجرة الكاملة
+            </Button>
+          )}
           {/* الهاتف: بقية الأدوات في قائمة «المزيد» بدل 4–5 أسطر تغطي الشجرة */}
           <Button
             size="sm"

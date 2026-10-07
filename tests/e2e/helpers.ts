@@ -5,12 +5,29 @@ export const ADMIN_PASS = process.env.E2E_ADMIN_PASS || "admin-e2e-password";
 
 export async function login(page: Page, username: string, password: string) {
   await page.goto("/login");
-  await page.getByLabel("اسم المستخدم").fill(username);
-  await page.getByLabel("كلمة المرور").fill(password);
-  await page.getByRole("button", { name: "تسجيل الدخول" }).click();
-  await page.waitForURL((url) => !url.pathname.startsWith("/login"), {
-    timeout: 15000,
-  });
+  const user = page.getByLabel("اسم المستخدم");
+  const pass = page.getByLabel("كلمة المرور");
+  const submit = page.getByRole("button", { name: "تسجيل الدخول" });
+  await expect(submit).toBeEnabled();
+
+  // الحقول محكومة بـ React: إن وُجِد التعبئة قبل اكتمال الترطيب تُمسح ويبقى النموذج على /login.
+  async function submitLogin() {
+    await user.fill(username);
+    await pass.fill(password);
+    await expect(user).toHaveValue(username);
+    await submit.click();
+  }
+
+  await submitLogin();
+  try {
+    await page.waitForURL((url) => !url.pathname.startsWith("/login"), { timeout: 15000 });
+  } catch (err) {
+    if (!page.url().includes("/login")) throw err;
+    const message = (await page.getByRole("alert").textContent().catch(() => "")) ?? "";
+    if (message.includes("محاولات كثيرة")) throw err;
+    await submitLogin();
+    await page.waitForURL((url) => !url.pathname.startsWith("/login"), { timeout: 15000 });
+  }
 }
 
 export async function logout(page: Page) {
@@ -27,35 +44,41 @@ export function node(page: Page, displayName: string) {
     .first();
 }
 
+async function fitIfHidden(page: Page, target: ReturnType<typeof node>) {
+  if (await target.isVisible().catch(() => false)) return;
+  await closeOverlays(page);
+  const fit = page.getByRole("button", { name: "ملاءمة العرض" });
+  if (await fit.isVisible().catch(() => false)) await fit.click();
+  await expect(target).toBeVisible({ timeout: 15000 });
+}
+
 export async function expectNode(page: Page, displayName: string) {
   // React Flow يرسم العقد خارج الإطار مخفية؛ أعد ملاءمة العرض قبل التحقق.
   const target = node(page, displayName);
-  if (!(await target.isVisible().catch(() => false))) {
-    await page.getByRole("button", { name: "ملاءمة العرض" }).click().catch(() => {});
-    await page.waitForTimeout(700);
-  }
+  await fitIfHidden(page, target);
   await expect(target).toBeVisible({ timeout: 15000 });
 }
 
 /** يغلق أي حوار/لوحة مفتوحة (drawer/modal) لتفادي اعتراض خلفيتها. */
 export async function closeOverlays(page: Page) {
   for (let i = 0; i < 5; i++) {
-    if ((await page.locator('[role="dialog"]').count()) === 0) return;
+    const dialogs = page.locator('[role="dialog"]');
+    if ((await dialogs.count()) === 0) return;
     const close = page.getByRole("button", { name: "إغلاق" }).first();
     if (await close.isVisible().catch(() => false)) {
       await close.click({ force: true }).catch(() => {});
     } else {
       await page.keyboard.press("Escape");
     }
-    await page.waitForTimeout(250);
+    await expect(dialogs).toHaveCount(0, { timeout: 1500 }).catch(() => {});
   }
 }
 
 export async function openPerson(page: Page, displayName: string) {
   await closeOverlays(page);
-  await page.getByRole("button", { name: "ملاءمة العرض" }).click();
-  await page.waitForTimeout(700);
-  await node(page, displayName).getByText(displayName).first().click();
+  const target = node(page, displayName);
+  await fitIfHidden(page, target);
+  await target.getByText(displayName).first().click();
   await expect(page.getByRole("heading", { name: displayName })).toBeVisible({
     timeout: 15000,
   });
@@ -65,9 +88,9 @@ export async function openPerson(page: Page, displayName: string) {
 export async function openAddNew(page: Page, parentName: string, kind: string) {
   await closeOverlays(page);
   // ملاءمة العرض أولًا حتى تكون العقدة المستهدفة داخل الإطار (المكوّن يرسم المرئي فقط)
-  await page.getByRole("button", { name: "ملاءمة العرض" }).click();
-  await page.waitForTimeout(700);
-  await node(page, parentName).getByTestId("node-add").click({ force: true });
+  const target = node(page, parentName);
+  await fitIfHidden(page, target);
+  await target.getByTestId("node-add").click({ force: true });
   await page.getByRole("button", { name: kind, exact: true }).click();
   await page.getByRole("button", { name: "شخص جديد" }).click();
   await expect(page.locator("#firstName")).toBeVisible({ timeout: 10000 });

@@ -137,15 +137,18 @@ jobs:
         run: npm run seed
       - name: install chromium
         run: npx playwright install --with-deps chromium
-      - name: build, start, desktop and mobile
+      - name: build web
+        id: web
+        run: |
+          npm run build
+          mkdir -p storage/uploads
+      - name: e2e desktop
         env:
           E2E_BASE_URL: http://127.0.0.1:3100
           E2E_ADMIN_USER: admin
           E2E_ADMIN_PASS: ${{ steps.admin.outputs.password }}
         run: |
-          npm run build
-          mkdir -p storage/uploads
-          npx next start -H 127.0.0.1 -p 3100 > web.log 2>&1 &
+          npx next start -H 127.0.0.1 -p 3100 > web-desktop.log 2>&1 &
           ok=0
           for i in $(seq 1 60); do
             if curl -fsS http://127.0.0.1:3100/api/health >/dev/null; then
@@ -155,15 +158,51 @@ jobs:
             sleep 2
           done
           if [ "$ok" != 1 ]; then
-            tail -80 web.log || true
+            tail -80 web-desktop.log || true
             exit 1
           fi
-          npx playwright test --project=desktop --project=mobile
+          set +e
+          npx playwright test --project=desktop --reporter=list,html
+          status=$?
+          set -e
+          mkdir -p e2e-report/desktop
+          cp -a playwright-report/. e2e-report/desktop/ || true
+          exit $status
+      - name: e2e mobile
+        if: always() && steps.web.outcome == 'success'
+        env:
+          E2E_BASE_URL: http://127.0.0.1:3100
+          E2E_ADMIN_USER: admin
+          E2E_ADMIN_PASS: ${{ steps.admin.outputs.password }}
+        run: |
+          if ! curl -fsS http://127.0.0.1:3100/api/health >/dev/null; then
+            npx next start -H 127.0.0.1 -p 3100 > web-mobile.log 2>&1 &
+            ok=0
+            for i in $(seq 1 60); do
+              if curl -fsS http://127.0.0.1:3100/api/health >/dev/null; then
+                ok=1
+                break
+              fi
+              sleep 2
+            done
+            if [ "$ok" != 1 ]; then
+              tail -80 web-mobile.log || true
+              exit 1
+            fi
+          fi
+          set +e
+          npx playwright test --project=mobile --reporter=list,html
+          status=$?
+          set -e
+          mkdir -p e2e-report/mobile
+          cp -a playwright-report/. e2e-report/mobile/ || true
+          exit $status
       - uses: actions/upload-artifact@v4
-        if: failure()
+        if: always()
         with:
           name: playwright-report
-          path: playwright-report
+          path: e2e-report
+          if-no-files-found: warn
           retention-days: 7
 
   security:

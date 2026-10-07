@@ -79,7 +79,6 @@ test.describe.serial("الميزات الجديدة", () => {
 
     await closeOverlays(page);
     await page.getByRole("button", { name: "ملاءمة العرض" }).click();
-    await page.waitForTimeout(600);
     await node(page, ROOTA).getByTestId("node-add").click({ force: true });
     await page.getByRole("button", { name: /إضافة عدة أبناء/ }).click();
 
@@ -91,8 +90,8 @@ test.describe.serial("الميزات الجديدة", () => {
     await rows.nth(0).fill("محمد");
     await rows.nth(1).fill("محمود");
     await rows.nth(2).fill("فاطمة");
-    // اجعل فاطمة أنثى (زر "أنثى" في الصف الثالث)
-    await page.getByRole("button", { name: "أنثى", exact: true }).nth(2).click();
+    // الاسم المعروض «أنثى» واسم الوصول يميّز الصف: «أنثى — الابن 3»
+    await page.getByRole("button", { name: "أنثى — الابن 3" }).click();
     await page.screenshot({ path: `${SHOTS}/bulk-add.png` });
     await page.getByRole("button", { name: /حفظ .* أبناء/ }).click();
 
@@ -108,7 +107,6 @@ test.describe.serial("الميزات الجديدة", () => {
     await expectNode(page, ROOTB);
     // الفرع A ما زال ظاهرًا (غابة)
     await page.getByRole("button", { name: "ملاءمة العرض" }).click();
-    await page.waitForTimeout(500);
     await expectNode(page, ROOTA);
     // منتقي الفروع موجود (أكثر من فرع)
     await expect(page.getByRole("combobox", { name: "الفروع" })).toBeVisible();
@@ -126,7 +124,6 @@ test.describe.serial("الميزات الجديدة", () => {
       .first()
       .click();
     // بعد الدمج: جميل أصبح تحت سالم — منتقي الفروع لم يعد يعرضه كجذر
-    await page.waitForTimeout(800);
     await closeOverlays(page);
     await expectNode(page, ROOTB);
   });
@@ -138,7 +135,6 @@ test.describe.serial("الميزات الجديدة", () => {
     await page.getByRole("button", { name: "حذف الشخص نهائيًا" }).click();
     await page.getByPlaceholder("محمود سالم برهوم").fill("محمود سالم برهوم");
     await page.getByRole("button", { name: "حذف نهائي" }).click();
-    await page.waitForTimeout(800);
     await closeOverlays(page);
     // اختفى محمود، وبقي محمد وفاطمة
     await expect(

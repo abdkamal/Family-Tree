@@ -1,5 +1,33 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { ADMIN_PASS, ADMIN_USER, login } from "./helpers";
+
+/** fetch من الصفحة يرسل Origin مثل المتصفح. page.request لا يرسله فترفضه حماية CSRF. */
+async function api(
+  page: Page,
+  path: string,
+  method: "GET" | "POST",
+  body?: Record<string, unknown> | null,
+): Promise<{ ok: boolean; status: number; json: unknown }> {
+  return page.evaluate(
+    async ({ path, method, body }) => {
+      const res = await fetch(path, {
+        method,
+        credentials: "same-origin",
+        headers: body == null ? undefined : { "content-type": "application/json" },
+        body: body == null ? undefined : JSON.stringify(body),
+      });
+      const text = await res.text();
+      let json: unknown = null;
+      try {
+        json = text ? JSON.parse(text) : null;
+      } catch {
+        json = null;
+      }
+      return { ok: res.ok, status: res.status, json };
+    },
+    { path, method, body: body ?? null },
+  );
+}
 
 test("نموذج العائلة: تحقق وتعديل واعتماد", async ({ page, browser }) => {
   const stamp = Date.now().toString().slice(-8);
@@ -11,19 +39,17 @@ test("نموذج العائلة: تحقق وتعديل واعتماد", async ({
   try {
     await login(page, ADMIN_USER, ADMIN_PASS);
 
-    const created = await page.request.post("/api/v1/people", {
-      data: {
-        firstName: `نموذج${stamp}`,
-        gender: "MALE",
-        lifeStatus: "ALIVE",
-        nationalId,
-        birthDate: "1990-06-15",
-        motherName: "فاطمة",
-        phone: "0590000000",
-      },
+    const created = await api(page, "/api/v1/people", "POST", {
+      firstName: `نموذج${stamp}`,
+      gender: "MALE",
+      lifeStatus: "ALIVE",
+      nationalId,
+      birthDate: "1990-06-15",
+      motherName: "فاطمة",
+      phone: "0590000000",
     });
-    expect(created.ok()).toBeTruthy();
-    personId = ((await created.json()) as { id: string }).id;
+    expect(created.ok, `POST /api/v1/people → ${created.status}`).toBeTruthy();
+    personId = (created.json as { id: string }).id;
 
     await page.goto("/settings?tab=form");
     await expect(page.getByText(/النموذج (مفتوح|مغلق)/)).toBeVisible();
@@ -62,9 +88,9 @@ test("نموذج العائلة: تحقق وتعديل واعتماد", async ({
     await page.getByRole("button", { name: "اعتماد الكل" }).click();
     await expect(page.getByRole("button", { name: "اعتماد الكل" })).toHaveCount(0);
 
-    const details = await page.request.get(`/api/v1/people/${personId}`);
-    expect(details.ok()).toBeTruthy();
-    const body = (await details.json()) as { phone: string; kunya: string; children: { id: string; fullName: string }[] };
+    const details = await api(page, `/api/v1/people/${personId}`, "GET");
+    expect(details.ok, `GET person → ${details.status}`).toBeTruthy();
+    const body = details.json as { phone: string; kunya: string; children: { id: string; fullName: string }[] };
     expect(body.phone).toBe("0591111111");
     expect(body.kunya).toBe(`أبو ${childName}`);
     const child = body.children.find((item) => item.fullName.includes(childName));
@@ -72,14 +98,14 @@ test("نموذج العائلة: تحقق وتعديل واعتماد", async ({
     childId = child?.id ?? "";
   } finally {
     if (personId && !childId) {
-      const again = await page.request.get(`/api/v1/people/${personId}`);
-      if (again.ok()) {
-        const body = (await again.json()) as { children?: { id: string; fullName: string }[] };
+      const again = await api(page, `/api/v1/people/${personId}`, "GET");
+      if (again.ok) {
+        const body = again.json as { children?: { id: string; fullName: string }[] };
         childId = body.children?.find((item) => item.fullName.includes(childName))?.id ?? "";
       }
     }
-    if (childId) await page.request.post(`/api/v1/people/${childId}/delete`, { data: {} });
-    if (personId) await page.request.post(`/api/v1/people/${personId}/delete`, { data: {} });
+    if (childId) await api(page, `/api/v1/people/${childId}/delete`, "POST", {});
+    if (personId) await api(page, `/api/v1/people/${personId}/delete`, "POST", {});
     if (openedForm) {
       await page.goto("/settings?tab=form");
       const closeButton = page.getByRole("button", { name: "إغلاق النموذج" });

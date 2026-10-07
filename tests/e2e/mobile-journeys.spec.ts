@@ -42,11 +42,11 @@ test.describe("mobile-navigation", () => {
     await login(page, ADMIN_USER, ADMIN_PASS);
     const search = page.getByRole("searchbox", { name: "ابحث عن شخص" });
     await search.fill("أ");
-    const first = page.locator("div.absolute.z-20 button").first();
-    if (await first.isVisible().catch(() => false)) {
-      await first.click();
-      await expect(page.getByRole("dialog").first()).toBeVisible();
-    }
+    // القائمة داخل صندوق البحث (relative max-w-xs) فقط. جذر الشجرة relative ويحتوي أزرار الشريط.
+    const result = page.locator("div.relative.max-w-xs div.absolute button").first();
+    await expect(result).toBeVisible();
+    await result.click();
+    await expect(page.getByRole("dialog").first()).toBeVisible();
   });
 });
 

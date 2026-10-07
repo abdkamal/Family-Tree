@@ -3,10 +3,7 @@ import { prisma } from "@/lib/db";
 import { createPerson } from "@/lib/people";
 import { addParent, addSpouse, createChildOf, createSpouseOf } from "@/lib/relations";
 import { personCreateSchema, type PersonInput } from "@/lib/validation";
-
-// هذه الاختبارات تكتب بيانات اصطناعية فقط في قاعدة محلية محددة، ولا تعمل على أي URL آخر.
-const allowed = process.env.RUN_SPOUSE_MOTHER_TESTS === "1" &&
-  process.env.DATABASE_URL === "postgresql://family_spouse_test@127.0.0.1:55449/family_spouse_test?schema=public";
+import { dbTestsAllowed as allowed } from "./guard";
 const input = (overrides: Partial<PersonInput> = {}) => personCreateSchema.parse({
   firstName: "اختبار", gender: "MALE", lifeStatus: "ALIVE", ...overrides,
 });

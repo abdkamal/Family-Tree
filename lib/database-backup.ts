@@ -3,11 +3,13 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { prisma } from "./db";
-import { STORAGE_ROOT, UPLOADS_DIR } from "./storage";
+import { storageRoot, uploadsDir } from "./storage";
 import { APP_VERSION } from "./version";
 import { BACKUP_MODELS, BACKUP_SCHEMA, backupModels, backupHash, decodeSnapshot, encodeSnapshot, snapshotSummary, DatabaseBackupError, type BackupModel, type BackupRows, type DatabaseSnapshot } from "./database-backup-format";
 
-const BACKUPS_DIR = path.join(STORAGE_ROOT, "backups");
+function backupsDir() {
+  return path.join(storageRoot(), "backups");
+}
 const BACKUP_NAME = /^database-(?:export|before-import)-[0-9T-]+-[0-9a-f-]{36}\.ftbackup$/;
 const operation = globalThis as typeof globalThis & { familyDatabaseBackupBusy?: boolean };
 type Delegate = { findMany(): Promise<Record<string, unknown>[]>; deleteMany(): Promise<unknown>; createMany(args: {data: Record<string, unknown>[]}): Promise<unknown> };
@@ -33,7 +35,7 @@ async function capture(): Promise<DatabaseSnapshot> {
       for (const suffix of [".webp", "_thumb.webp"]) {
         const name = id + suffix;
         try {
-          const file = await fs.readFile(path.join(UPLOADS_DIR, name));
+          const file = await fs.readFile(path.join(uploadsDir(), name));
           bytesRead += file.length;
           if (bytesRead > 120 * 1024 * 1024) throw new DatabaseBackupError("حجم الصور يتجاوز الحد المدعوم لهذه النسخة.", 413);
           photos.push({name, base64: file.toString("base64")});
@@ -48,26 +50,26 @@ async function saveSnapshot(kind: "export" | "before-import") {
   const snapshot = await capture();
   const bytes = encodeSnapshot(snapshot);
   const name = `database-${kind}-${new Date().toISOString().slice(0, 19).replace(/:/g, "-")}-${randomUUID()}.ftbackup`;
-  await fs.mkdir(BACKUPS_DIR, {recursive: true});
-  await fs.writeFile(path.join(BACKUPS_DIR, name), bytes, {flag: "wx", mode: 0o600});
+  await fs.mkdir(backupsDir(), {recursive: true});
+  await fs.writeFile(path.join(backupsDir(), name), bytes, {flag: "wx", mode: 0o600});
   // Do not allow restore to proceed unless the safety copy was written and read back successfully.
-  if (backupHash(await fs.readFile(path.join(BACKUPS_DIR, name))) !== backupHash(bytes)) throw new DatabaseBackupError("تعذر التحقق من حفظ نسخة الأمان؛ لم تُستبدل البيانات.", 500);
+  if (backupHash(await fs.readFile(path.join(backupsDir(), name))) !== backupHash(bytes)) throw new DatabaseBackupError("تعذر التحقق من حفظ نسخة الأمان؛ لم تُستبدل البيانات.", 500);
   return {name, bytes, summary: snapshotSummary(snapshot)};
 }
 export function exportDatabase() { return exclusive(() => saveSnapshot("export")); }
 
 export async function listDatabaseBackups() {
-  await fs.mkdir(BACKUPS_DIR, {recursive: true});
-  const names = (await fs.readdir(BACKUPS_DIR)).filter((n) => BACKUP_NAME.test(n));
+  await fs.mkdir(backupsDir(), {recursive: true});
+  const names = (await fs.readdir(backupsDir())).filter((n) => BACKUP_NAME.test(n));
   const items = await Promise.all(names.map(async (name) => {
-    const stat = await fs.stat(path.join(BACKUPS_DIR, name));
+    const stat = await fs.stat(path.join(backupsDir(), name));
     return {name, bytes: stat.size, createdAt: stat.mtime.toISOString(), safetyCopy: name.startsWith("database-before-import-")};
   }));
   return items.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 export async function readDatabaseBackup(name: string) {
   if (!BACKUP_NAME.test(name)) throw new DatabaseBackupError("اسم نسخة غير صالح.", 404);
-  try { return await fs.readFile(path.join(BACKUPS_DIR, name)); }
+  try { return await fs.readFile(path.join(backupsDir(), name)); }
   catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") throw new DatabaseBackupError("النسخة غير موجودة.", 404); throw error; }
 }
 
@@ -87,7 +89,7 @@ export async function importDatabase(bytes: Buffer, expectedHash: string, actor:
     const createdFiles: string[] = [];
     let committed = false;
     try {
-      await fs.mkdir(UPLOADS_DIR, {recursive: true});
+      await fs.mkdir(uploadsDir(), {recursive: true});
       const groups = new Map<string, DatabaseSnapshot["photos"]>();
       for (const photo of snapshot.photos) {
         const id = photo.name.slice(0, 36).toLowerCase();
@@ -98,13 +100,13 @@ export async function importDatabase(bytes: Buffer, expectedHash: string, actor:
         let targetId = id;
         for (const photo of photos) {
           try {
-            const existing = await fs.readFile(path.join(UPLOADS_DIR, photo.name));
+            const existing = await fs.readFile(path.join(uploadsDir(), photo.name));
             if (!existing.equals(Buffer.from(photo.base64, "base64"))) targetId = randomUUID();
           } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
         }
         replacements.set(id, targetId);
         for (const photo of photos) {
-          const destination = path.join(UPLOADS_DIR, targetId + photo.name.slice(36));
+          const destination = path.join(uploadsDir(), targetId + photo.name.slice(36));
           try { await fs.writeFile(destination, Buffer.from(photo.base64, "base64"), {flag: "wx", mode: 0o600}); createdFiles.push(destination); }
           catch (error) { if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error; }
         }

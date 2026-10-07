@@ -12,6 +12,8 @@ export default defineConfig({
     environment: "node",
     globals: true,
     include: ["tests/integration/**/*.test.ts"],
+    // الملفات تمسح نفس قاعدة الاختبار؛ التشغيل المتوازي يُسقط بعضها بعضًا.
+    fileParallelism: false,
     testTimeout: 20000,
   },
 });

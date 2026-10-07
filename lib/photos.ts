@@ -2,7 +2,7 @@ import { randomUUID } from "crypto";
 import { promises as fs } from "fs";
 import sharp from "sharp";
 import { AppError } from "./api";
-import { ensureStorage, photoFilePath, UPLOADS_DIR } from "./storage";
+import { ensureStorage, photoFilePath, uploadsDir } from "./storage";
 import path from "path";
 
 const MAX_MB = Number(process.env.MAX_UPLOAD_MB || 5);
@@ -78,7 +78,7 @@ export async function readPhoto(
   if (!/^[0-9a-f-]{36}$/i.test(photoId)) return null;
   const p = photoFilePath(photoId, thumb);
   const resolved = path.resolve(p);
-  if (!resolved.startsWith(path.resolve(UPLOADS_DIR))) return null;
+  if (!resolved.startsWith(path.resolve(uploadsDir()))) return null;
   try {
     return await fs.readFile(resolved);
   } catch {

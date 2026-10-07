@@ -1,17 +1,25 @@
-import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { promises as fs } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import sharp from "sharp";
 import { prisma } from "@/lib/db";
 import { exportDatabase, importDatabase, listDatabaseBackups, readDatabaseBackup } from "@/lib/database-backup";
 import { backupHash, decodeSnapshot, encodeSnapshot } from "@/lib/database-backup-format";
-const allowed = process.env.RUN_DATABASE_BACKUP_TESTS === "1" && process.env.DATABASE_URL === "postgresql://family_test@127.0.0.1:55439/family_backup_test?schema=public" && (process.env.STORAGE_DIR ?? "").includes("database-backup-test-");
-const storage = process.env.STORAGE_DIR ?? "";
+import { dbTestsAllowed } from "./guard";
+
+let storage = "";
+let previousStorage: string | undefined;
 let photoId = "";
 let rootId = "";
 let originalPhoto: Buffer;
-describe.skipIf(!allowed)("portable database backup on an isolated PostgreSQL database", () => {
+describe.skipIf(!dbTestsAllowed)("portable database backup on an isolated PostgreSQL database", () => {
+  beforeAll(async () => {
+    previousStorage = process.env.STORAGE_DIR;
+    storage = await fs.mkdtemp(path.join(os.tmpdir(), "database-backup-test-"));
+    process.env.STORAGE_DIR = storage;
+  });
   beforeEach(async () => {
     await prisma.auditLog.deleteMany(); await prisma.importBatch.deleteMany(); await prisma.session.deleteMany();
     await prisma.parentChild.deleteMany(); await prisma.spouseRelation.deleteMany(); await prisma.explicitSiblingRelation.deleteMany();
@@ -31,7 +39,12 @@ describe.skipIf(!allowed)("portable database backup on an isolated PostgreSQL da
     await prisma.auditLog.create({data:{actorUserId:user.id,action:"تهيئة",entityType:"test",summary:"fixture"}});
     await prisma.session.create({data:{userId:user.id,token:"not-restorable",expiresAt:new Date(Date.now()+100000)}});
   });
-  afterAll(async () => {await prisma.$disconnect();});
+  afterAll(async () => {
+    if (previousStorage === undefined) delete process.env.STORAGE_DIR;
+    else process.env.STORAGE_DIR = previousStorage;
+    if (storage) await fs.rm(storage, { recursive: true, force: true });
+    await prisma.$disconnect();
+  });
   it("round-trips people, links, settings, accounts, history and images; invalidates sessions", async () => {
     const exported=await exportDatabase();
     const snapshot=decodeSnapshot(exported.bytes);

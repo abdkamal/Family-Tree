@@ -20,12 +20,12 @@ export default defineConfig({
   projects: [
     {
       name: "desktop",
-      testMatch: /(acceptance|features|v11)\.spec\.ts/,
+      testMatch: /(acceptance|features|v11|family-form)\.spec\.ts/,
       use: { ...devices["Desktop Chrome"], viewport: { width: 1366, height: 900 } },
     },
     {
       name: "mobile",
-      testMatch: /mobile(-journeys)?\.spec\.ts/,
+      testMatch: /(mobile(-journeys)?|family-form)\.spec\.ts/,
       use: { ...devices["Pixel 7"] },
     },
     // WebKit (iPhone SE) اختياري: صورة Dockerfile.playwright لا تثبّته. للتشغيل:
@@ -34,7 +34,7 @@ export default defineConfig({
       ? [
           {
             name: "mobile-iphone-se",
-            testMatch: /mobile(-journeys)?\.spec\.ts/,
+            testMatch: /(mobile(-journeys)?|family-form)\.spec\.ts/,
             use: { ...devices["iPhone SE"] },
           },
         ]

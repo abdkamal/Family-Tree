@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Cake, CalendarDays, UserRound } from "lucide-react";
+import { requirePageUser } from "@/lib/page-auth";
 import {
   birthdayDateLabel,
   daysUntilLabel,
@@ -9,6 +10,7 @@ import {
 export const dynamic = "force-dynamic";
 
 export default async function BirthdaysPage() {
+  await requirePageUser();
   const birthdays = await getUpcomingBirthdays(30);
 
   return (

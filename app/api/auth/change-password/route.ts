@@ -8,7 +8,7 @@ import { recordAudit } from "@/lib/audit";
 
 export async function POST(req: NextRequest) {
   return handle(async () => {
-    const me = await requireUser();
+    const me = await requireUser({ allowMustChange: true });
     const body = await req.json();
     const { currentPassword, newPassword } = changePasswordSchema.parse(body);
 

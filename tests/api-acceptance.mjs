@@ -20,7 +20,8 @@ function ok(name, cond) {
 }
 
 async function req(method, path, body, useCookie = true) {
-  const headers = {};
+  // الخادم يرفض الطلبات غير الآمنة بلا Origin مطابق (حماية CSRF)
+  const headers = { Origin: new URL(BASE).origin };
   if (body) headers["Content-Type"] = "application/json";
   if (useCookie && cookie) headers["Cookie"] = cookie;
   const res = await fetch(BASE + path, {

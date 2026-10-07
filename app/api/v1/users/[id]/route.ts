@@ -15,7 +15,7 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     if ((data.newPassword || data.role) && me.username !== "admin") {
       throw new AppError("إدارة كلمات المرور والصلاحيات للحسابات الأخرى متاحة لحساب admin فقط", 403);
     }
-    const user = await updateUser(me.id, id, data);
+    const user = await updateUser({ id: me.id, username: me.username }, id, data);
     const action = data.newPassword ? "إعادة تعيين كلمة المرور" : data.role ? "تغيير صلاحية حساب" : "تحديث حساب";
     await recordAudit({ actorUserId: me.id, action, entityType: "user", entityId: user.id, entityLabel: user.username, summary: action });
     return ok({ user });

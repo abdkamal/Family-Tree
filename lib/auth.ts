@@ -2,7 +2,7 @@ import { randomBytes, timingSafeEqual, createHash } from "crypto";
 import { hash as argonHash, verify as argonVerify } from "@node-rs/argon2";
 import { prisma } from "./db";
 
-export const SESSION_COOKIE = "ft_session";
+export { SESSION_COOKIE } from "./cookie-names";
 export const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 14; // 14 يومًا
 const MAX_FAILED = 8;
 const LOCK_MS = 1000 * 60 * 15; // 15 دقيقة

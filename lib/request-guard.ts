@@ -1,0 +1,57 @@
+// حماية CSRF لطلبات API غير الآمنة (POST/PUT/PATCH/DELETE): فحص Origin وأنواع المحتوى.
+// دوال نقية فوق Headers حتى تُختبر وتعمل داخل middleware (Edge).
+
+const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+
+/** مسارات تقبل multipart/form أو urlencoded (رفع ملفات ونموذج الدخول الاحتياطي). */
+const FORM_PATHS = [
+  /^\/api\/auth\/login-form$/,
+  /^\/api\/v1\/people\/[^/]+\/photo$/,
+  /^\/api\/v1\/import\/preview$/,
+  /^\/api\/v1\/database\/import$/,
+  /^\/api\/v1\/database\/preview$/,
+];
+
+export type GuardResult = { ok: true } | { ok: false; status: 403 | 415; message: string };
+
+export function isSafeMethod(method: string): boolean {
+  return SAFE_METHODS.has(method.toUpperCase());
+}
+
+/** أصل الخادم كما يراه المتصفح (Host + بروتوكول x-forwarded-proto من الوكيل). */
+export function requestOrigin(headers: Headers, url: string): string {
+  const proto =
+    headers.get("x-forwarded-proto")?.split(",")[0]?.trim().toLowerCase() ||
+    new URL(url).protocol.replace(":", "");
+  const host = headers.get("host")?.trim() || new URL(url).host;
+  return `${proto}://${host}`;
+}
+
+/** يقبل الطلب فقط إذا طابق Origin أصل الخادم، أو Sec-Fetch-Site=same-origin عند غياب Origin. */
+export function checkSameOrigin(headers: Headers, url: string): boolean {
+  const origin = headers.get("origin");
+  if (origin) return origin === requestOrigin(headers, url);
+  return headers.get("sec-fetch-site") === "same-origin";
+}
+
+/** يفرض application/json على كل مسار عدا مسارات النماذج/الرفع. غياب الترويسة = جسم فارغ. */
+export function checkContentType(pathname: string, headers: Headers): boolean {
+  const ct = headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
+  if (!ct) return true;
+  if (ct === "application/json") return true;
+  if (FORM_PATHS.some((re) => re.test(pathname))) {
+    return ct === "multipart/form-data" || ct === "application/x-www-form-urlencoded";
+  }
+  return false;
+}
+
+export function guardApiRequest(method: string, url: string, headers: Headers): GuardResult {
+  if (isSafeMethod(method)) return { ok: true };
+  if (!checkSameOrigin(headers, url)) {
+    return { ok: false, status: 403, message: "طلب مرفوض: مصدر غير موثوق" };
+  }
+  if (!checkContentType(new URL(url).pathname, headers)) {
+    return { ok: false, status: 415, message: "نوع المحتوى غير مدعوم" };
+  }
+  return { ok: true };
+}

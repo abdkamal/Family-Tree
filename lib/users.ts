@@ -30,13 +30,35 @@ export async function createUser(
   });
 }
 
+/** حساب "admin" هو المدير الأعلى. */
+export const SUPER_ADMIN = "admin";
+
+/**
+ * حماية الحسابات الإدارية: لا يعدّل حساب "admin" ولا مديرًا آخر إلا حساب "admin".
+ * (المدير العادي يعدّل نفسه فقط عبر مسارات الحساب الشخصي، وحدود نفسه تُفحص أدناه.)
+ */
+export function assertCanModifyUser(
+  actor: { id: string; username: string },
+  target: { id: string; username: string; role: "ADMIN" | "VIEWER" },
+) {
+  if (actor.username === SUPER_ADMIN) return;
+  if (target.username === SUPER_ADMIN) {
+    throw new AppError("حساب admin محمي ولا يمكن تعديله من حساب آخر", 403);
+  }
+  if (target.role === "ADMIN" && target.id !== actor.id) {
+    throw new AppError("لا يمكن تعديل حساب مدير آخر", 403);
+  }
+}
+
 export async function updateUser(
-  actingUserId: string,
+  actor: { id: string; username: string },
   targetId: string,
   data: { role?: "ADMIN" | "VIEWER"; isActive?: boolean; newPassword?: string },
 ) {
+  const actingUserId = actor.id;
   const target = await prisma.user.findUnique({ where: { id: targetId } });
   if (!target) throw new AppError("المستخدم غير موجود", 404);
+  assertCanModifyUser(actor, target);
 
   // منع المدير من تعطيل أو إنزال رتبة نفسه (تجنّب القفل الذاتي)
   if (actingUserId === targetId) {

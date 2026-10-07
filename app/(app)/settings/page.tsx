@@ -1,12 +1,10 @@
-import { redirect } from "next/navigation";
-import { getCurrentUser } from "@/lib/session";
+import { requirePageUser } from "@/lib/page-auth";
 import { SettingsClient } from "@/components/admin/SettingsClient";
 
 export const dynamic = "force-dynamic";
 
 export default async function SettingsPage() {
-  const user = await getCurrentUser();
-  if (!user) redirect("/login");
+  const user = await requirePageUser();
   return (
     <SettingsClient
       isAdmin={user.role === "ADMIN"}

@@ -39,9 +39,15 @@ export class AppError extends Error {
   }
 }
 
-export async function requireUser(): Promise<SessionUser> {
+/** allowMustChange: يسمح بالمرور مع كلمة مرور مؤقتة (تغيير كلمة المرور فقط). */
+export async function requireUser(
+  opts: { allowMustChange?: boolean } = {},
+): Promise<SessionUser> {
   const user = await getCurrentUser();
   if (!user) throw new AppError("يجب تسجيل الدخول", 401);
+  if (user.mustChangePassword && !opts.allowMustChange) {
+    throw new AppError("يجب تغيير كلمة المرور المؤقتة أولًا", 403);
+  }
   return user;
 }
 

@@ -59,18 +59,33 @@ export async function expectNode(page: Page, displayName: string) {
   await expect(target).toBeVisible({ timeout: 15000 });
 }
 
+/** عدد الحوارات خلال مهلة قصيرة. العدّ ينتظر أي تنقّل معلّق، فلا يجوز أن يستهلك مهلة الاختبار كلها. */
+async function dialogCount(page: Page): Promise<number> {
+  const dialogs = page.locator('[role="dialog"]');
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<number>((resolve) => {
+    timer = setTimeout(() => resolve(-1), 2000);
+  });
+  const count = await Promise.race([dialogs.count().catch(() => -1), timeout]);
+  clearTimeout(timer);
+  return count;
+}
+
 /** يغلق أي حوار/لوحة مفتوحة (drawer/modal) لتفادي اعتراض خلفيتها. */
 export async function closeOverlays(page: Page) {
   for (let i = 0; i < 5; i++) {
-    const dialogs = page.locator('[role="dialog"]');
-    if ((await dialogs.count()) === 0) return;
-    const close = page.getByRole("button", { name: "إغلاق" }).first();
+    const count = await dialogCount(page);
+    if (count === 0) return;
+    // الصفحة لا تجيب (تنقّل عالق). الإغلاق لن ينجح، وإعادة المحاولة تُحرق مهلة الاختبار.
+    if (count < 0) return;
+    const close = page.getByRole("button", { name: "إغلاق", exact: true }).first();
     if (await close.isVisible().catch(() => false)) {
-      await close.click({ force: true }).catch(() => {});
+      // الزر يختفي أثناء النقرة إذا أُغلق الحوار؛ مهلة قصيرة تمنع انتظار مهلة الاختبار.
+      await close.click({ force: true, timeout: 2000 }).catch(() => {});
     } else {
-      await page.keyboard.press("Escape");
+      await page.keyboard.press("Escape").catch(() => {});
     }
-    await expect(dialogs).toHaveCount(0, { timeout: 1500 }).catch(() => {});
+    await expect(page.locator('[role="dialog"]')).toHaveCount(0, { timeout: 1500 }).catch(() => {});
   }
 }
 
@@ -98,7 +113,10 @@ export async function openAddNew(page: Page, parentName: string, kind: string) {
 
 /** يضغط زر إرسال النموذج المفتوح (مقيّد بالـform لتجنّب تعارض أزرار + على العقد). */
 export async function submitForm(page: Page) {
-  await page.locator('form button[type="submit"]').click();
+  const submit = page.locator('form button[type="submit"]').last();
+  await submit.click({ timeout: 15000 });
+  // لا نبحث عن العقدة قبل أن يُغلق النموذج، وإلا تُغلق النافذة في منتصف الحفظ.
+  await expect(submit).toBeHidden({ timeout: 20000 });
 }
 
 /** يفتح حوار العلاقات من داخل لوحة التفاصيل (drawer) عبر زر "إضافة". */

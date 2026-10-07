@@ -147,6 +147,7 @@ jobs:
           E2E_BASE_URL: http://127.0.0.1:3100
           E2E_ADMIN_USER: admin
           E2E_ADMIN_PASS: ${{ steps.admin.outputs.password }}
+          E2E_HEALTH_FIXTURE: "1"
         run: |
           npx next start -H 127.0.0.1 -p 3100 > web-desktop.log 2>&1 &
           ok=0
@@ -174,6 +175,7 @@ jobs:
           E2E_BASE_URL: http://127.0.0.1:3100
           E2E_ADMIN_USER: admin
           E2E_ADMIN_PASS: ${{ steps.admin.outputs.password }}
+          E2E_HEALTH_FIXTURE: "1"
         run: |
           if ! curl -fsS http://127.0.0.1:3100/api/health >/dev/null; then
             npx next start -H 127.0.0.1 -p 3100 > web-mobile.log 2>&1 &

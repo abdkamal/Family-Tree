@@ -80,7 +80,10 @@ describe("planOrphanRepair", () => {
   });
 
   it("includeUnattached يرقّي غير المرتبطين أيضًا", () => {
-    const plan = planOrphanRepair([p("wife")], { includeUnattached: true });
+    const plan = planOrphanRepair([
+      p("root", { isBranchRoot: true }),
+      p("wife"),
+    ], { includeUnattached: true });
     expect(plan.promote.map((x) => x.id)).toEqual(["wife"]);
   });
 

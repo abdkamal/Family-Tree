@@ -3,6 +3,8 @@ import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { prisma } from "@/lib/db";
+import { createPerson } from "@/lib/people";
+import { personCreateSchema } from "@/lib/validation";
 import { buildTree } from "@/lib/tree-service";
 import { listDatabaseBackups } from "@/lib/database-backup";
 import { AppError } from "@/lib/api";
@@ -89,5 +91,49 @@ describe.skipIf(!dbTestsAllowed)("data health repair on an isolated test databas
     const child = await prisma.person.findUniqueOrThrow({ where: { id: seeded.childId } });
     expect(child.isBranchRoot).toBe(false);
     expect((await buildTree()).nodes.some((node) => node.id === seeded.childId)).toBe(false);
+  }, 60_000);
+
+  it("في شجرة بلا جذور يعلّم كل البدايات الظاهرة مع الرأس حتى لا يختفي أحد", async () => {
+    const seedA = await createPerson(
+      personCreateSchema.parse({ firstName: "بذرةأ", gender: "MALE", lifeStatus: "ALIVE" }),
+      { isBranchRoot: false },
+    );
+    const seedB = await createPerson(
+      personCreateSchema.parse({ firstName: "بذرةب", gender: "FEMALE", lifeStatus: "ALIVE" }),
+      { isBranchRoot: false },
+    );
+    const seeded = await seedUnreachableFixture("h3test");
+    expect((await buildTree()).nodes.map((node) => node.id).sort()).toEqual([seedA.id, seedB.id].sort());
+
+    const preview = await previewHealthRepair({ code: "UNREACHABLE_BRANCH", all: true });
+    expect(preview.people.map((person) => person.id).sort()).toEqual([seedA.id, seedB.id, seeded.childId].sort());
+    expect(preview.note).toContain("لا توجد جذور");
+    const applied = await applyHealthRepair({ code: "UNREACHABLE_BRANCH", all: true }, preview.fingerprint, null);
+    expect(applied.applied).toBe(3);
+
+    const treeIds = (await buildTree()).nodes.map((node) => node.id);
+    expect(treeIds).toContain(seedA.id);
+    expect(treeIds).toContain(seedB.id);
+    expect(treeIds).toContain(seeded.childId);
+    const flags = await prisma.person.findMany({
+      where: { id: { in: [seedA.id, seedB.id, seeded.childId] } },
+      select: { id: true, isBranchRoot: true },
+    });
+    expect(flags.every((person) => person.isBranchRoot)).toBe(true);
+  }, 60_000);
+
+  it("يرفض الإصلاح برسالة النسخ إن كانت عملية نسخ أخرى جارية", async () => {
+    const seeded = await seedUnreachableFixture("h4test");
+    const preview = await previewHealthRepair({ code: "UNREACHABLE_BRANCH", all: true });
+    (globalThis as { familyDatabaseBackupBusy?: boolean }).familyDatabaseBackupBusy = true;
+    try {
+      await expect(
+        applyHealthRepair({ code: "UNREACHABLE_BRANCH", all: true }, preview.fingerprint, null),
+      ).rejects.toMatchObject({ status: 409, message: expect.stringMatching(/نسخ|استعادة/) });
+    } finally {
+      (globalThis as { familyDatabaseBackupBusy?: boolean }).familyDatabaseBackupBusy = false;
+    }
+    const child = await prisma.person.findUniqueOrThrow({ where: { id: seeded.childId } });
+    expect(child.isBranchRoot).toBe(false);
   }, 60_000);
 });

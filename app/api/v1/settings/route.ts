@@ -13,6 +13,8 @@ function serialize(s: {
   familyName: string | null;
   baseCountry: string;
   cardColors: unknown;
+  publicFormEnabled: boolean;
+  publicFormMessage: string | null;
 }) {
   return {
     title: s.title,
@@ -24,6 +26,8 @@ function serialize(s: {
       (s.cardColors as Partial<CardColorConfig> | null) ?? null,
     ),
     version: APP_VERSION,
+    publicFormEnabled: s.publicFormEnabled,
+    publicFormMessage: s.publicFormMessage,
     // حد رفع الصورة بالميغابايت (MAX_UPLOAD_MB) ليضغط المتصفح وفقه لا وفق رقم ثابت
     maxUploadMb: Number(process.env.MAX_UPLOAD_MB || 5),
   };
@@ -43,7 +47,16 @@ export async function PATCH(req: NextRequest) {
     const body = await req.json();
     const data = settingsUpdateSchema.parse(body);
     const s = await updateSettings(data);
-    await recordAudit({ actorUserId: user.id, action: "تعديل الإعدادات", entityType: "settings", entityId: "1", summary: "تم تعديل إعدادات النظام" });
+    const opened = typeof data.publicFormEnabled === "boolean";
+    await recordAudit({
+      actorUserId: user.id,
+      action: opened ? (data.publicFormEnabled ? "فتح نموذج العائلة" : "إغلاق نموذج العائلة") : "تعديل الإعدادات",
+      entityType: "settings",
+      entityId: "1",
+      summary: opened
+        ? (data.publicFormEnabled ? "فُتح نموذج تحديث بيانات العائلة" : "أُغلق نموذج تحديث بيانات العائلة")
+        : "تم تعديل إعدادات النظام",
+    });
     return ok(serialize(s));
   });
 }

@@ -64,6 +64,8 @@ export async function updateSettings(data: {
   familyName?: string | null;
   baseCountry?: string;
   cardColors?: Prisma.InputJsonValue | null;
+  publicFormEnabled?: boolean;
+  publicFormMessage?: string | null;
 }) {
   await getSettings();
   const { cardColors, rootPersonId, ...rest } = data;

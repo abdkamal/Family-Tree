@@ -2,8 +2,8 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useState } from "react";
-import { LogOut, Menu, TreePine, Archive, Settings, Table2, Cake } from "lucide-react";
+import { useEffect, useState } from "react";
+import { LogOut, Menu, TreePine, Archive, Settings, Table2, Cake, ClipboardList } from "lucide-react";
 import { useUser } from "@/components/UserProvider";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { api } from "@/lib/client-api";
@@ -20,6 +20,7 @@ export function AppHeader({
   const router = useRouter();
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
+  const [pendingForms, setPendingForms] = useState(0);
   const isAdmin = user.role === "ADMIN";
   const isDevelopment = process.env.NEXT_PUBLIC_APP_MODE === "development";
 
@@ -31,12 +32,20 @@ export function AppHeader({
     router.refresh();
   }
 
+  useEffect(() => {
+    if (!isAdmin) return;
+    api.get<{ pending: number }>("/api/v1/form-requests/summary")
+      .then((res) => setPendingForms(res.pending))
+      .catch(() => {});
+  }, [isAdmin, pathname]);
+
   const links = [
-    { href: "/", label: "الشجرة", icon: TreePine, show: true },
-    { href: "/birthdays", label: "أعياد الميلاد", icon: Cake, show: true },
-    { href: "/archive", label: "الأرشيف", icon: Archive, show: isAdmin },
-    { href: "/data", label: "إدارة البيانات", icon: Table2, show: isAdmin },
-    { href: "/settings", label: "الإعدادات", icon: Settings, show: true },
+    { href: "/", label: "الشجرة", icon: TreePine, show: true, badge: 0 },
+    { href: "/birthdays", label: "أعياد الميلاد", icon: Cake, show: true, badge: 0 },
+    { href: "/archive", label: "الأرشيف", icon: Archive, show: isAdmin, badge: 0 },
+    { href: "/data", label: "إدارة البيانات", icon: Table2, show: isAdmin, badge: 0 },
+    { href: "/form-requests", label: "طلبات التحديث", icon: ClipboardList, show: isAdmin, badge: pendingForms },
+    { href: "/settings", label: "الإعدادات", icon: Settings, show: true, badge: 0 },
   ].filter((l) => l.show);
 
   return (
@@ -64,6 +73,9 @@ export function AppHeader({
           >
             <l.icon className="h-4 w-4" />
             {l.label}
+            {l.badge > 0 && (
+              <span className="rounded-full bg-brand-600 px-1.5 text-xs text-white">{l.badge}</span>
+            )}
           </Link>
         ))}
       </nav>
@@ -117,6 +129,9 @@ export function AppHeader({
               >
                 <l.icon className="h-4 w-4" />
                 {l.label}
+                {l.badge > 0 && (
+                  <span className="rounded-full bg-brand-600 px-1.5 text-xs text-white">{l.badge}</span>
+                )}
               </Link>
             ))}
           </div>

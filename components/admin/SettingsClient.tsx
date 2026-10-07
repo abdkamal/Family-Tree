@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { Palette, Settings2, ShieldCheck, KeyRound, Info, Database } from "lucide-react";
+import { Palette, Settings2, ShieldCheck, KeyRound, Info, Database, ClipboardList } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Input, Label } from "@/components/ui/Field";
 import { Modal } from "@/components/ui/Modal";
@@ -27,9 +27,17 @@ interface Settings {
   baseCountry: string;
   cardColors: CardColorConfig;
   version: string;
+  publicFormEnabled?: boolean;
+  publicFormMessage?: string | null;
 }
 
-type TabId = "general" | "colors" | "users" | "password" | "audit" | "database" | "about";
+interface FormSummary {
+  pending: number;
+  ineligible: number;
+  enabled: boolean;
+}
+
+type TabId = "general" | "colors" | "users" | "password" | "audit" | "database" | "form" | "about";
 
 const COLOR_ROWS: {
   key: keyof Pick<CardColorConfig, "deceased" | "child" | "female" | "insidePalestine" | "default">;
@@ -63,12 +71,16 @@ export function SettingsClient({
   const [pickRoot, setPickRoot] = useState(false);
   const [rootName, setRootName] = useState("");
   const [tab, setTab] = useState<TabId>(isAdmin ? "general" : "password");
+  const [formSummary, setFormSummary] = useState<FormSummary | null>(null);
+  const [formMessage, setFormMessage] = useState("");
+  const [formLink, setFormLink] = useState("/update");
 
   const tabs: { id: TabId; label: string; icon: typeof Settings2 }[] = [
     ...(isAdmin
       ? [
           { id: "general" as const, label: "عام", icon: Settings2 },
           { id: "colors" as const, label: "ألوان البطاقات", icon: Palette },
+          { id: "form" as const, label: "نموذج العائلة", icon: ClipboardList },
           { id: "users" as const, label: "المستخدمون", icon: ShieldCheck },
           ...(canViewAudit ? [{ id: "audit" as const, label: "السجلات", icon: Info }] : []),
           ...(canManageDatabase ? [{ id: "database" as const, label: "قاعدة البيانات", icon: Database }] : []),
@@ -83,6 +95,7 @@ export function SettingsClient({
     const adminTabs: TabId[] = [
       "general",
       "colors",
+      "form",
       "users",
       ...(canViewAudit ? (["audit"] as TabId[]) : []),
       ...(canManageDatabase ? (["database"] as TabId[]) : []),
@@ -97,6 +110,7 @@ export function SettingsClient({
     const res = await api.get<Settings>("/api/v1/settings");
     res.cardColors = resolveCardColors(res.cardColors);
     setS(res);
+    setFormMessage(res.publicFormMessage ?? "");
     if (isAdmin && res.rootPersonId) {
       try {
         const d = await api.get<{ fullName: string }>(`/api/v1/people/${res.rootPersonId}`);
@@ -109,8 +123,48 @@ export function SettingsClient({
 
   useEffect(() => {
     load().catch((e) => toast.show((e as Error).message, "error"));
+    if (isAdmin) {
+      setFormLink(`${window.location.origin}/update`);
+      api.get<FormSummary>("/api/v1/form-requests/summary").then(setFormSummary).catch(() => {});
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isAdmin]);
+
+  async function toggleForm(enabled: boolean) {
+    setBusy(true);
+    try {
+      await api.patch("/api/v1/settings", { publicFormEnabled: enabled });
+      setS((prev) => (prev ? { ...prev, publicFormEnabled: enabled } : prev));
+      setFormSummary((prev) => (prev ? { ...prev, enabled } : prev));
+      toast.show(enabled ? "تم فتح النموذج" : "تم إغلاق النموذج", "success");
+    } catch (err) {
+      toast.show((err as Error).message, "error");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveFormMessage() {
+    setBusy(true);
+    try {
+      await api.patch("/api/v1/settings", { publicFormMessage: formMessage });
+      toast.show("تم حفظ رسالة النموذج", "success");
+    } catch (err) {
+      toast.show((err as Error).message, "error");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function copyFormLink() {
+    const link = formLink.startsWith("http") ? formLink : `${window.location.origin}/update`;
+    try {
+      await navigator.clipboard.writeText(link);
+      toast.show("تم نسخ الرابط", "success");
+    } catch {
+      toast.show("تعذّر النسخ. انسخ الرابط يدويًا.", "error");
+    }
+  }
 
   async function save() {
     if (!s || !isAdmin) return;
@@ -241,6 +295,37 @@ export function SettingsClient({
                   ))}
                 </div>
                 <div className="flex justify-end"><Button loading={busy} onClick={save}>حفظ ألوان البطاقات</Button></div>
+              </section>
+            )}
+
+            {tab === "form" && s && isAdmin && (
+              <section className="space-y-4 rounded-2xl border bg-[var(--surface)] p-5 shadow-sm">
+                <div>
+                  <h2 className="font-semibold">نموذج العائلة</h2>
+                  <p className="mt-1 text-sm text-[var(--text-muted)]">
+                    رابط عام بلا دخول. كل إرسال يبقى قيد المراجعة حتى تعتمده من «طلبات التحديث».
+                  </p>
+                </div>
+                <p className="text-sm font-medium">{s.publicFormEnabled ? "النموذج مفتوح" : "النموذج مغلق"}</p>
+                <Button className="min-h-11" loading={busy} onClick={() => void toggleForm(!s.publicFormEnabled)}>
+                  {s.publicFormEnabled ? "إغلاق النموذج" : "فتح النموذج"}
+                </Button>
+                <div>
+                  <Label htmlFor="formMessage">رسالة تظهر في صفحة النموذج (اختياري)</Label>
+                  <Input id="formMessage" className="min-h-11" value={formMessage} onChange={(e) => setFormMessage(e.target.value)} />
+                </div>
+                <Button variant="secondary" className="min-h-11" loading={busy} onClick={() => void saveFormMessage()}>حفظ الرسالة</Button>
+                <div>
+                  <Label htmlFor="formLink">رابط النموذج</Label>
+                  <Input id="formLink" className="min-h-11 ltr-nums" readOnly value={formLink} />
+                </div>
+                <Button variant="secondary" className="min-h-11" onClick={() => void copyFormLink()}>نسخ الرابط</Button>
+                <p className="text-sm text-[var(--text-muted)]">
+                  طلبات قيد المراجعة: {formSummary?.pending ?? "…"}
+                </p>
+                <p className="text-sm text-[var(--text-muted)]">
+                  سجلات لا تستطيع استخدام النموذج (ناقصة الهوية أو تاريخ الميلاد أو اسم الأم): {formSummary?.ineligible ?? "…"}
+                </p>
               </section>
             )}
 

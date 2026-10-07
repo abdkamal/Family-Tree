@@ -278,6 +278,14 @@ export const settingsUpdateSchema = z.object({
     .transform((v) => (v && v.trim().length > 0 ? v.trim() : null)),
   baseCountry: z.string().trim().min(1).max(80).optional(),
   cardColors: cardColorsSchema.nullable().optional(),
+  publicFormEnabled: z.boolean().optional(),
+  publicFormMessage: z
+    .string()
+    .trim()
+    .max(500, "الرسالة طويلة جدًا")
+    .optional()
+    .nullable()
+    .transform((v) => (v && v.trim().length > 0 ? v.trim() : null)),
 });
 
 export type PersonInput = z.infer<typeof personCreateSchema>;

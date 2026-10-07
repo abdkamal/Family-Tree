@@ -229,24 +229,42 @@ function InnerTree() {
   const [viewport, setViewport] = useState({ width: 1024, height: 720 });
   const [baseCountry, setBaseCountry] = useState("فلسطين");
 
+  const [exportingImage, setExportingImage] = useState(false);
+
   const layoutToken = useRef(0);
+  const reloadSeq = useRef(0);
+  const highlightTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const firstFit = useRef(false);
   const pendingFocus = useRef<string | null>(null);
   const urlNavigationDone = useRef(false);
 
   useEffect(() => {
     if (localStorage.getItem("family-tree-view") === "simple") setLayoutMode("simple");
-    const update=()=>{const w=window.innerWidth;setViewport(prev=>prev.width===w?prev:{width:w,height:window.innerHeight})}; update(); let timer:ReturnType<typeof setTimeout>; const resize=()=>{clearTimeout(timer);timer=setTimeout(update,250)}; window.addEventListener("resize",resize); return()=>window.removeEventListener("resize",resize);
+    const update=()=>{const w=window.innerWidth;setViewport(prev=>prev.width===w?prev:{width:w,height:window.innerHeight})}; update(); let timer:ReturnType<typeof setTimeout>; const resize=()=>{clearTimeout(timer);timer=setTimeout(update,250)}; window.addEventListener("resize",resize); return()=>{clearTimeout(timer);window.removeEventListener("resize",resize)};
   }, []);
 
+  // نلغي مؤقّت إبراز الشخص عند إلغاء المكوّن
+  useEffect(() => () => { if (highlightTimer.current) clearTimeout(highlightTimer.current); }, []);
+
+  /** يبرز عقدة مدة قصيرة، ويلغي أي مؤقّت إبراز سابق. */
+  function flashHighlight(id: string) {
+    if (highlightTimer.current) clearTimeout(highlightTimer.current);
+    setHighlightId(id);
+    highlightTimer.current = setTimeout(() => setHighlightId(null), 3400);
+  }
+
   const reload = useCb(async () => {
+    // استجابة أقدم من طلب أحدث تُهمل (تحديثات متتالية سريعة)
+    const seq = ++reloadSeq.current;
     try {
       const payload = await api.get<TreePayload>("/api/v1/tree");
+      if (seq !== reloadSeq.current) return;
       setData(payload);
     } catch (err) {
+      if (seq !== reloadSeq.current) return;
       toast.show((err as Error).message, "error");
     } finally {
-      setLoading(false);
+      if (seq === reloadSeq.current) setLoading(false);
     }
   }, [toast]);
 
@@ -265,11 +283,13 @@ function InnerTree() {
 
   // إعدادات ألوان البطاقات (من AppSettings)
   useEffect(() => {
+    let cancelled = false;
     api
       .get<{ cardColors?: Partial<CardColorConfig> | null; baseCountry?: string }>("/api/v1/settings")
-      .then((s) => { const base=s.baseCountry || "فلسطين"; setCardColors(resolveCardColors(s.cardColors)); setBaseCountry(base); setFilters((f) => ({...f, baseCountry:base})); })
-      .catch(() => {});
-  }, [reloadKey]);
+      .then((s) => { if (cancelled) return; const base=s.baseCountry || "فلسطين"; setCardColors(resolveCardColors(s.cardColors)); setBaseCountry(base); setFilters((f) => ({...f, baseCountry:base})); })
+      .catch(() => { if (!cancelled) toast.show("تعذّر تحميل إعدادات العرض (الألوان والدولة الأساسية)", "error"); });
+    return () => { cancelled = true; };
+  }, [reloadKey, toast]);
 
   const vis = useMemo(
     () =>
@@ -288,25 +308,39 @@ function InnerTree() {
     );
   }, [vis]);
 
+  // آخر vis بلا جعله اعتمادًا للـlayout: تغيّر الفلاتر دون تغيّر الشكل لا يعيد الترتيب
+  const visRef = useRef(vis);
+  useEffect(() => {
+    visRef.current = vis;
+  });
+
   // ترتيب غير متزامن حتى لا تتجمّد الواجهة
   useEffect(() => {
-    if (!vis) return;
+    const current = visRef.current;
+    if (!current) return;
     const token = ++layoutToken.current;
     (async () => {
       // العرضان يستخدمان Family-first balanced layout نفسه؛ الفرق فقط في
       // حجم البطاقة ومحتواها، لا في اتجاه أو ترتيب الشجرة.
       const mode = "balanced" as const;
-      const auto = await layoutTree({ nodeIds: vis.order, edges: vis.edges, mode, simple: layoutMode === "simple", viewport });
+      const auto = await layoutTree({ nodeIds: current.order, edges: current.edges, mode, simple: layoutMode === "simple", viewport });
       if (token !== layoutToken.current) return; // تجاهل النتائج القديمة
       setPositions(auto.positions);
       setFamilyRoutes(auto.routes ?? new Map());
     })();
-  }, [layoutKey, layoutMode, viewport, vis]);
+  }, [layoutKey, layoutMode, viewport]);
 
   // مدقق Live Development: يعيد أرقام الاصطدام إلى DevTools فقط، بعد أن تصل
-  // المواضع والمسارات إلى React state. لا يعمل في صفحة الإنتاج ولا يغير بيانات.
+  // المواضع والمسارات إلى React state. لا يعمل في الإنتاج، ويحتاج ?debugLayout=1،
+  // ويُتخطّى للأشجار الكبيرة (التحقق O(N²)). لا يغير بيانات.
   useEffect(() => {
-    if (!vis || window.location.port !== "8090" || familyRoutes.size === 0) return;
+    if (
+      !vis ||
+      process.env.NODE_ENV === "production" ||
+      new URLSearchParams(window.location.search).get("debugLayout") !== "1" ||
+      vis.order.length > 500 ||
+      familyRoutes.size === 0
+    ) return;
     try {
       const verification = verifyBalancedLayout(
         { nodeIds: vis.order, edges: vis.edges, mode: "balanced", simple: layoutMode === "simple", viewport },
@@ -351,7 +385,9 @@ function InnerTree() {
     });
   }, []);
 
-  const nodes: Node<PersonNodeData>[] = useMemo(() => {
+  // العقد الأساسية لا تعتمد على التحديد/الإبراز؛ تغيّرهما يلمس عقدتين فقط
+  // فتبقى بقية الكائنات (وبالتالي memo(PersonNode)) كما هي.
+  const baseNodes: Node<PersonNodeData>[] = useMemo(() => {
     if (!vis) return [];
     const active = filtersActive(filters);
     return vis.order
@@ -372,7 +408,6 @@ function InnerTree() {
           // مخفية بانتظار قياس DOM عند تصغير شجرة كبيرة بـFit View.
           width: layoutMode === "simple" ? 92 : NODE_WIDTH,
           height: layoutMode === "simple" ? 32 : NODE_HEIGHT,
-          selected: id === selectedId,
           data: {
             person: n,
             matched: active ? matched : false,
@@ -389,22 +424,33 @@ function InnerTree() {
             onAdd,
             onToggleCollapse,
           },
-          className: highlightId === id ? "node-highlight" : undefined,
         } as Node<PersonNodeData>;
       });
   }, [
     vis,
     positions,
-    selectedId,
     collapsed,
     filters,
     isAdmin,
-    highlightId,
     cardColors, layoutMode,
     onSelect,
     onAdd,
     onToggleCollapse,
   ]);
+
+  const nodes: Node<PersonNodeData>[] = useMemo(
+    () =>
+      baseNodes.map((n) =>
+        n.id === selectedId || n.id === highlightId
+          ? {
+              ...n,
+              selected: n.id === selectedId,
+              className: n.id === highlightId ? "node-highlight" : undefined,
+            }
+          : n,
+      ),
+    [baseNodes, selectedId, highlightId],
+  );
 
   const edges: Edge[] = useMemo(() => {
     if (!vis) return [];
@@ -426,7 +472,10 @@ function InnerTree() {
       const next = new Set(prev);
       let cur: string | null = id;
       const byId = new Map(data?.nodes.map((n) => [n.id, n] as const));
-      while (cur) {
+      // مجموعة زيارة: دائرة في treeParentId لا تُسبب حلقة لا نهائية
+      const seen = new Set<string>();
+      while (cur && !seen.has(cur)) {
+        seen.add(cur);
         next.delete(cur);
         cur = byId.get(cur)?.treeParentId ?? null;
       }
@@ -447,8 +496,7 @@ function InnerTree() {
     } else {
       pendingFocus.current = id;
     }
-    setHighlightId(id);
-    setTimeout(() => setHighlightId(null), 3400);
+    flashHighlight(id);
   }
 
   function onChanged() {
@@ -467,8 +515,7 @@ function InnerTree() {
     setFocusRootId(null);
     // نركّز على الجذر الجديد دون فتح التفاصيل (يظهر زر + مباشرة)
     pendingFocus.current = res.id;
-    setHighlightId(res.id);
-    setTimeout(() => setHighlightId(null), 3400);
+    flashHighlight(res.id);
   }
 
   const residences = useMemo(() => {
@@ -485,8 +532,9 @@ function InnerTree() {
     // Cascading: options come only from records still satisfying other selected location fields.
     for (const key of fields) {
       const values = new Set<string>();
+      // نسخة الفلاتر بدون هذا الحقل تُبنى مرة لكل حقل لا لكل عقدة
+      const other = { ...filters, [key]: [] };
       for (const n of data.nodes) {
-        const other = { ...filters, [key]: [] };
         if (!matchesNode(n, other)) continue;
         const value = n[key];
         if (value?.trim()) values.add(value.trim());
@@ -499,6 +547,13 @@ function InnerTree() {
   const allWithChildren = useMemo(
     () => (vis ? [...vis.hasChildren] : []),
     [vis],
+  );
+
+  // عدد ما سيصدّره الخادم فعلًا: الشجرة كلها مطابقةً للفلاتر، بغض النظر عن الفرع
+  // المعروض أو الطيّ أو وضع الإبراز (الخادم لا يعرفها).
+  const exportCount = useMemo(
+    () => (data ? data.nodes.filter((n) => matchesNode(n, filters)).length : 0),
+    [data, filters],
   );
 
   const isEmpty = !loading && data && data.nodes.length === 0;
@@ -544,7 +599,7 @@ function InnerTree() {
               تصدير النتائج
             </Button>
           )}
-          <ExportImageButton />
+          <ExportImageButton onBusyChange={setExportingImage} />
           {isAdmin && data && data.nodes.length > 0 && (
             <Button size="sm" variant="secondary" onClick={() => setBranchOpen(true)}>
               <GitBranch className="h-4 w-4" />
@@ -609,6 +664,8 @@ function InnerTree() {
         minZoom={0.1}
         maxZoom={2.5}
         proOptions={{ hideAttribution: true }}
+        // الأشجار الكبيرة: نرسم المرئي فقط، ونعطّله أثناء حفظ الصورة لتظهر كل العقد
+        onlyRenderVisibleElements={!exportingImage}
         fitView
       >
         <Background gap={20} color="var(--border)" />
@@ -718,7 +775,7 @@ function InnerTree() {
         open={exportOpen}
         onClose={() => setExportOpen(false)}
         filters={filters}
-        count={vis?.matchSet.size ?? 0}
+        count={exportCount}
       />
 
       <Modal

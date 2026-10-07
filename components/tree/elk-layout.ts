@@ -1,6 +1,11 @@
-import ELK, { type ElkNode } from "elkjs/lib/elk.bundled.js";
+import type { ElkNode } from "elkjs/lib/elk.bundled.js";
 
-const elk = new ELK();
+// ELK (~1.5MB) لا يُحمَّل إلا إذا استُخدم فعلًا؛ العرض المتوازن الافتراضي لا يحتاجه.
+let elkPromise: Promise<{ layout: (g: ElkNode) => Promise<ElkNode> }> | null = null;
+function getElk() {
+  elkPromise ??= import("elkjs/lib/elk.bundled.js").then((m) => new m.default());
+  return elkPromise;
+}
 
 export const NODE_WIDTH = 196;
 // بطاقة العرض الكامل تتضمن صورة وحقولًا اختيارية (الكنية/العمر/عدد الأبناء).
@@ -226,7 +231,7 @@ export async function layoutTree(input: LayoutInput): Promise<Positioned> {
     })),
   };
 
-  const res = await elk.layout(graph);
+  const res = await (await getElk()).layout(graph);
   const positions = new Map<string, { x: number; y: number }>();
   for (const child of res.children ?? []) {
     positions.set(child.id, { x: child.x ?? 0, y: child.y ?? 0 });

@@ -1,5 +1,6 @@
-import { Prisma } from "@prisma/client";
+import { Prisma, type Person } from "@prisma/client";
 import { prisma } from "./db";
+import { toISODate } from "./age";
 import { AppError } from "./api";
 import {
   normalizeArabicName,
@@ -16,6 +17,20 @@ export type Db = Prisma.TransactionClient | typeof prisma;
 export function parseDateOnly(s: string | null | undefined): Date | null {
   if (!s) return null;
   return new Date(s + "T00:00:00.000Z");
+}
+
+/** يحوّل شخصًا محفوظًا إلى مدخلات (لدمج تعديل جزئي فوق بياناته الحالية). */
+export function personToInput(p: Person): PersonInput {
+  return {
+    firstName: p.firstName ?? p.fullName, fatherName: p.fatherName, grandfatherName: p.grandfatherName,
+    motherName: p.motherName, familyName: p.familyName, gender: p.gender, nationalId: p.nationalId,
+    birthDate: toISODate(p.birthDate), lifeStatus: p.lifeStatus,
+    deathDate: toISODate(p.deathDate), phone: p.phone, whatsapp: p.whatsapp,
+    residence: p.residence, country: p.country, districtRegion: p.districtRegion, governorate: p.governorate,
+    city: p.city, neighborhood: p.neighborhood, kunya: p.kunya, kunyaMode: p.kunyaMode,
+    educationLevel: p.educationLevel, universitySpecialization: p.universitySpecialization,
+    skills: p.skills, hobbies: p.hobbies, notes: p.notes,
+  } as PersonInput;
 }
 
 /** يبني بيانات prisma من مدخلات مُتحقَّق منها، مع تطبيع حقول البحث. */

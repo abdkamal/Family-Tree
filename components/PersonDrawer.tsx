@@ -107,46 +107,57 @@ export function PersonDrawer({
     onCloseRef.current = onClose;
   }, [onClose]);
 
+  // رقم الطلب الأحدث: أي استجابة لطلب أقدم (شخص آخر) تُهمل
+  const loadSeq = useRef(0);
+
   const load = useCallback(async () => {
     if (!personId) return;
+    const seq = ++loadSeq.current;
     setLoading(true);
     try {
       const d = await api.get<PersonDetails>(`/api/v1/people/${personId}`);
+      if (seq !== loadSeq.current) return;
       setData(d);
     } catch (err) {
+      if (seq !== loadSeq.current) return;
       toast.show((err as Error).message, "error");
       onCloseRef.current();
     } finally {
-      setLoading(false);
+      if (seq === loadSeq.current) setLoading(false);
     }
   }, [personId, toast]);
 
+  // تغيّر الشخص: امسح بيانات الشخص السابق فورًا حتى لا تُنفَّذ إجراءات عليه
   useEffect(() => {
-    if (personId) {
-      setEditing(false);
-      load();
-    } else {
-      setData(null);
-    }
+    loadSeq.current++;
+    setData(null);
+    setEditing(false);
+  }, [personId]);
+
+  useEffect(() => {
+    if (personId) load();
   }, [personId, reloadKey, load]);
 
-  // إغلاق اللوحة بمفتاح Escape (لا يغلق أثناء فتح نافذة تعديل/أرشفة)
+  // إغلاق اللوحة بمفتاح Escape (لا يغلق أثناء فتح نافذة تعديل/أرشفة/ربط/حذف)
   useEffect(() => {
     if (!personId) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !editing && !impact) onClose();
+      if (e.key === "Escape" && !editing && !impact && !merging && !deleting) onClose();
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [personId, editing, impact, onClose]);
+  }, [personId, editing, impact, merging, deleting, onClose]);
+
+  // الإجراءات تُنفَّذ فقط على الشخص الذي تعرضه اللوحة فعلًا (data.id) لا على personId العابر
+  const targetId = data && data.id === personId ? data.id : null;
 
   async function uploadPhoto(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
-    if (!file || !personId) return;
+    if (!file || !targetId) return;
     const form = new FormData();
     form.append("photo", file);
     try {
-      await api.post(`/api/v1/people/${personId}/photo`, form);
+      await api.post(`/api/v1/people/${targetId}/photo`, form);
       toast.show("تم تحديث الصورة", "success");
       await load();
       onChanged();
@@ -158,15 +169,20 @@ export function PersonDrawer({
   }
 
   async function removePhoto() {
-    if (!personId) return;
-    await api.del(`/api/v1/people/${personId}/photo`).catch(() => {});
+    if (!targetId) return;
+    try {
+      await api.del(`/api/v1/people/${targetId}/photo`);
+    } catch (err) {
+      toast.show((err as Error).message, "error");
+      return;
+    }
     await load();
     onChanged();
   }
 
   async function saveEdit(payload: unknown) {
-    if (!personId) return;
-    await api.patch(`/api/v1/people/${personId}`, payload);
+    if (!targetId) return;
+    await api.patch(`/api/v1/people/${targetId}`, payload);
     toast.show("تم حفظ التعديلات", "success");
     setEditing(false);
     await load();
@@ -174,10 +190,10 @@ export function PersonDrawer({
   }
 
   async function doDetach() {
-    if (!personId) return;
+    if (!targetId) return;
     if (!window.confirm("سيصبح هذا الشخص فرعًا مستقلًا بلا أب في الشجرة (تبقى ذريته معه). متابعة؟")) return;
     try {
-      await api.post(`/api/v1/people/${personId}/detach`);
+      await api.post(`/api/v1/people/${targetId}/detach`);
       toast.show("تم فك الفرع — أصبح فرعًا مستقلًا", "success");
       await load();
       onChanged();
@@ -187,16 +203,15 @@ export function PersonDrawer({
   }
 
   async function doMerge(parentId: string) {
-    if (!personId) return;
+    if (!targetId) return;
     try {
-      await api.post("/api/v1/relationships", {
-        action: "add-parent",
-        personId,
-        mode: "existing",
-        relatedId: parentId,
-        setAsTreeParent: true,
-        // يستبدل الأب/الأم الحالي إن وُجد (لتصحيح ربط خاطئ)
+      // دور الأب صريح: المسار يرفض غير الذكور (لا تُربط امرأة كأم فتُحذف الأم الحقيقية)
+      await api.patch(`/api/v1/people/${targetId}/parent`, {
+        parentId,
+        role: "FATHER",
+        // يستبدل الأب الحالي إن وُجد (لتصحيح ربط خاطئ)
         replace: true,
+        setAsTreeParent: true,
       });
       toast.show("تم تحديث الأب", "success");
       setMerging(false);
@@ -208,10 +223,10 @@ export function PersonDrawer({
   }
 
   async function openArchive() {
-    if (!personId) return;
+    if (!targetId) return;
     try {
       const imp = await api.get<ArchiveImpact>(
-        `/api/v1/people/${personId}/impact`,
+        `/api/v1/people/${targetId}/impact`,
       );
       setImpact(imp);
     } catch (err) {
@@ -220,10 +235,10 @@ export function PersonDrawer({
   }
 
   async function confirmArchive() {
-    if (!personId) return;
+    if (!targetId) return;
     setArchiving(true);
     try {
-      await api.del(`/api/v1/people/${personId}`);
+      await api.del(`/api/v1/people/${targetId}`);
       toast.show("تمت الأرشفة", "success");
       setImpact(null);
       onChanged();
@@ -240,7 +255,12 @@ export function PersonDrawer({
   return (
     <>
       {open && (
-        <div className="fixed inset-0 z-40" role="dialog" aria-modal="true">
+        <div
+          className="fixed inset-0 z-40"
+          role="dialog"
+          aria-modal="true"
+          aria-label={data?.fullName ?? "بيانات الشخص"}
+        >
           <div className="absolute inset-0 bg-black/30" onClick={onClose} />
           <aside
             className={cn(
@@ -250,11 +270,11 @@ export function PersonDrawer({
               "flex flex-col",
             )}
           >
-            {loading && !data ? (
+            {loading && !targetId ? (
               <div className="p-8 text-center text-[var(--text-muted)]">
                 جارٍ التحميل...
               </div>
-            ) : data ? (
+            ) : data && targetId ? (
               <>
                 <div className="flex items-start justify-between border-b p-4">
                   <div className="flex items-center gap-3">
@@ -474,7 +494,7 @@ export function PersonDrawer({
 
       {/* تعديل */}
       <Modal
-        open={editing && !!data}
+        open={editing && !!targetId}
         onClose={() => setEditing(false)}
         title="تعديل البيانات"
       >
@@ -565,7 +585,11 @@ export function PersonDrawer({
         <p className="mb-3 text-sm text-[var(--text-muted)]">
           اختر الشخص الذي سيصبح أبًا لهذا الفرع؛ سينتقل هذا الشخص وكل ذريّته تحته.
         </p>
-        <PersonPicker excludeId={personId ?? undefined} onPick={(p) => doMerge(p.id)} />
+        <PersonPicker
+          excludeId={targetId ?? undefined}
+          gender="MALE"
+          onPick={(p) => doMerge(p.id)}
+        />
       </Modal>
 
       {/* حذف نهائي */}

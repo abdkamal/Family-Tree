@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
-import { handle, ok, requireAdmin, requireUser } from "@/lib/api";
+import { AppError, handle, ok, requireAdmin, requireUser } from "@/lib/api";
 import { getPersonDetails } from "@/lib/person-details";
-import { updatePerson } from "@/lib/people";
+import { updatePerson, personToInput } from "@/lib/people";
 import { archivePerson } from "@/lib/archive";
 import { personUpdateSchema } from "@/lib/validation";
 import { personAuditChanges, recordAudit } from "@/lib/audit";
@@ -22,9 +22,17 @@ export async function PATCH(req: NextRequest, { params }: Params) {
   return handle(async () => {
     const user = await requireAdmin();
     const { id } = await params;
-    const body = await req.json();
-    const input = personUpdateSchema.parse(body);
+    const raw = await req.json();
     const before = await prisma.person.findUnique({ where: { id } });
+    // تعديل جزئي (شبكة البيانات): تُدمج الحقول المرسلة فوق البيانات الحالية بدل استبدالها كلها
+    let body = raw;
+    if (raw && raw.partial === true) {
+      if (!before) throw new AppError("الشخص غير موجود", 404);
+      const patch = { ...raw };
+      delete patch.partial;
+      body = { ...personToInput(before), ...patch };
+    }
+    const input = personUpdateSchema.parse(body);
     const updated = await updatePerson(id, input);
     const changes = before ? personAuditChanges(before, updated) : [];
     await recordAudit({ actorUserId: user.id, action: "تعديل شخص", entityType: "person", entityId: id, entityLabel: updated.fullName, summary: changes.length ? `تم تعديل ${changes.length} حقل` : "تم حفظ بيانات الشخص دون تغيير ظاهر", metadata: { changes } });

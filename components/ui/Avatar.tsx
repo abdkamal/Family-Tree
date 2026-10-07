@@ -19,6 +19,8 @@ export function Avatar({ photoId, name, gender, size = 56, className }: Props) {
       <img
         src={`/api/v1/photos/${photoId}?thumb=1`}
         alt={name}
+        loading="lazy"
+        decoding="async"
         style={style}
         className={cn("rounded-full object-cover", className)}
       />

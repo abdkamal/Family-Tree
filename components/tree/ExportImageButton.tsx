@@ -1,24 +1,38 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useReactFlow, getNodesBounds } from "@xyflow/react";
-import { toPng } from "html-to-image";
+import { toBlob } from "html-to-image";
 import { Camera } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 
 const MAX_DIM = 16384;
 const PADDING = 60;
+// حد مساحة اللوحة (بكسل): الجوال أقل بكثير من الحاسوب قبل أن ينهار الذاكرة
+const MAX_AREA_MOBILE = 16_700_000;
+const MAX_AREA_DESKTOP = 100_000_000;
 
 function filterExportHidden(node: HTMLElement): boolean {
   return !node.hasAttribute?.("data-export-hide");
 }
 
-export function ExportImageButton() {
+const nextFrame = () => new Promise<void>((r) => requestAnimationFrame(() => r()));
+
+export function ExportImageButton({
+  onBusyChange,
+}: {
+  /** يُبلَغ بالتصدير الجاري ليعطّل المضيف رسم المرئي فقط (فتظهر كل العقد في الصورة). */
+  onBusyChange?: (busy: boolean) => void;
+}) {
   const rf = useReactFlow();
   const [busy, setBusy] = useState(false);
+  const revokeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => () => { if (revokeTimer.current) clearTimeout(revokeTimer.current); }, []);
 
   async function exportImage() {
     setBusy(true);
+    onBusyChange?.(true);
     try {
       const nodes = rf.getNodes();
       if (!nodes.length) return;
@@ -28,12 +42,28 @@ export function ExportImageButton() {
       const naturalW = bounds.width + PADDING * 2;
       const naturalH = bounds.height + PADDING * 2;
 
-      // pixelRatio: at least 2x for print quality, capped by canvas limit
-      let pixelRatio = Math.min(MAX_DIM / naturalW, MAX_DIM / naturalH, 3);
-      if (pixelRatio < 1) pixelRatio = 1;
+      const mobile = window.matchMedia("(pointer: coarse)").matches;
+      const maxArea = mobile ? MAX_AREA_MOBILE : MAX_AREA_DESKTOP;
+      // الدقة: حتى 3x للطباعة، لكن لا نتجاوز بُعد اللوحة ولا مساحتها القصوى
+      const pixelRatio = Math.min(
+        3,
+        MAX_DIM / naturalW,
+        MAX_DIM / naturalH,
+        Math.sqrt(maxArea / (naturalW * naturalH)),
+      );
+      if (
+        pixelRatio < 0.5 &&
+        !window.confirm("الشجرة كبيرة جدًا؛ ستكون دقة الصورة منخفضة. هل تريد المتابعة؟")
+      ) {
+        return;
+      }
 
       const el = document.querySelector<HTMLElement>(".react-flow__viewport");
       if (!el) throw new Error("لم يُعثر على عنصر الشجرة");
+
+      // انتظر إعادة الرسم الكامل بعد تعطيل onlyRenderVisibleElements
+      await nextFrame();
+      await nextFrame();
 
       const tx = -bounds.x + PADDING;
       const ty = -bounds.y + PADDING;
@@ -43,7 +73,7 @@ export function ExportImageButton() {
           .getPropertyValue("--bg")
           .trim() || "#111613";
 
-      const dataUrl = await toPng(el, {
+      const blob = await toBlob(el, {
         backgroundColor: bg,
         width: naturalW,
         height: naturalH,
@@ -56,16 +86,21 @@ export function ExportImageButton() {
         },
         includeQueryParams: true,
       });
+      if (!blob) throw new Error("تعذّر إنشاء الصورة (قد تكون الشجرة كبيرة جدًا)");
 
+      // Blob بدل data URL: لا نضاعف الذاكرة بنص base64 ضخم
+      const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.download = `شجرة-العائلة-${new Date().toISOString().slice(0, 10)}.png`;
-      link.href = dataUrl;
+      link.href = url;
       link.click();
+      revokeTimer.current = setTimeout(() => URL.revokeObjectURL(url), 60_000);
     } catch (e) {
       console.error("فشل تصدير الصورة:", e);
       alert("تعذر تصدير الصورة: " + (e as Error).message);
     } finally {
       setBusy(false);
+      onBusyChange?.(false);
     }
   }
 

@@ -181,7 +181,7 @@ export function UsersClient({
         title="مستخدم جديد"
       >
         <form onSubmit={create} className="space-y-4">
-          {canManageRoles ? <div>
+          <div>
             <Label htmlFor="nu" required>
               اسم المستخدم
             </Label>
@@ -192,7 +192,8 @@ export function UsersClient({
               className="ltr-nums"
               required
             />
-          </div> : <p className="rounded-lg bg-[var(--surface-2)] px-3 py-2 text-sm text-[var(--text-muted)]">سيُنشأ المستخدم الجديد بصلاحية مشاهد.</p>}
+          </div>
+          {!canManageRoles && <p className="rounded-lg bg-[var(--surface-2)] px-3 py-2 text-sm text-[var(--text-muted)]">سيُنشأ المستخدم الجديد بصلاحية مشاهد.</p>}
           <div>
             <Label htmlFor="np" required>
               كلمة المرور

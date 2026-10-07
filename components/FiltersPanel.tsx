@@ -138,7 +138,7 @@ export function FiltersPanel({
           ["country", "الدولة"], ["districtRegion", "المقاطعة"], ["governorate", "المحافظة"], ["city", "المدينة"], ["neighborhood", "الحي"],
         ] as const).map(([key, label]) => {
           const options = key === "country"
-            ? ["فلسطين", ...locations.country.filter((country) => country !== "فلسطين")]
+            ? [baseCountry, ...locations.country.filter((country) => country !== baseCountry)]
             : locations[key];
           return (
             <div key={key}>
@@ -288,7 +288,7 @@ export function FiltersPanel({
           variant="secondary"
           className="w-full"
           onClick={() => {
-            onChange(emptyFilters);
+            onChange({ ...emptyFilters, baseCountry });
             onBranchChange(null);
           }}
         >

@@ -59,9 +59,12 @@ export function BulkAddDialog({ anchor, onClose, onDone }: Props) {
     setPasteText("");
     setShowPaste(false);
 
+    // نتجاهل نتائج طلب أُغلقت نافذته أو تغيّر الوالد قبل وصوله
+    let cancelled = false;
     (async () => {
       try {
         const parent = await api.get<PersonDetails>(`/api/v1/people/${anchor.id}`);
+        if (cancelled) return;
         if (anchor.gender === "MALE") {
           const d = deriveChildNameDefaults(parent);
           setShared({
@@ -79,6 +82,7 @@ export function BulkAddDialog({ anchor, onClose, onDone }: Props) {
             const sp = await api.get<PersonDetails>(
               `/api/v1/people/${parent.spouses[0]!.id}`,
             );
+            if (cancelled) return;
             const d = deriveChildNameDefaults(sp);
             setShared({
               fatherName: d.fatherName ?? "",
@@ -92,6 +96,9 @@ export function BulkAddDialog({ anchor, onClose, onDone }: Props) {
         /* نموذج فارغ */
       }
     })();
+    return () => {
+      cancelled = true;
+    };
   }, [open, anchor]);
 
   if (!anchor) return null;
@@ -231,6 +238,7 @@ export function BulkAddDialog({ anchor, onClose, onDone }: Props) {
                   value={r.firstName}
                   onChange={(e) => setRow(r.id, { firstName: e.target.value })}
                   placeholder={`الابن ${idx + 1}`}
+                  aria-label={`اسم الابن ${idx + 1}`}
                 />
               </div>
               <div>
@@ -238,6 +246,8 @@ export function BulkAddDialog({ anchor, onClose, onDone }: Props) {
                 <div className="flex overflow-hidden rounded-xl border">
                   <button
                     type="button"
+                    aria-pressed={r.gender === "MALE"}
+                    aria-label={`ذكر — الابن ${idx + 1}`}
                     onClick={() => setRow(r.id, { gender: "MALE" })}
                     className={
                       "px-3 py-2.5 text-sm " +
@@ -248,6 +258,8 @@ export function BulkAddDialog({ anchor, onClose, onDone }: Props) {
                   </button>
                   <button
                     type="button"
+                    aria-pressed={r.gender === "FEMALE"}
+                    aria-label={`أنثى — الابن ${idx + 1}`}
                     onClick={() => setRow(r.id, { gender: "FEMALE" })}
                     className={
                       "px-3 py-2.5 text-sm " +
@@ -263,6 +275,7 @@ export function BulkAddDialog({ anchor, onClose, onDone }: Props) {
                 <Input
                   type="date"
                   value={r.birthDate}
+                  aria-label={`ميلاد الابن ${idx + 1}`}
                   onChange={(e) => setRow(r.id, { birthDate: e.target.value })}
                   className="ltr-nums"
                 />
@@ -271,6 +284,7 @@ export function BulkAddDialog({ anchor, onClose, onDone }: Props) {
                 {idx === 0 && <Label>رقم الهوية</Label>}
                 <Input
                   value={r.nationalId}
+                  aria-label={`رقم هوية الابن ${idx + 1}`}
                   onChange={(e) => setRow(r.id, { nationalId: e.target.value })}
                   className="ltr-nums"
                   inputMode="numeric"

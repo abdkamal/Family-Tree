@@ -267,7 +267,11 @@ export function RelationDialog({ open, anchor, onClose, onDone, onBulk }: Props)
       )}
 
       {step === "existing" && option && (
-        <PersonPicker excludeId={anchor.id} onPick={(p) => submitExisting(p.id)} />
+        <PersonPicker
+          excludeId={anchor.id}
+          gender={option.gender}
+          onPick={(p) => submitExisting(p.id)}
+        />
       )}
     </Modal>
   );

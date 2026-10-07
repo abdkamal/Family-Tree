@@ -7,6 +7,7 @@ import type { Prisma } from "@prisma/client";
 export interface SearchResult {
   id: string;
   fullName: string;
+  gender: "MALE" | "FEMALE";
   birthYear: number | null;
   fatherName: string | null;
 }
@@ -101,6 +102,7 @@ export async function searchPeople(
     select: {
       id: true,
       fullName: true,
+      gender: true,
       birthDate: true,
       asChildLinks: {
         where: { parentRole: "FATHER" },
@@ -123,6 +125,7 @@ export async function searchPeople(
     .map((p) => ({
       id: p.id,
       fullName: p.fullName,
+      gender: p.gender,
       birthYear: p.birthDate ? Number(formatDateAr(p.birthDate)!.slice(-4)) : null,
       fatherName: p.asChildLinks[0]?.parent.fullName ?? null,
     }));

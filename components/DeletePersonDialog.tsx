@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Trash2, AlertTriangle } from "lucide-react";
 import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
@@ -26,8 +26,18 @@ export function DeletePersonDialog({ personId, open, onClose, onDeleted }: Props
   const [newRoot, setNewRoot] = useState<{ id: string; name: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
+  // toast/onClose قد تتغيّر هويتهما كل رسم؛ نحفظهما في ref كي لا نعيد تحميل الأثر ونصفّر ما كُتب
+  const toastRef = useRef(toast);
+  const onCloseRef = useRef(onClose);
+  useEffect(() => {
+    toastRef.current = toast;
+    onCloseRef.current = onClose;
+  });
+
   useEffect(() => {
     if (!open || !personId) return;
+    // تجاهل استجابة طلب أُلغي (إغلاق أو تغيّر الشخص)
+    let cancelled = false;
     setImpact(null);
     setConfirmText("");
     setChildMode("independent");
@@ -36,6 +46,7 @@ export function DeletePersonDialog({ personId, open, onClose, onDeleted }: Props
     api
       .get<DeleteImpact>(`/api/v1/people/${personId}/delete-impact`)
       .then((d) => {
+        if (cancelled) return;
         setImpact(d);
         if (d.suggestedTreeParentId && d.suggestedTreeParentName) {
           setChildMode("reparent");
@@ -43,10 +54,14 @@ export function DeletePersonDialog({ personId, open, onClose, onDeleted }: Props
         }
       })
       .catch((e) => {
-        toast.show((e as Error).message, "error");
-        onClose();
+        if (cancelled) return;
+        toastRef.current.show((e as Error).message, "error");
+        onCloseRef.current();
       });
-  }, [open, personId, toast, onClose]);
+    return () => {
+      cancelled = true;
+    };
+  }, [open, personId]);
 
   if (!impact) {
     return (

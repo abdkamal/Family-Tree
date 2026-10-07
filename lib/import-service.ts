@@ -2,7 +2,7 @@ import ExcelJS from "exceljs";
 import { Readable } from "node:stream";
 import type { Person } from "@prisma/client";
 import { prisma } from "./db";
-import { createPerson, updatePerson } from "./people";
+import { createPerson, updatePerson, personToInput } from "./people";
 import { AppError } from "./api";
 import { personCreateSchema, type PersonInput } from "./validation";
 import { buildPersonDisplayName } from "./names";
@@ -430,19 +430,6 @@ export type Approval = {
   fatherRef?: string | null;
 };
 export type ImportError = { row: number | null; message: string };
-
-function personToInput(p: Person): PersonInput {
-  return {
-    firstName: p.firstName ?? p.fullName, fatherName: p.fatherName, grandfatherName: p.grandfatherName,
-    motherName: p.motherName, familyName: p.familyName, gender: p.gender, nationalId: p.nationalId,
-    birthDate: p.birthDate ? iso(p.birthDate) : null, lifeStatus: p.lifeStatus,
-    deathDate: p.deathDate ? iso(p.deathDate) : null, phone: p.phone, whatsapp: p.whatsapp,
-    residence: p.residence, country: p.country, districtRegion: p.districtRegion, governorate: p.governorate,
-    city: p.city, neighborhood: p.neighborhood, kunya: p.kunya, kunyaMode: p.kunyaMode,
-    educationLevel: p.educationLevel, universitySpecialization: p.universitySpecialization,
-    skills: p.skills, hobbies: p.hobbies, notes: p.notes,
-  } as PersonInput;
-}
 
 /** يبدأ من بيانات الشخص الحالية ويطبّق فقط الحقول المعتمدة غير الفارغة (لا يمحو بيانات غير واردة). */
 function mergeApproved(old: Person, incoming: PersonInput, row: Record<string, string>, approved: Record<string, boolean>): PersonInput {

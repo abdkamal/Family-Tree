@@ -26,6 +26,10 @@ async function request<T>(
     .get("content-type")
     ?.includes("application/json");
   const data = isJson ? await res.json() : null;
+  // انتهت الجلسة: نعيد المستخدم إلى الدخول (عدا مسارات الدخول نفسها)
+  if (res.status === 401 && typeof window !== "undefined" && !url.startsWith("/api/auth/")) {
+    window.location.href = "/login";
+  }
   if (!res.ok) {
     const msg = (data && (data.error as string)) || "حدث خطأ";
     throw new ApiError(msg, res.status);
@@ -34,7 +38,7 @@ async function request<T>(
 }
 
 export const api = {
-  get: <T>(url: string) => request<T>(url),
+  get: <T>(url: string, init?: { signal?: AbortSignal }) => request<T>(url, init),
   post: <T>(url: string, body?: unknown) =>
     request<T>(url, {
       method: "POST",

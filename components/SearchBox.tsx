@@ -28,18 +28,23 @@ export function SearchBox({ onPick }: { onPick: (id: string) => void }) {
       setResults([]);
       return;
     }
+    // نلغي الطلب السابق حتى لا تطغى استجابة قديمة على الأحدث
+    const ctrl = new AbortController();
     timer.current = setTimeout(async () => {
       try {
         const res = await api.get<{ results: SearchResult[] }>(
           `/api/v1/search?q=${encodeURIComponent(q)}`,
+          { signal: ctrl.signal },
         );
+        if (ctrl.signal.aborted) return;
         setResults(res.results);
         setOpen(true);
       } catch {
-        setResults([]);
+        if (!ctrl.signal.aborted) setResults([]);
       }
     }, 250);
     return () => {
+      ctrl.abort();
       if (timer.current) clearTimeout(timer.current);
     };
   }, [q]);
@@ -51,7 +56,11 @@ export function SearchBox({ onPick }: { onPick: (id: string) => void }) {
         value={q}
         onChange={(e) => setQ(e.target.value)}
         onFocus={() => results.length && setOpen(true)}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") setOpen(false);
+        }}
         placeholder="ابحث عن شخص..."
+        aria-label="ابحث عن شخص"
         className="w-full rounded-xl border bg-[var(--surface)] py-2.5 pr-9 pl-8 text-sm outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/30"
       />
       {q && (

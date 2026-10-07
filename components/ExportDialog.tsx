@@ -40,6 +40,7 @@ export function ExportDialog({ open, onClose, filters, count }: Props) {
     new Set(EXPORT_COLUMNS.filter((c) => c.default).map((c) => c.key)),
   );
   const [busy, setBusy] = useState(false);
+  const [includeOutsideTree, setIncludeOutsideTree] = useState(false);
 
   function toggle(key: string) {
     setSelected((prev) => {
@@ -72,7 +73,7 @@ export function ExportDialog({ open, onClose, filters, count }: Props) {
         body: JSON.stringify({
           format,
           columns,
-          filters: toExportFilters(filters),
+          filters: { ...toExportFilters(filters), includeOutsideTree },
         }),
       });
       if (!res.ok) {
@@ -119,9 +120,26 @@ export function ExportDialog({ open, onClose, filters, count }: Props) {
         <div className="flex items-center gap-2 rounded-lg bg-[var(--surface-2)] px-3 py-2">
           <FileSpreadsheet className="h-4 w-4 text-brand-600" />
           <span>
-            سيتم تصدير <b>{count}</b> شخصًا (نتائج الفلاتر الحالية).
+            {includeOutsideTree ? (
+              <>
+                سيتم تصدير <b>{count}</b> شخصًا من الشجرة، مع الأشخاص خارجها (الأزواج والأصهار) المطابقين للفلاتر.
+              </>
+            ) : (
+              <>
+                سيتم تصدير <b>{count}</b> شخصًا من الشجرة كاملة المطابقين للفلاتر (بغض النظر عن الفرع المعروض).
+              </>
+            )}
           </span>
         </div>
+
+        <label className="flex items-center gap-2">
+          <input
+            type="checkbox"
+            checked={includeOutsideTree}
+            onChange={(e) => setIncludeOutsideTree(e.target.checked)}
+          />
+          تضمين الأشخاص خارج الشجرة (الأزواج والأصهار)
+        </label>
 
         <div>
           <p className="mb-1.5 font-medium">صيغة الملف</p>

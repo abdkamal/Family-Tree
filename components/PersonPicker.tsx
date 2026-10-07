@@ -8,10 +8,12 @@ import type { SearchResult } from "@/lib/search";
 
 interface Props {
   excludeId?: string;
+  /** يعرض فقط الذكور أو الإناث (مثلًا الأب = ذكر). */
+  gender?: "MALE" | "FEMALE";
   onPick: (person: SearchResult) => void;
 }
 
-export function PersonPicker({ excludeId, onPick }: Props) {
+export function PersonPicker({ excludeId, gender, onPick }: Props) {
   const [q, setQ] = useState("");
   const [results, setResults] = useState<SearchResult[]>([]);
   const [loading, setLoading] = useState(false);
@@ -21,25 +23,36 @@ export function PersonPicker({ excludeId, onPick }: Props) {
     if (timer.current) clearTimeout(timer.current);
     if (q.trim().length === 0) {
       setResults([]);
+      setLoading(false);
       return;
     }
+    // نلغي الطلب السابق حتى لا تطغى استجابة قديمة على الأحدث
+    const ctrl = new AbortController();
     timer.current = setTimeout(async () => {
       setLoading(true);
       try {
         const res = await api.get<{ results: SearchResult[] }>(
           `/api/v1/search?q=${encodeURIComponent(q)}`,
+          { signal: ctrl.signal },
         );
-        setResults(res.results.filter((r) => r.id !== excludeId));
+        if (ctrl.signal.aborted) return;
+        setResults(
+          res.results.filter(
+            (r) => r.id !== excludeId && (!gender || r.gender === gender),
+          ),
+        );
+        setLoading(false);
       } catch {
+        if (ctrl.signal.aborted) return;
         setResults([]);
-      } finally {
         setLoading(false);
       }
     }, 250);
     return () => {
+      ctrl.abort();
       if (timer.current) clearTimeout(timer.current);
     };
-  }, [q, excludeId]);
+  }, [q, excludeId, gender]);
 
   return (
     <div>
@@ -49,8 +62,9 @@ export function PersonPicker({ excludeId, onPick }: Props) {
           value={q}
           onChange={(e) => setQ(e.target.value)}
           placeholder="ابحث بالاسم..."
+          aria-label="ابحث عن شخص بالاسم"
           className="pr-9"
-          autoFocus
+          data-autofocus
         />
       </div>
       <div className="mt-2 max-h-64 overflow-y-auto rounded-xl border">
@@ -73,6 +87,8 @@ export function PersonPicker({ excludeId, onPick }: Props) {
           >
             <span className="font-medium">{r.fullName}</span>
             <span className="text-xs text-[var(--text-muted)]">
+              {r.gender === "MALE" ? "ذكر" : "أنثى"}
+              {" — "}
               {r.birthYear ? `مواليد ${r.birthYear}` : "الميلاد غير معروف"}
               {r.fatherName ? ` — الأب: ${r.fatherName}` : ""}
             </span>

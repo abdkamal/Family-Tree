@@ -1,12 +1,19 @@
 .git
+# أي ملف بيئة في أي مجلد (بما فيها .next/standalone/.env) — ما عدا النموذج
+**/.env
+**/.env.*
+!**/.env.example
 .env
 .env.*
 !.env.example
 storage/uploads/*
 storage/backups/*
 dist
+output
 coverage
 test-results
 playwright-report
 tests/e2e
 docs/screenshots
+verify_specific_id.mjs
+.review

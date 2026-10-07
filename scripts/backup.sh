@@ -2,19 +2,29 @@
 # نسخة احتياطية واحدة: قاعدة البيانات + الوسائط + manifest + checksums.
 # يعمل داخل حاوية family-backup (postgres:17) حيث تتوفر pg_dump ومتغيّرات PG*.
 set -euo pipefail
+# النسخ تحوي بيانات شخصية: قراءة المالك فقط
+umask 077
 
 BACKUP_ROOT="${BACKUP_ROOT:-/data/backups}"
 UPLOADS_DIR="${UPLOADS_DIR:-/data/uploads}"
 DB="${POSTGRES_DB:-familytree}"
 RETENTION="${BACKUP_RETENTION_DAYS:-30}"
+KEEP_MIN="${BACKUP_KEEP_MIN:-10}"
+RECENT_HOURS="${BACKUP_KEEP_ALL_HOURS:-48}"
 VERSION="${APP_VERSION:-1.0.0}"
+INSTANCE="${INSTANCE_NAME:-family}"
 
 TS="$(date +%Y-%m-%d-%H%M%S)"
-NAME="family-tree-${TS}"
+# النسخة الأصلية (family) بلا اسم في الأرشيف للتوافق؛ غيرها يُدرج اسمه
+if [ "${INSTANCE}" = "family" ]; then PREFIX="family-tree"; else PREFIX="family-tree-${INSTANCE}"; fi
+NAME="${PREFIX}-${TS}"
 WORK="$(mktemp -d)"
 STAGE="${WORK}/${NAME}"
-mkdir -p "${STAGE}"
-mkdir -p "${BACKUP_ROOT}"
+FINAL="${BACKUP_ROOT}/${NAME}.tar.gz"
+TMP_FINAL="${BACKUP_ROOT}/.${NAME}.tar.gz.tmp"
+# تنظيف عند أي خروج: لا يبقى أرشيف ناقص باسم صالح ولا مجلد عمل
+trap 'rm -rf -- "${WORK}" "${TMP_FINAL}"' EXIT
+mkdir -p "${STAGE}" "${BACKUP_ROOT}"
 
 echo "[backup] dumping database '${DB}'..."
 pg_dump -Fc -d "${DB}" -f "${STAGE}/database.dump"
@@ -32,6 +42,7 @@ PERSON_COUNT="$(psql -d "${DB}" -tAc 'SELECT count(*) FROM "Person";' 2>/dev/nul
 cat > "${STAGE}/manifest.json" <<EOF
 {
   "app": "family-tree",
+  "instance": "${INSTANCE}",
   "version": "${VERSION}",
   "created_at": "$(date -Iseconds)",
   "database": "${DB}",
@@ -45,17 +56,37 @@ echo "[backup] computing checksums..."
 ( cd "${STAGE}" && sha256sum database.dump uploads.tar.gz manifest.json > checksums.sha256 )
 
 echo "[backup] packaging archive..."
-tar czf "${BACKUP_ROOT}/${NAME}.tar.gz" -C "${WORK}" "${NAME}"
-rm -rf "${WORK}"
+# نكتب باسم مؤقت ثم mv ذرّي: لا يظهر أرشيف مقطوع باسم نسخة صالحة
+tar czf "${TMP_FINAL}" -C "${WORK}" "${NAME}"
+mv -- "${TMP_FINAL}" "${FINAL}"
 
-KEEP_MIN="${BACKUP_KEEP_MIN:-10}"
-echo "[backup] applying retention (${RETENTION} days, always keeping newest ${KEEP_MIN})..."
-# الأسماء مؤرّخة فتترتّب زمنيًا؛ نتجاوز أحدث KEEP_MIN نسخة ولا نحذف إلا الأقدم من مدة الاحتفاظ،
-# حتى لا تُمحى كل النسخ إذا بقيت البيانات دون تغيير لفترة طويلة.
-ls -1 "${BACKUP_ROOT}"/family-tree-*.tar.gz 2>/dev/null | sort -r | tail -n "+$((KEEP_MIN + 1))" | while read -r old; do
-  if [ -n "$(find "${old}" -maxdepth 0 -mtime "+${RETENTION}" 2>/dev/null)" ]; then
-    rm -f -- "${old}" && echo "${old}"
+echo "[backup] applying tiered retention (all for ${RECENT_HOURS}h, then 1/day up to ${RETENTION} days, newest ${KEEP_MIN} always kept)..."
+# نرتّب الأحدث أولًا: نُبقي كل ما هو أحدث من RECENT_HOURS، ثم أحدث نسخة لكل يوم،
+# ونحذف ما فوق RETENTION يومًا، مع حماية أحدث KEEP_MIN نسخة دائمًا.
+declare -A kept_day=()
+now="$(date +%s)"
+idx=0
+while read -r f; do
+  [ -n "${f}" ] || continue
+  idx=$((idx + 1))
+  base="$(basename "${f}")"
+  stamp="$(printf '%s' "${base}" | sed -n 's/.*\([0-9]\{4\}-[0-9]\{2\}-[0-9]\{2\}\)-\([0-9]\{2\}\)\([0-9]\{2\}\)\([0-9]\{2\}\)\.tar\.gz$/\1 \2:\3:\4/p')"
+  [ -n "${stamp}" ] || continue
+  day="${stamp%% *}"
+  epoch="$(date -d "${stamp}" +%s 2>/dev/null || echo "${now}")"
+  age=$(( now - epoch ))
+  if [ "${idx}" -le "${KEEP_MIN}" ] || [ "${age}" -lt $(( RECENT_HOURS * 3600 )) ]; then
+    kept_day["${day}"]=1
+    continue
   fi
-done || true
+  if [ "${age}" -gt $(( RETENTION * 86400 )) ] || [ -n "${kept_day[${day}]:-}" ]; then
+    rm -f -- "${f}" && echo "[backup] pruned ${base}"
+  else
+    kept_day["${day}"]=1
+  fi
+done < <(ls -1 "${BACKUP_ROOT}/${PREFIX}"-[0-9]*.tar.gz 2>/dev/null | sort -r) || true
 
-echo "[backup] done: ${BACKUP_ROOT}/${NAME}.tar.gz"
+# نسخ .ftbackup (تصدير/استيراد قاعدة البيانات من الواجهة) لا يحذفها أحد غيرنا
+find "${BACKUP_ROOT}" -maxdepth 1 -type f -name '*.ftbackup' -mtime "+${RETENTION}" -print -delete 2>/dev/null || true
+
+echo "[backup] done: ${FINAL}"

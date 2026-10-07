@@ -18,6 +18,10 @@ fi
 # 2) إعداد .env وتوليد الأسرار
 bash scripts/gen-secrets.sh
 
+# أمر compose الصحيح (يراعي نسخ العائلات المتعددة) بعد وجود .env
+# shellcheck source=scripts/lib-compose.sh
+source scripts/lib-compose.sh
+
 # 3) مجلدات التخزين
 mkdir -p storage/uploads storage/backups
 touch storage/uploads/.gitkeep storage/backups/.gitkeep
@@ -25,7 +29,7 @@ touch storage/uploads/.gitkeep storage/backups/.gitkeep
 # 4) توليد lockfile إن لم يوجد (باستخدام حاوية node — لا حاجة لـ node على المضيف)
 if [ ! -f package-lock.json ]; then
   echo "[install] توليد package-lock.json..."
-  docker run --rm -v "$PWD":/app -w /app node:20-bookworm-slim \
+  docker run --rm -v "$PWD":/app -w /app node:22-bookworm-slim \
     npm install --package-lock-only --no-audit --no-fund
 fi
 
@@ -36,24 +40,22 @@ if [ ! -d prisma/migrations ] || [ -z "$(ls -A prisma/migrations 2>/dev/null || 
 fi
 
 # 6) البناء والتشغيل
+echo "[install] المشروع: ${PROJECT_NAME}"
 echo "[install] بناء الصورة..."
-docker compose build
+"${COMPOSE[@]}" build
 
 echo "[install] تشغيل الخدمات..."
-docker compose up -d
+"${COMPOSE[@]}" up -d
 
 echo "[install] انتظار صحة التطبيق..."
-for i in $(seq 1 30); do
-  if docker compose ps family-web | grep -q "healthy"; then
-    echo "[install] التطبيق يعمل بصحة جيدة."
-    break
-  fi
-  sleep 3
-done
+if wait_healthy family-web 30; then
+  echo "[install] التطبيق يعمل بصحة جيدة."
+else
+  echo "[install] تحذير: لم تصل الحاوية إلى healthy — راجع: ${COMPOSE[*]} logs family-web" >&2
+fi
 
 echo
 echo "== اكتمل التثبيت =="
 echo "لعرض كلمة مرور المدير الأولية (تظهر مرة واحدة):"
-echo "  docker compose logs family-web | grep -A4 'حساب المدير'"
-getenv() { grep -E "^$1=" .env | head -n1 | cut -d= -f2- | sed 's/^\"//;s/\"$//'; }
+echo "  ${COMPOSE[*]} logs family-web | grep -A4 'حساب المدير'"
 echo "الرابط: http://$(getenv APP_BIND_IP):$(getenv APP_PORT)"

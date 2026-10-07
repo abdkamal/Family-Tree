@@ -105,8 +105,9 @@ const env = {
   PATH: `${pgBin};${process.env.PATH ?? ""}`,
   NODE_ENV: "production",
   NEXT_TELEMETRY_DISABLED: "1",
-  // الربط على :: يسمح لاسم localhost بالعمل عبر IPv6 أو IPv4 في Windows.
-  HOSTNAME: "::",
+  // الربط على 127.0.0.1 فقط: لا يُكشف التطبيق لبقية الشبكة (كان "::" يستمع على كل الواجهات).
+  // المتصفحات تعود إلى IPv4 تلقائيًا إن حلّ localhost إلى ::1.
+  HOSTNAME: "127.0.0.1",
   PORT: "8090",
   STORAGE_DIR: join(appRoot, "storage"),
   DATABASE_URL: databaseUrl,
@@ -141,7 +142,7 @@ const appArgs = existsSync(standaloneServer)
       join(appRoot, "node_modules", "next", "dist", "bin", "next"),
       "start",
       "--hostname",
-      "::",
+      "127.0.0.1",
       "--port",
       "8090",
     ];

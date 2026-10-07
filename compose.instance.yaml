@@ -1,5 +1,7 @@
 # تشغيل عدة عائلات (نُسخ مستقلة) على نفس الخادم — طبقة فوق compose.yaml:
-#   docker compose -f compose.yaml -f compose.instance.yaml up -d
+#   docker compose -p "${INSTANCE_NAME}-tree" --env-file .env -f compose.yaml -f compose.instance.yaml up -d
+# (سكربتات install/update/restore تفعل ذلك تلقائيًا عند وجود هذا الملف و INSTANCE_NAME في .env.
+#  للأوامر اليدوية ضع في .env: COMPOSE_FILE=compose.yaml:compose.instance.yaml ثم استعمل -p يدويًا.)
 #
 # كل نسخة في مجلد خاص بها مع .env خاص يحدد INSTANCE_NAME و APP_PORT و APP_DOMAIN.
 # الأسماء تُشتق من INSTANCE_NAME: حاويات ${INSTANCE_NAME}-web/-db/-backup،
@@ -15,6 +17,8 @@ services:
     # صورة مثبّتة لكل نسخة (مثل family-tree-web:v1.3.0) حتى لا يغيّر بناءُ نسخةٍ إصدارَ الأخرى.
     image: ${APP_IMAGE:-family-tree-web:latest}
     container_name: ${INSTANCE_NAME}-web
+    # لا منفذ منشور: Caddy يصل للتطبيق عبر شبكة edge (يتطلب Docker Compose ≥ 2.24 لـ !reset)
+    ports: !reset []
     networks:
       family_net: {}
       edge:

@@ -22,11 +22,16 @@ docker compose down            # يوقف ويزيل الحاويات (يبقي 
 
 > `docker compose down -v` يحذف قاعدة البيانات (الـ volume). لا تستخدمه إلا بقصد.
 
+> **عدة عائلات (compose.instance.yaml):** كل أمر `docker compose` أدناه يجب أن يستهدف مشروع
+> العائلة. استعمل `-p "${INSTANCE_NAME}-tree" --env-file .env -f compose.yaml -f compose.instance.yaml`
+> (أو ضع `COMPOSE_FILE=compose.yaml:compose.instance.yaml` في `.env` مع `-p`). سكربتات
+> `install.sh` و`update.sh` و`restore.sh` تفعل ذلك تلقائيًا وتحترم `APP_IMAGE`.
+
 ## الصحة
 
 ```bash
 curl -s http://127.0.0.1:${APP_PORT:-8090}/api/health
-# {"status":"ok","version":"1.2.0","commit":"abcdef1","buildDate":"...","db":true}
+# {"status":"ok","db":true}   (الإصدار/commit/buildDate تظهر للمدير المسجَّل فقط)
 ```
 
 ## النسخ الاحتياطي
@@ -64,8 +69,14 @@ ls -lh storage/backups/
 (صورة مثبّتة مثل `family-tree-web:v1.3.0`) وأسرار خاصة. التشغيل/التحديث من مجلد العائلة:
 
 ```bash
-docker compose -f compose.yaml -f compose.instance.yaml up -d --no-build
+docker compose -p "${INSTANCE_NAME}-tree" --env-file .env -f compose.yaml -f compose.instance.yaml up -d --no-build
 ```
+
+- التطبيق لا ينشر منفذًا على المضيف في هذا الوضع (`ports: !reset []` — يتطلب Docker Compose ≥ 2.24)؛
+  Caddy يصل إليه عبر شبكة `family_edge`.
+- أسماء الأرشيفات تتضمن اسم العائلة (`family-tree-<instance>-<تاريخ>.tar.gz`، والنسخة الأصلية
+  `family` بلا اسم) ويُسجَّل `instance` في `manifest.json`؛ `restore.sh` يرفض أرشيف عائلة أخرى
+  إلا بـ `--force-instance`.
 
 - الحاويات والشبكة وقاعدة البيانات تُسمّى `${INSTANCE_NAME}-web/-db/-backup` و`${INSTANCE_NAME}_net`
   و`${INSTANCE_NAME}_db_data`؛ `INSTANCE_NAME=family` يطابق أسماء النسخة الأصلية.
@@ -81,7 +92,10 @@ docker compose -f compose.yaml -f compose.instance.yaml up -d --no-build
 bash scripts/restore.sh storage/backups/family-tree-YYYY-MM-DD-HHMMSS.tar.gz
 ```
 
-يتحقّق من checksums، يأخذ نسخة أمان قبل الاستعادة، ثم يطلب كتابة `RESTORE` للتأكيد.
+يعرض المشروع والحاوية المستهدفين ويطلب **كتابة اسم العائلة** (`INSTANCE_NAME`، أو `family`)
+للتأكيد، ويتحقّق من checksums ومن تطابق العائلة في الأرشيف، ويأخذ نسخة أمان **إلزامية**
+(الفشل يلغي الاستعادة)، ثم يوقف `family-web` و`family-backup` ويستعيد في معاملة واحدة
+(`--single-transaction --exit-on-error`) ويعيد التشغيل، حتى عند الفشل.
 
 ### اختبار الاستعادة خارج الإنتاج
 
@@ -94,8 +108,20 @@ bash scripts/restore.sh storage/backups/family-tree-YYYY-MM-DD-HHMMSS.tar.gz
 bash scripts/update.sh
 ```
 
-Workflow: نسخة احتياطية → بناء → هجرة (تلقائيًا عند الإقلاع) → إعادة تشغيل → فحص صحة.
-عند الفشل: راجع السجلات، وللتراجع استعد آخر نسخة عبر `restore.sh`.
+Workflow: نسخة احتياطية (فشلها يلغي التحديث) → وسم الصورة الحالية `:prev` → بناء (مع commit/تاريخ
+البناء) → هجرة (تلقائيًا عند الإقلاع) → إعادة تشغيل → فحص `healthy` الدقيق.
+عند الفشل: راجع السجلات؛ للعودة للصورة السابقة `docker tag <image>:prev <image>` ثم `up -d --no-build`،
+ولعكس تغيّر المخطط استعد آخر نسخة عبر `restore.sh`.
+
+## الاحتفاظ والخصوصية
+
+- النسخ تُكتب بصلاحيات `0600`، وتُنشأ باسم مؤقت ثم تُنقل ذرّيًا (لا أرشيف مقطوع باسم صالح).
+- الاحتفاظ متدرّج: كل النسخ لآخر 48 ساعة (`BACKUP_KEEP_ALL_HOURS`)، ثم أحدث نسخة لكل يوم حتى
+  `BACKUP_RETENTION_DAYS`، مع حماية أحدث `BACKUP_KEEP_MIN` دائمًا؛ وتُحذف ملفات `.ftbackup` الأقدم.
+- النسخ **غير مشفّرة** عند التخزين: احمِ القرص/الخادم الخارجي (تشفير الأقراص أو `age` خارج السكربت — لم يُدمج).
+- السحب الخارجي: اضبط `VPS_HOST` (و`KEY`/`DEST`) في `/etc/family-tree-offsite.env`؛ لا قيم افتراضية
+  للعناوين في المستودع. فشل نسخة واحدة لا يوقف البقية ويُنهي الخدمة بحالة فشل (وحدة `OnFailure=` للتنبيه:
+  `deploy/offsite/family-offsite-backup-failed.service.example`).
 
 ## الهجرات
 
@@ -111,7 +137,9 @@ docker compose exec family-web npx prisma migrate deploy
 |---|---|
 | `family_db_data` (volume) | بيانات PostgreSQL |
 | `./storage/uploads` | صور الأشخاص |
-| `./storage/backups` | النُسخ الاحتياطية |
+| `./storage/backups` | النُسخ الاحتياطية (وملفات `.ftbackup` من الواجهة) |
+
+حاوية الويب تركّب هذين المجلدين فقط (لا كل `storage`).
 
 ## استكشاف الأخطاء
 

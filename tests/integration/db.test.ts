@@ -49,11 +49,21 @@ const base = (over: Partial<Parameters<typeof createPerson>[0]> = {}) => ({
   ...over,
 });
 
-beforeEach(async () => {
+// هذه الاختبارات تمسح كل الأشخاص والعلاقات: لا تعمل إلا بموافقة صريحة وعلى قاعدة
+// محلية أو حاوية scripts/run-tests.sh المؤقتة، واسمها يحتوي "test" (وليس family-db أو
+// أي قاعدة حقيقية يشير إليها DATABASE_URL).
+const allowed =
+  process.env.RUN_DB_TESTS === "1" &&
+  /^postgres(ql)?:\/\/[^@/]*@(127\.0\.0\.1|localhost|family-test-db):\d+\/[a-z0-9_]*test[a-z0-9_]*(\?|$)/i.test(
+    process.env.DATABASE_URL ?? "",
+  );
+
+beforeEach(async (ctx) => {
+  if (!allowed) ctx.skip();
   await clean();
 });
 afterAll(async () => {
-  await clean();
+  if (allowed) await clean();
   await prisma.$disconnect();
 });
 

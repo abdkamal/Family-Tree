@@ -1,0 +1,8 @@
+# قالب لوحدة التنبيه عند فشل السحب الخارجي. انسخه إلى /etc/systemd/system/
+# باسم family-offsite-backup-failed.service وعدّل ExecStart ليرسل تنبيهًا بوسيلتك.
+[Unit]
+Description=Alert: family-tree offsite backup pull failed
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'logger -p user.crit "family-tree offsite backup pull FAILED — راجع: journalctl -u family-offsite-backup.service"'

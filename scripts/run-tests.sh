@@ -39,7 +39,7 @@ docker run --rm --network "${NET}" \
 
 echo "[test] running integration tests..."
 docker run --rm --network "${NET}" \
-  -v /opt/family-tree:/app -w /app -e DATABASE_URL="${TEST_DB_URL}" \
+  -v /opt/family-tree:/app -w /app -e DATABASE_URL="${TEST_DB_URL}" -e RUN_DB_TESTS=1 \
   "${NODE_IMG}" bash -lc 'npm run test:integration'
 RESULT=$(( RESULT + $? ))
 

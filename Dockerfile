@@ -3,7 +3,7 @@
 # ============================================================
 
 # --- 1) الاعتماديات ---
-FROM node:20-bookworm-slim AS deps
+FROM node:22-bookworm-slim AS deps
 WORKDIR /app
 # IPv4 أولًا: الخادم الحالي لا يملك مسار IPv6 موثوقًا أثناء npm ci.
 ENV NODE_OPTIONS=--dns-result-order=ipv4first
@@ -14,7 +14,7 @@ COPY package.json package-lock.json .npmrc ./
 RUN --mount=type=cache,target=/root/.npm npm ci
 
 # --- 2) البناء ---
-FROM node:20-bookworm-slim AS builder
+FROM node:22-bookworm-slim AS builder
 WORKDIR /app
 ARG APP_BUILD_COMMIT=unknown
 ARG APP_BUILD_DATE=unknown
@@ -34,7 +34,7 @@ RUN npm prune --omit=dev
 RUN npx prisma generate
 
 # --- 3) التشغيل ---
-FROM node:20-bookworm-slim AS runner
+FROM node:22-bookworm-slim AS runner
 WORKDIR /app
 ARG APP_BUILD_COMMIT=unknown
 ARG APP_BUILD_DATE=unknown

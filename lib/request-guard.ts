@@ -18,6 +18,13 @@ export function isSafeMethod(method: string): boolean {
   return SAFE_METHODS.has(method.toUpperCase());
 }
 
+/** هل الاتصال HTTPS؟ x-forwarded-proto من الوكيل أولًا، ثم بروتوكول الرابط إن وُجد. */
+export function isHttpsHeaders(headers: Headers, url?: string): boolean {
+  const proto = headers.get("x-forwarded-proto")?.split(",")[0]?.trim().toLowerCase();
+  if (proto) return proto === "https";
+  return url ? new URL(url).protocol === "https:" : false;
+}
+
 /** أصل الخادم كما يراه المتصفح (Host + بروتوكول x-forwarded-proto من الوكيل). */
 export function requestOrigin(headers: Headers, url: string): string {
   const proto =

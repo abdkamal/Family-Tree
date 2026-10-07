@@ -13,7 +13,7 @@ provider = "postgresql"
 EOF
 
 echo "[migration] generating SQL from schema..."
-docker run --rm -v "$PWD":/app -w /app node:20-bookworm-slim bash -c '
+docker run --rm -v "$PWD":/app -w /app node:22-bookworm-slim bash -c '
   apt-get update >/dev/null 2>&1 && apt-get install -y --no-install-recommends openssl >/dev/null 2>&1
   npx --yes prisma@6 migrate diff \
     --from-empty \

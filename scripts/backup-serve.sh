@@ -7,14 +7,14 @@ set -euo pipefail
 set -f  # لا توسيع لأنماط الملفات في الأمر الوارد
 
 DIR="$(cd "$(dirname "$0")/.." && pwd)/storage/backups"
-NAME_RE='^family-tree-[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]{6}\.tar\.gz$'
+NAME_RE='^family-tree-([a-z0-9][a-z0-9_-]*-)?[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]{6}\.tar\.gz$'
 
 # shellcheck disable=SC2086
 set -- ${SSH_ORIGINAL_COMMAND:-}
 
 case "${1:-}" in
   list)
-    find "${DIR}" -maxdepth 1 -type f -name 'family-tree-*.tar.gz' -printf '%f\n' | sort
+    find "${DIR}" -maxdepth 1 -type f -name 'family-tree-*.tar.gz' -printf '%f\n' | grep -E "${NAME_RE}" | sort
     ;;
   get)
     name="${2:-}"

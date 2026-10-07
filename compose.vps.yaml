@@ -26,6 +26,12 @@ services:
         condition: service_healthy
     environment:
       APP_DOMAIN: ${APP_DOMAIN}
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+    mem_limit: ${CADDY_MEM_LIMIT:-128m}
     ports:
       - "80:80"
       - "443:443"

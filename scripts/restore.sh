@@ -1,27 +1,50 @@
 #!/usr/bin/env bash
 # استعادة نسخة احتياطية. يُشغَّل من مضيف المشروع (يحتاج docker compose).
-# الاستخدام: ./scripts/restore.sh /path/to/family-tree-YYYY-....tar.gz
+# الاستخدام: ./scripts/restore.sh [--force-instance] /path/to/family-tree-....tar.gz
 #
 # تحذير: هذا يستبدل بيانات قاعدة البيانات والوسائط الحالية. لا تُشغّله على
-# الإنتاج إلا بقصد. يأخذ نسخة أمان قبل الاستعادة ويطلب تأكيدًا صريحًا.
+# الإنتاج إلا بقصد. يستهدف مشروع compose الخاص بهذا المجلد فقط، ويطلب كتابة
+# اسم النسخة (العائلة) للتأكيد، ويأخذ نسخة أمان إلزامية ويوقف الكاتبين أثناء الاستعادة.
 set -euo pipefail
 
-ARCHIVE="${1:-}"
-COMPOSE="docker compose"
-DB_SERVICE="family-db"
-BACKUP_SERVICE="family-backup"
+FORCE_INSTANCE=0
+ARCHIVE_ARG=""
+for arg in "$@"; do
+  case "${arg}" in
+    --force-instance) FORCE_INSTANCE=1 ;;
+    *) ARCHIVE_ARG="${arg}" ;;
+  esac
+done
 
-if [ -z "${ARCHIVE}" ] || [ ! -f "${ARCHIVE}" ]; then
-  echo "الاستخدام: $0 <archive.tar.gz>" >&2
+if [ -z "${ARCHIVE_ARG}" ] || [ ! -f "${ARCHIVE_ARG}" ]; then
+  echo "الاستخدام: $0 [--force-instance] <archive.tar.gz>" >&2
   exit 1
 fi
+# مسار مطلق قبل الانتقال لجذر المشروع (المسار النسبي كان يُفحص من مجلد آخر)
+ARCHIVE="$(realpath "${ARCHIVE_ARG}")"
 
 cd "$(dirname "$0")/.."
-getenv() { grep -E "^$1=" .env | head -n1 | cut -d= -f2- | sed 's/^"//;s/"$//'; }
+# shellcheck source=scripts/lib-compose.sh
+source scripts/lib-compose.sh
+DB_SERVICE="family-db"
+BACKUP_SERVICE="family-backup"
+WEB_SERVICE="family-web"
+
 DB="$(getenv POSTGRES_DB)"; DB="${DB:-familytree}"
 POSTGRES_USER="$(getenv POSTGRES_USER)"; POSTGRES_USER="${POSTGRES_USER:-familytree}"
 
 WORK="$(mktemp -d)"
+STOPPED=0
+cleanup() {
+  rm -rf -- "${WORK}"
+  # إن توقّفت الخدمات أثناء الاستعادة نعيد تشغيلها حتى عند الفشل
+  if [ "${STOPPED}" -eq 1 ]; then
+    echo "[restore] إعادة تشغيل الخدمات..."
+    "${COMPOSE[@]}" start "${BACKUP_SERVICE}" "${WEB_SERVICE}" || true
+  fi
+}
+trap cleanup EXIT
+
 echo "[restore] extracting archive..."
 tar xzf "${ARCHIVE}" -C "${WORK}"
 DIR="$(find "${WORK}" -maxdepth 1 -type d -name 'family-tree-*' | head -n1)"
@@ -30,25 +53,50 @@ if [ -z "${DIR}" ]; then echo "[restore] أرشيف غير صالح" >&2; exit 1
 echo "[restore] verifying checksums..."
 ( cd "${DIR}" && sha256sum -c checksums.sha256 )
 
-echo "[restore] current data will be REPLACED for database '${DB}'."
-read -r -p "اكتب 'RESTORE' للتأكيد: " CONFIRM
-if [ "${CONFIRM}" != "RESTORE" ]; then echo "أُلغيت العملية."; exit 1; fi
+# النسخة المسجّلة في manifest يجب أن تطابق هذه النسخة (يمنع الاستعادة فوق عائلة أخرى)
+ARCHIVE_INSTANCE="$(sed -n 's/.*"instance": *"\([^"]*\)".*/\1/p' "${DIR}/manifest.json" | head -n1)"
+ARCHIVE_INSTANCE="${ARCHIVE_INSTANCE:-family}"
+if [ "${ARCHIVE_INSTANCE}" != "${EFFECTIVE_INSTANCE}" ]; then
+  echo "[restore] النسخة الاحتياطية تخصّ '${ARCHIVE_INSTANCE}' بينما هذا المجلد للنسخة '${EFFECTIVE_INSTANCE}'." >&2
+  if [ "${FORCE_INSTANCE}" -ne 1 ]; then
+    echo "[restore] رُفضت الاستعادة. أضف --force-instance إن كنت متأكدًا." >&2
+    exit 1
+  fi
+  echo "[restore] --force-instance: المتابعة رغم الاختلاف."
+fi
 
-echo "[restore] taking pre-restore safety backup..."
-${COMPOSE} exec -T "${BACKUP_SERVICE}" bash /usr/local/bin/backup.sh || \
-  echo "[restore] تحذير: تعذّرت نسخة الأمان (تابع بحذر)"
+DB_CONTAINER="$("${COMPOSE[@]}" ps -q "${DB_SERVICE}" | head -n1)"
+if [ -z "${DB_CONTAINER}" ]; then
+  echo "[restore] خدمة قاعدة البيانات غير شغّالة في المشروع '${PROJECT_NAME}'." >&2
+  exit 1
+fi
+echo "[restore] الهدف: مشروع '${PROJECT_NAME}' — حاوية قاعدة البيانات $(docker inspect -f '{{.Name}}' "${DB_CONTAINER}" | sed 's#^/##') — قاعدة '${DB}'"
+echo "[restore] سيتم استبدال البيانات الحالية بالكامل."
+read -r -p "اكتب اسم النسخة '${EFFECTIVE_INSTANCE}' للتأكيد: " CONFIRM
+if [ "${CONFIRM}" != "${EFFECTIVE_INSTANCE}" ]; then echo "أُلغيت العملية."; exit 1; fi
 
-echo "[restore] restoring database..."
-# نعيد إنشاء المخطط ثم نستعيد باستخدام pg_restore --clean
-cat "${DIR}/database.dump" | ${COMPOSE} exec -T "${DB_SERVICE}" \
-  pg_restore --clean --if-exists --no-owner -U "${POSTGRES_USER:-familytree}" -d "${DB}"
+echo "[restore] taking pre-restore safety backup (إلزامية)..."
+if ! "${COMPOSE[@]}" exec -T "${BACKUP_SERVICE}" bash /usr/local/bin/backup.sh; then
+  echo "[restore] تعذّرت نسخة الأمان — أُلغيت الاستعادة ولم يُمسّ شيء." >&2
+  exit 1
+fi
+
+echo "[restore] stopping web and backup services..."
+"${COMPOSE[@]}" stop "${WEB_SERVICE}" "${BACKUP_SERVICE}"
+STOPPED=1
+
+echo "[restore] restoring database (single transaction)..."
+# معاملة واحدة وتوقّف عند أول خطأ: الفشل لا يترك قاعدة نصف مستعادة
+"${COMPOSE[@]}" exec -T "${DB_SERVICE}" \
+  pg_restore --clean --if-exists --no-owner --single-transaction --exit-on-error \
+  -U "${POSTGRES_USER}" -d "${DB}" < "${DIR}/database.dump"
 
 echo "[restore] restoring media..."
 mkdir -p ./storage/uploads
 tar xzf "${DIR}/uploads.tar.gz" -C ./storage/uploads
 
-echo "[restore] restarting web..."
-${COMPOSE} restart family-web || true
+echo "[restore] restarting services..."
+"${COMPOSE[@]}" start "${BACKUP_SERVICE}" "${WEB_SERVICE}"
+STOPPED=0
 
-rm -rf "${WORK}"
 echo "[restore] done."

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { guardApiRequest } from "@/lib/request-guard";
-import { SESSION_COOKIE, SESSION_COOKIE_SECURE } from "@/lib/cookie-names";
+import { guardApiRequest, isHttpsHeaders } from "@/lib/request-guard";
+import { sessionCookieName } from "@/lib/cookie-names";
 
 /**
  * خط الدفاع الأول فقط: (1) فحص Origin/Content-Type لكل طلب API غير آمن،
@@ -19,8 +19,8 @@ export function middleware(req: NextRequest) {
   }
 
   if (pathname === "/login") return NextResponse.next();
-  const hasCookie =
-    req.cookies.has(SESSION_COOKIE_SECURE) || req.cookies.has(SESSION_COOKIE);
+  // عبر HTTPS نعتدّ بكوكي __Host- فقط (الاسم القديم لا يُقبل)
+  const hasCookie = req.cookies.has(sessionCookieName(isHttpsHeaders(req.headers, req.url)));
   if (!hasCookie) {
     const url = req.nextUrl.clone();
     url.pathname = "/login";

@@ -42,7 +42,8 @@ bash scripts/install.sh
 docker compose logs family-web | grep -A4 "حساب المدير"
 ```
 
-ثم افتح: `http://<APP_BIND_IP>:<APP_PORT>` (مثال: `http://192.168.1.3:8090`).
+ثم افتح: `http://<APP_BIND_IP>:<APP_PORT>` (الافتراضي `http://127.0.0.1:8090`؛
+للوصول من الشبكة المحلية اضبط `APP_BIND_IP` على عنوان الجهاز).
 
 للتطوير اليومي المباشر على خادم LAN، راجع [دليل التطوير](docs/DEVELOPMENT.md).
 
@@ -51,7 +52,9 @@ docker compose logs family-web | grep -A4 "حساب المدير"
 | المتغيّر | الوصف |
 |---|---|
 | `APP_TITLE` | عنوان التطبيق |
-| `APP_BIND_IP` | واجهة الربط على المضيف (`0.0.0.0` لكل الواجهات) |
+| `APP_BIND_IP` | واجهة الربط على المضيف (الافتراضي `127.0.0.1`؛ ضع IP الشبكة المحلية أو `0.0.0.0` عن قصد) |
+| `INSTANCE_NAME` / `COMPOSE_FILE` | لنسخ العائلات المتعددة على VPS (راجع docs/OPERATIONS.md) |
+| `TRUST_PROXY` | `1` فقط خلف وكيل موثوق (Caddy) لاعتماد X-Forwarded-For |
 | `APP_PORT` | منفذ المضيف |
 | `APP_TIMEZONE` | المنطقة الزمنية (افتراضي `Asia/Gaza`) |
 | `DATABASE_URL` | اتصال قاعدة البيانات الداخلي |
@@ -90,7 +93,7 @@ Prisma + PostgreSQL 17، جلسات على الخادم مع Argon2id. تفاص�
 ## ملاحظات أمنية
 
 - قاعدة البيانات غير مكشوفة على الشبكة (داخلية فقط).
-- كلمات المرور بـ Argon2id، جلسات HttpOnly، حماية CSRF عبر SameSite.
+- كلمات المرور بـ Argon2id، جلسات HttpOnly، حماية CSRF بفحص Origin على كل طلب كتابة، وكوكي `__Host-` عبر HTTPS.
 - رؤوس أمان (CSP وغيرها)، بلا تتبّع أو CDN خارجي.
 - لا تُسجَّل كلمات المرور/الهوية/الهاتف في السجلات.
 

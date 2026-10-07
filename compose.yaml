@@ -1,5 +1,12 @@
 name: family-tree
 
+# تدوير السجلات: بلا حد تمتلئ قرص الخادم بسجلات json-file
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
 services:
   family-web:
     build:
@@ -31,10 +38,15 @@ services:
       ADMIN_INITIAL_PASSWORD: ${ADMIN_INITIAL_PASSWORD:-}
       STORAGE_DIR: /app/storage
     volumes:
-      - ./storage:/app/storage
+      # نركّب المجلدين اللذين يكتب فيهما التطبيق فقط (صور + ملفات .ftbackup)، لا كل storage
+      - ./storage/uploads:/app/storage/uploads
+      - ./storage/backups:/app/storage/backups
     ports:
-      # ربط على واجهة الشبكة المحلية فقط. اضبط APP_BIND_IP=0.0.0.0 لكل الواجهات.
-      - "${APP_BIND_IP:-0.0.0.0}:${APP_PORT:-8090}:3000"
+      # الافتراضي localhost فقط. للشبكة المحلية اضبط APP_BIND_IP على IP الجهاز
+      # (أو 0.0.0.0 لكل الواجهات) عن قصد. على VPS متعدد النسخ يُزال المنفذ في compose.instance.yaml.
+      - "${APP_BIND_IP:-127.0.0.1}:${APP_PORT:-8090}:3000"
+    logging: *default-logging
+    mem_limit: ${WEB_MEM_LIMIT:-512m}
     networks:
       - family_net
     healthcheck:
@@ -59,6 +71,8 @@ services:
       TZ: ${APP_TIMEZONE:-Asia/Gaza}
     volumes:
       - family_db_data:/var/lib/postgresql/data
+    logging: *default-logging
+    mem_limit: ${DB_MEM_LIMIT:-256m}
     networks:
       - family_net
     # لا توجد ports — قاعدة البيانات داخلية فقط وغير مكشوفة على الشبكة
@@ -85,6 +99,11 @@ services:
       BACKUP_TIME: ${BACKUP_TIME:-02:00}
       BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-30}
       APP_VERSION: ${APP_VERSION:-1.4.0}
+      # يُسجَّل في manifest واسم الأرشيف؛ "family" = النسخة الأصلية
+      INSTANCE_NAME: ${INSTANCE_NAME:-family}
+      BACKUP_KEEP_MIN: ${BACKUP_KEEP_MIN:-10}
+    logging: *default-logging
+    mem_limit: ${BACKUP_MEM_LIMIT:-256m}
     volumes:
       - ./storage/uploads:/data/uploads:ro
       - ./storage/backups:/data/backups

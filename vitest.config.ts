@@ -10,7 +10,9 @@ export default defineConfig({
   test: {
     environment: "node",
     globals: true,
-    include: ["tests/unit/**/*.test.ts", "tests/integration/**/*.test.ts"],
+    // الافتراضي: اختبارات الوحدة فقط. التكامل يمسح بيانات قاعدة حقيقية إن أُسيء توجيهه،
+    // فيُشغَّل صراحةً عبر `npm run test:integration` (الذي يمرّر المسار).
+    include: ["tests/unit/**/*.test.ts"],
     testTimeout: 20000,
   },
 });

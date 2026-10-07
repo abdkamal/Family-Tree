@@ -2,8 +2,23 @@
 Description=Pull family-tree backups from the VPS to this server
 Wants=network-online.target
 After=network-online.target
+# عند فشل السحب أطلق وحدة تنبيه (أنشئ family-offsite-backup-failed.service حسب بيئتك: بريد/تيليغرام...)
+OnFailure=family-offsite-backup-failed.service
 
 [Service]
 Type=oneshot
+# VPS_HOST (إلزامي) وبقية الإعدادات تأتي من هذا الملف؛ لا قيم افتراضية للعناوين في المستودع:
+#   VPS_HOST=backup@vps.example.com
+EnvironmentFile=/etc/family-tree-offsite.env
 ExecStart=/opt/family-tree-offsite/pull-offsite-backups.sh
 Nice=10
+UMask=0077
+# تقوية: الخدمة تكتب في مجلد النسخ فقط
+ProtectSystem=strict
+ReadWritePaths=/opt/family-tree-offsite
+ProtectHome=read-only
+PrivateTmp=true
+NoNewPrivileges=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true

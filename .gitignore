@@ -33,6 +33,7 @@ tsconfig.tsbuildinfo
 
 # release bundles
 /dist
+/output/
 
 # logs
 *.log

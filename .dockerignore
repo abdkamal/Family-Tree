@@ -4,13 +4,20 @@ node_modules
 .gitignore
 storage
 dist
+output
 coverage
 test-results
 playwright-report
 blob-report
+# أي ملف بيئة في أي مجلد (الأسرار) — ما عدا النموذج
+**/.env
+**/.env.*
+!**/.env.example
 .env
 .env.*
 !.env.example
 *.log
 docs/screenshots
 README.md
+verify_specific_id.mjs
+.review

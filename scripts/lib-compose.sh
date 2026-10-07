@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# مكتبة مشتركة (تُحمَّل بـ source) لسكربتات install/update/restore.
+# تفترض أن المجلد الحالي هو جذر المشروع. تحدّد أمر compose الصحيح:
+#  - نسخة عائلة على VPS متعدد النسخ (compose.instance.yaml + INSTANCE_NAME في .env):
+#    مشروع ${INSTANCE_NAME}-tree + ملفا compose + --env-file، فلا نلمس حاويات عائلة أخرى.
+#  - غير ذلك: compose.yaml الافتراضي.
+
+# يقرأ قيمة من .env (بلا طباعة أي سر؛ نستعملها لأسماء وإعدادات غير سرية فقط).
+getenv() {
+  [ -f .env ] || return 0
+  grep -E "^$1=" .env | head -n1 | cut -d= -f2- | sed 's/^"//;s/"$//' || true
+}
+
+INSTANCE_NAME="$(getenv INSTANCE_NAME)"
+COMPOSE=(docker compose)
+PROJECT_NAME="family-tree"
+if [ -f compose.instance.yaml ] && [ -n "${INSTANCE_NAME}" ]; then
+  PROJECT_NAME="${INSTANCE_NAME}-tree"   # يطابق name: في compose.instance.yaml
+  COMPOSE=(docker compose -p "${PROJECT_NAME}" --env-file .env -f compose.yaml -f compose.instance.yaml)
+fi
+# اسم النسخة كما يُسجَّل في manifest النسخ الاحتياطية ("family" للنسخة الأصلية)
+EFFECTIVE_INSTANCE="${INSTANCE_NAME:-family}"
+
+# الصورة التي ستُبنى/تعمل (APP_IMAGE في .env للنسخ المثبّتة)
+APP_IMAGE_VALUE="$(getenv APP_IMAGE)"
+APP_IMAGE_VALUE="${APP_IMAGE_VALUE:-family-tree-web:latest}"
+
+# حالة صحة خدمة بدقة (healthy فقط؛ "unhealthy" لا تطابق)
+service_health() {
+  local cid
+  cid="$("${COMPOSE[@]}" ps -q "$1" 2>/dev/null | head -n1)"
+  [ -n "${cid}" ] || { echo "missing"; return 0; }
+  docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "${cid}" 2>/dev/null || echo "unknown"
+}
+
+wait_healthy() {  # wait_healthy <service> [attempts]
+  local i
+  for i in $(seq 1 "${2:-30}"); do
+    [ "$(service_health "$1")" = "healthy" ] && return 0
+    sleep 3
+  done
+  return 1
+}

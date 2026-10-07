@@ -18,7 +18,13 @@ export function middleware(req: NextRequest) {
     return NextResponse.next();
   }
 
-  if (pathname === "/login") return NextResponse.next();
+  if (pathname === "/login" || pathname === "/update" || pathname.startsWith("/update/")) {
+    const res = NextResponse.next();
+    if (pathname === "/update" || pathname.startsWith("/update/")) {
+      res.headers.set("X-Robots-Tag", "noindex");
+    }
+    return res;
+  }
   // عبر HTTPS نعتدّ بكوكي __Host- فقط (الاسم القديم لا يُقبل)
   const hasCookie = req.cookies.has(sessionCookieName(isHttpsHeaders(req.headers, req.url)));
   if (!hasCookie) {

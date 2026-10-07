@@ -11,3 +11,11 @@ export const SESSION_COOKIE_SECURE = "__Host-ft_session";
 export function sessionCookieName(secure: boolean): string {
   return secure ? SESSION_COOKIE_SECURE : SESSION_COOKIE;
 }
+
+/** جلسة النموذج العام. نفس قاعدة __Host- عند HTTPS. */
+export const FORM_COOKIE = "ft_form";
+export const FORM_COOKIE_SECURE = "__Host-ft_form";
+
+export function formCookieName(secure: boolean): string {
+  return secure ? FORM_COOKIE_SECURE : FORM_COOKIE;
+}

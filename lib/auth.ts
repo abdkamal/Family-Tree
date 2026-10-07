@@ -35,7 +35,7 @@ export function generateSessionToken(): string {
 }
 
 /** نخزّن هاش الـ token في قاعدة البيانات، لا القيمة الخام. */
-function hashToken(token: string): string {
+export function hashSessionToken(token: string): string {
   return createHash("sha256").update(token).digest("hex");
 }
 
@@ -43,7 +43,7 @@ export async function createSession(userId: string): Promise<string> {
   const token = generateSessionToken();
   const expiresAt = new Date(Date.now() + SESSION_TTL_MS);
   await prisma.session.create({
-    data: { token: hashToken(token), userId, expiresAt },
+    data: { token: hashSessionToken(token), userId, expiresAt },
   });
   return token;
 }
@@ -60,7 +60,7 @@ export async function getUserBySessionToken(
 ): Promise<SessionUser | null> {
   if (!token) return null;
   const session = await prisma.session.findUnique({
-    where: { token: hashToken(token) },
+    where: { token: hashSessionToken(token) },
     include: { user: true },
   });
   if (!session) return null;
@@ -80,7 +80,7 @@ export async function getUserBySessionToken(
 export async function destroySession(token: string | undefined | null) {
   if (!token) return;
   await prisma.session
-    .delete({ where: { token: hashToken(token) } })
+    .delete({ where: { token: hashSessionToken(token) } })
     .catch(() => {});
 }
 

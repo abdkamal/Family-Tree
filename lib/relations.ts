@@ -195,8 +195,9 @@ export async function addExistingChild(
 export async function createChildOf(
   parentId: string,
   input: PersonInput,
+  db?: Db,
 ): Promise<{ id: string }> {
-  return prisma.$transaction(async (tx) => {
+  const run = async (tx: Db) => {
     const parent = await getPerson(tx, parentId);
     const role = parentRoleFromGender(parent.gender);
     const child = await createPerson(input, {}, tx);
@@ -204,7 +205,8 @@ export async function createChildOf(
     await attachUnderTreeParent(tx, child.id, parentId);
     await recomputeKunyaFor(parentId, tx);
     return { id: child.id };
-  });
+  };
+  return db ? run(db) : prisma.$transaction(run);
 }
 
 /**
@@ -313,15 +315,16 @@ export async function addSpouse(aId: string, bId: string) {
   });
 }
 
-export async function createSpouseOf(personId: string, input: PersonInput) {
-  return prisma.$transaction(async (tx) => {
+export async function createSpouseOf(personId: string, input: PersonInput, db?: Db) {
+  const run = async (tx: Db) => {
     const person = await getPerson(tx, personId);
     const spouse = await createPerson(input, {}, tx);
     const [personAId, personBId] = orderedPair(personId, spouse.id);
     await tx.spouseRelation.create({ data: { personAId, personBId } });
     const motherAssignment = await assignSpouseAsMother(tx, person, spouse);
     return { id: spouse.id, motherAssignment };
-  });
+  };
+  return db ? run(db) : prisma.$transaction(run);
 }
 
 export async function addSibling(aId: string, bId: string) {

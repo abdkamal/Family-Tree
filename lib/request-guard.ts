@@ -10,6 +10,7 @@ const FORM_PATHS = [
   /^\/api\/v1\/import\/preview$/,
   /^\/api\/v1\/database\/import$/,
   /^\/api\/v1\/database\/preview$/,
+  /^\/api\/public\/form\/photo$/,
 ];
 
 export type GuardResult = { ok: true } | { ok: false; status: 403 | 415; message: string };

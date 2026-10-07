@@ -19,6 +19,7 @@ tsconfig.tsbuildinfo
 /blob-report
 /.playwright
 /tests/e2e/.auth
+/visual-audit
 
 # env & secrets
 .env

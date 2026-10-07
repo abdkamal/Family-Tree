@@ -5,6 +5,12 @@ name: CI
 on:
   push:
   pull_request:
+  workflow_dispatch:
+    inputs:
+      run_audit:
+        description: تشغيل التدقيق البصري
+        type: boolean
+        default: true
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
@@ -206,6 +212,88 @@ jobs:
         with:
           name: playwright-report
           path: e2e-report
+          if-no-files-found: warn
+          retention-days: 7
+
+  audit:
+    name: audit
+    needs: build
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/fix/review-hardening') || (github.event_name == 'workflow_dispatch' && inputs.run_audit)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    services:
+      postgres:
+        image: postgres:17-bookworm
+        env:
+          POSTGRES_USER: familytree
+          POSTGRES_PASSWORD: ci_test_only
+          POSTGRES_DB: familytree_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U familytree -d familytree_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://familytree:ci_test_only@localhost:5432/familytree_test?schema=public
+      NEXT_TELEMETRY_DISABLED: "1"
+      SESSION_SECRET: ci-session-secret-not-used-for-signing-0123456789abcdef
+      ADMIN_USERNAME: admin
+      ADMIN_FORCE_CHANGE: "false"
+      E2E_RELAX_LOGIN_LIMIT: "1"
+      E2E_AUDIT: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx prisma generate
+      - run: npx prisma migrate deploy
+      - name: admin password
+        id: admin
+        run: |
+          pw=$(openssl rand -hex 16)
+          echo "::add-mask::$pw"
+          echo "password=$pw" >> "$GITHUB_OUTPUT"
+      - name: seed admin
+        env:
+          ADMIN_INITIAL_PASSWORD: ${{ steps.admin.outputs.password }}
+        run: npm run seed
+      - name: install chromium
+        run: npx playwright install --with-deps chromium
+      - name: build web
+        run: |
+          npm run build
+          mkdir -p storage/uploads
+      - name: visual audit
+        env:
+          E2E_BASE_URL: http://127.0.0.1:3100
+          E2E_ADMIN_USER: admin
+          E2E_ADMIN_PASS: ${{ steps.admin.outputs.password }}
+          E2E_AUDIT: "1"
+        run: |
+          npx next start -H 127.0.0.1 -p 3100 > web-audit.log 2>&1 &
+          ok=0
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:3100/api/health >/dev/null; then
+              ok=1
+              break
+            fi
+            sleep 2
+          done
+          if [ "$ok" != 1 ]; then
+            tail -80 web-audit.log || true
+            exit 1
+          fi
+          npx playwright test --project=audit --reporter=list
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: visual-audit
+          path: visual-audit
           if-no-files-found: warn
           retention-days: 7
 

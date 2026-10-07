@@ -42,5 +42,20 @@ export default defineConfig({
           },
         ]
       : []),
+    // تدقيق بصري منفصل: لا يدخل مشاريع e2e العادية، ولا يُشغَّل إلا مع E2E_AUDIT=1.
+    ...(process.env.E2E_AUDIT === "1"
+      ? [
+          {
+            name: "audit",
+            testMatch: /visual-audit\.spec\.ts/,
+            retries: 0,
+            timeout: 45 * 60 * 1000,
+            use: {
+              ...devices["Desktop Chrome"],
+              viewport: { width: 1366, height: 900 },
+            },
+          },
+        ]
+      : []),
   ],
 });

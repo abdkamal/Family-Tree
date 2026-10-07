@@ -1,5 +1,22 @@
 import { describe, it, expect } from "vitest";
-import { createRateLimiter, clientIp } from "@/lib/rate-limit";
+import { createRateLimiter, clientIp, createLoginLimiter } from "@/lib/rate-limit";
+
+describe("createLoginLimiter", () => {
+  it("IP مجهول: مستخدم واحد مُستنزَف لا يحجب مستخدمًا آخر", () => {
+    const limited = createLoginLimiter(() => false);
+    const h = new Headers();
+    for (let i = 0; i < 11; i++) limited(h, "victim");
+    expect(limited(h, "victim")).toBe(true);
+    for (let i = 0; i < 25; i++) expect(limited(h, `other${i}`)).toBe(false);
+  });
+  it("IP معروف: حد IP يعمل عبر أسماء مختلفة", () => {
+    const limited = createLoginLimiter(() => true);
+    const h = new Headers({ "x-forwarded-for": "9.9.9.9" });
+    let blocked = false;
+    for (let i = 0; i < 40; i++) blocked = limited(h, `u${i}`) || blocked;
+    expect(blocked).toBe(true);
+  });
+});
 
 describe("createRateLimiter", () => {
   it("يحجب بعد تجاوز الحد داخل النافذة ثم يعيد الفتح", () => {

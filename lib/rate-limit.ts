@@ -59,13 +59,20 @@ export function clientIp(
   return "local";
 }
 
-// حدّان مشتركان لمساري الدخول: لكل (IP+مستخدم) بحد صارم، ولكل IP بحد أوسع.
-const perUser = createRateLimiter({ windowMs: 60_000, max: 10 });
-const perIp = createRateLimiter({ windowMs: 60_000, max: 30 });
-
-export function loginRateLimited(headers: Headers, username: string): boolean {
-  const ip = clientIp(headers);
-  const a = perIp.hit(ip);
-  const b = perUser.hit(`${ip}|${username.toLowerCase()}`);
-  return a || b;
+/**
+ * محدّد الدخول: لكل (IP+مستخدم) بحد صارم، ولكل IP بحد أوسع. عند جهل IP العميل
+ * ("local": بلا TRUST_PROXY) لا نطبّق حد IP المشترك — وإلا استنفد مهاجم واحد حصة الجميع
+ * وحجب كل المستخدمين؛ نعتمد حد اسم المستخدم وحده (القفل الذرّي للحساب يكمّله).
+ */
+export function createLoginLimiter(trustProxy?: () => boolean) {
+  const perUser = createRateLimiter({ windowMs: 60_000, max: 10 });
+  const perIp = createRateLimiter({ windowMs: 60_000, max: 30 });
+  return function limited(headers: Headers, username: string): boolean {
+    const ip = clientIp(headers, trustProxy ? trustProxy() : undefined);
+    const byIp = ip === "local" ? false : perIp.hit(ip);
+    const byUser = perUser.hit(`${ip}|${username.toLowerCase()}`);
+    return byIp || byUser;
+  };
 }
+
+export const loginRateLimited = createLoginLimiter();

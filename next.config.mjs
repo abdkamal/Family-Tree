@@ -11,6 +11,11 @@ const nextConfig = {
     serverActions: {
       bodySizeLimit: "8mb",
     },
+    // middleware.ts يطابق /api/:path* فيستنسخ Next جسم الطلب ويقتطعه عند 10MB افتراضيًا
+    // (فيفسد رفع/معاينة النسخ الاحتياطية الكبيرة). الحد الأقصى للنسخة 100MB
+    // (MAX_BACKUP_BYTES في lib/database-backup-format.ts) + هامش multipart.
+    // يغطيه tests/unit/next-config.test.ts.
+    middlewareClientMaxBodySize: "110mb",
   },
   async headers() {
     const isProd = process.env.NODE_ENV === "production";
@@ -37,7 +42,8 @@ const nextConfig = {
           { key: "Content-Security-Policy", value: csp },
           { key: "X-Content-Type-Options", value: "nosniff" },
           { key: "X-Frame-Options", value: "DENY" },
-          { key: "Referrer-Policy", value: "no-referrer" },
+          // same-origin (لا no-referrer): نموذج الدخول الاحتياطي (POST تنقّلي) يرسل Origin: null مع no-referrer
+          { key: "Referrer-Policy", value: "same-origin" },
           {
             key: "Permissions-Policy",
             value: "camera=(), microphone=(), geolocation=(), interest-cohort=()",

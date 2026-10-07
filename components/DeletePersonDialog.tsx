@@ -154,6 +154,7 @@ export function DeletePersonDialog({ personId, open, onClose, onDeleted }: Props
               </div>
             ) : (
               <PersonPicker
+                autoFocus
                 excludeId={impact.id}
                 onPick={(p) => setNewRoot({ id: p.id, name: p.fullName })}
               />
@@ -193,6 +194,7 @@ export function DeletePersonDialog({ personId, open, onClose, onDeleted }: Props
                   </div>
                 ) : (
                   <PersonPicker
+                    autoFocus
                     excludeId={impact.id}
                     onPick={(p) => setReparentTo({ id: p.id, name: p.fullName })}
                   />

@@ -40,6 +40,7 @@ export async function searchPeople(
   query: string,
   role: "ADMIN" | "VIEWER",
   limit = 20,
+  gender?: "MALE" | "FEMALE",
 ): Promise<SearchResult[]> {
   const q = query.trim();
   if (q.length === 0) return [];
@@ -98,7 +99,7 @@ export async function searchPeople(
   if (or.length === 0) return [];
 
   const people = await prisma.person.findMany({
-    where: { isArchived: false, OR: or },
+    where: { isArchived: false, ...(gender ? { gender } : {}), OR: or },
     select: {
       id: true,
       fullName: true,

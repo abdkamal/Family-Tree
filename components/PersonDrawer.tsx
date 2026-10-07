@@ -608,6 +608,7 @@ export function PersonDrawer({
           اختر الشخص الذي سيصبح أبًا لهذا الفرع؛ سينتقل هذا الشخص وكل ذريّته تحته.
         </p>
         <PersonPicker
+          autoFocus
           excludeId={targetId ?? undefined}
           gender="MALE"
           onPick={(p) => doMerge(p.id)}

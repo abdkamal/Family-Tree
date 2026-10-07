@@ -38,6 +38,21 @@ describe("isReachableInMap", () => {
   });
 });
 
+describe("rootPersonId كبذرة", () => {
+  const map: Record<string, TreePosition> = {
+    top: pos({}), // جذر أساسي بلا علم isBranchRoot
+    kid: pos({ treeParentId: "top" }),
+    stray: pos({}),
+  };
+  const get = (id: string) => map[id];
+  it("الجذر الأساسي وذريته مرئيان رغم غياب العلم", () => {
+    expect(isReachableInMap("top", get, "top")).toBe(true);
+    expect(isReachableInMap("kid", get, "top")).toBe(true);
+    expect(isReachableInMap("stray", get, "top")).toBe(false);
+    expect(isReachableInMap("top", get, null)).toBe(false);
+  });
+});
+
 describe("planOrphanRepair", () => {
   const p = (id: string, o: Partial<RepairPerson> = {}): RepairPerson => ({
     id,
@@ -76,6 +91,13 @@ describe("planOrphanRepair", () => {
     ]);
     expect(plan.cycles.map((x) => x.id).sort()).toEqual(["a", "b"]);
     expect(plan.promote).toEqual([]);
+  });
+
+  it("يرقّي الجذر الأساسي إن لم يكن جذر فرع، ولا يعدّ ذريته يتامى", () => {
+    const people = [p("top"), p("kid", { treeParentId: "top" }), p("wife")];
+    const plan = planOrphanRepair(people, { rootPersonId: "top" });
+    expect(plan.promote.map((x) => x.id)).toEqual(["top"]);
+    expect(plan.unattached.map((x) => x.id)).toEqual(["wife"]);
   });
 
   it("متكرر: لا شيء بعد الإصلاح", () => {

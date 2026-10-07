@@ -12,10 +12,12 @@ export interface TreePosition {
 /**
  * منطق نقي (نفس منطق buildTree): الشخص مرئي إذا لم يكن مؤرشفًا وكان جذر فرع،
  * أو وصلت سلسلة آبائه الشجريين إلى جذر فرع دون مرور بمؤرشف أو دائرة.
+ * rootPersonId (AppSettings) يُعامَل كجذر أيضًا لأن buildTree يعتبره بذرة.
  */
 export function isReachableInMap(
   personId: string,
   get: (id: string) => TreePosition | undefined,
+  rootPersonId: string | null = null,
 ): boolean {
   let cur: string | null = personId;
   const seen = new Set<string>();
@@ -24,14 +26,19 @@ export function isReachableInMap(
     seen.add(cur);
     const p = get(cur);
     if (!p || p.isArchived) return false;
-    if (p.isBranchRoot) return true;
+    if (p.isBranchRoot || cur === rootPersonId) return true;
     cur = p.treeParentId;
   }
   return false;
 }
 
-/** هل الشخص مرئي في الشجرة؟ المؤرشف غير مرئي. */
+/** هل الشخص مرئي في الشجرة؟ المؤرشف غير مرئي، والجذر الأساسي (AppSettings) مرئي. */
 export async function isReachableInTree(db: Db, personId: string): Promise<boolean> {
+  const settings = await db.appSettings.findUnique({
+    where: { id: 1 },
+    select: { rootPersonId: true },
+  });
+  const rootPersonId = settings?.rootPersonId ?? null;
   let cur: string | null = personId;
   const seen = new Set<string>();
   while (cur) {
@@ -42,7 +49,7 @@ export async function isReachableInTree(db: Db, personId: string): Promise<boole
       select: { isBranchRoot: true, treeParentId: true, isArchived: true },
     });
     if (!p || p.isArchived) return false;
-    if (p.isBranchRoot) return true;
+    if (p.isBranchRoot || cur === rootPersonId) return true;
     cur = p.treeParentId;
   }
   return false;
@@ -69,10 +76,17 @@ export async function treeChainReaches(
   return false;
 }
 
-/** إن لم يكن الشخص مرئيًا يصبح جذر فرع (لا يمسّ موقعه إن كان مرئيًا). */
+/**
+ * إن لم يكن الشخص مرئيًا يصبح جذر فرع (لا يمسّ موقعه إن كان مرئيًا).
+ * نُفرغ treeParentId أيضًا: جذر الفرع بلا أب شجري، وإلا ظهر كجذر وكابن معًا. لا تضيع معلومة
+ * النسب (رابط ParentChild يبقى)، وغير المرئي أصلًا كان أبوه الشجري مؤرشفًا/دائريًا.
+ */
 export async function ensureReachable(db: Db, personId: string): Promise<void> {
   if (await isReachableInTree(db, personId)) return;
-  await db.person.update({ where: { id: personId }, data: { isBranchRoot: true } });
+  await db.person.update({
+    where: { id: personId },
+    data: { isBranchRoot: true, treeParentId: null },
+  });
 }
 
 /**

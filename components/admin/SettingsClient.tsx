@@ -287,7 +287,7 @@ export function SettingsClient({
       </div>
 
       <Modal open={pickRoot} onClose={() => setPickRoot(false)} title="اختيار الجذر">
-        <PersonPicker onPick={(p) => setRoot(p.id, p.fullName)} />
+        <PersonPicker autoFocus onPick={(p) => setRoot(p.id, p.fullName)} />
       </Modal>
     </div>
   );

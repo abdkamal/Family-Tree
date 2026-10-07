@@ -34,11 +34,21 @@ export function requestOrigin(headers: Headers, url: string): string {
   return `${proto}://${host}`;
 }
 
-/** يقبل الطلب فقط إذا طابق Origin أصل الخادم، أو Sec-Fetch-Site=same-origin عند غياب Origin. */
+/**
+ * يقبل الطلب فقط إذا طابق Origin أصل الخادم، أو Sec-Fetch-Site=same-origin عند غياب Origin.
+ * استثناء: نموذج HTML تنقّلي قد يرسل `Origin: null` (سياسة مرجع صارمة)؛ نقبله فقط لطلبات
+ * النماذج (urlencoded/multipart) مع Sec-Fetch-Site=same-origin يضعه المتصفح ولا يستطيع موقع آخر تزويره.
+ */
 export function checkSameOrigin(headers: Headers, url: string): boolean {
   const origin = headers.get("origin");
+  const fetchSite = headers.get("sec-fetch-site");
+  if (origin === "null") {
+    const ct = headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
+    const isForm = ct === "application/x-www-form-urlencoded" || ct === "multipart/form-data";
+    return isForm && fetchSite === "same-origin";
+  }
   if (origin) return origin === requestOrigin(headers, url);
-  return headers.get("sec-fetch-site") === "same-origin";
+  return fetchSite === "same-origin";
 }
 
 /** يفرض application/json على كل مسار عدا مسارات النماذج/الرفع. غياب الترويسة = جسم فارغ. */

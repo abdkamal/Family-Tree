@@ -10,7 +10,10 @@ export interface RepairPerson {
 }
 
 export interface RepairPlan {
-  /** أشخاص سيُعلَّمون جذور فرع (isBranchRoot=true). */
+  /**
+   * أشخاص سيُعلَّمون جذور فرع (isBranchRoot=true) ويُفرَغ أبوهم الشجري (treeParentId=null):
+   * جذر الفرع لا أب شجري له وإلا ظهر جذرًا وابنًا معًا. رابط النسب ParentChild لا يُمسّ.
+   */
   promote: { id: string; fullName: string; reason: string }[];
   /** غير مرئيين لكن بلا أبناء شجريين ولا أب شجري: أزواج/أقارب خارج الشجرة عادةً (لا يُغيَّرون). */
   unattached: { id: string; fullName: string }[];
@@ -19,23 +22,36 @@ export interface RepairPlan {
 }
 
 /**
- * يحسب الإصلاح بنفس منطق buildTree. يرقّي غير المؤرشف غير المرئي إذا:
+ * يحسب الإصلاح بنفس منطق buildTree (rootPersonId بذرة أيضًا). يرقّي غير المؤرشف غير المرئي إذا:
  * - لا أب شجري له ولديه أبناء شجريون (فرع يتيم)، أو
  * - أبوه الشجري مؤرشف/محذوف.
+ * ويرقّي الجذر الأساسي إن لم يكن isBranchRoot (buildTree يراه بذرة، لكن بقية الشيفرة تفحص العلم).
  * مع includeUnattached يرقّي أيضًا من لا أب شجري له ولا أبناء.
  */
 export function planOrphanRepair(
   people: RepairPerson[],
-  opts: { includeUnattached?: boolean } = {},
+  opts: { includeUnattached?: boolean; rootPersonId?: string | null } = {},
 ): RepairPlan {
+  const rootPersonId = opts.rootPersonId ?? null;
   const byId = new Map(people.map((p) => [p.id, p]));
   const hasTreeChildren = new Set<string>();
   for (const p of people) {
     if (!p.isArchived && p.treeParentId) hasTreeChildren.add(p.treeParentId);
   }
   const plan: RepairPlan = { promote: [], unattached: [], cycles: [] };
+
+  const root = rootPersonId ? byId.get(rootPersonId) : undefined;
+  if (root && !root.isArchived && !root.isBranchRoot) {
+    plan.promote.push({
+      id: root.id,
+      fullName: root.fullName,
+      reason: "الجذر الأساسي ليس معلَّمًا كجذر فرع",
+    });
+  }
+
   for (const p of people) {
-    if (p.isArchived || isReachableInMap(p.id, (id) => byId.get(id))) continue;
+    if (p.isArchived || p.id === root?.id) continue;
+    if (isReachableInMap(p.id, (id) => byId.get(id), rootPersonId)) continue;
     if (p.treeParentId) {
       const parent = byId.get(p.treeParentId);
       if (!parent || parent.isArchived) {

@@ -11,9 +11,17 @@ interface Props {
   /** يعرض فقط الذكور أو الإناث (مثلًا الأب = ذكر). */
   gender?: "MALE" | "FEMALE";
   onPick: (person: SearchResult) => void;
+  /** يركّز حقل البحث عند الظهور (الشاشات غير اللمسية فقط، كي لا تنبثق لوحة مفاتيح الهاتف فجأة). */
+  autoFocus?: boolean;
 }
 
-export function PersonPicker({ excludeId, gender, onPick }: Props) {
+export function PersonPicker({ excludeId, gender, onPick, autoFocus }: Props) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (!autoFocus) return;
+    if (window.matchMedia?.("(pointer: coarse)").matches) return;
+    inputRef.current?.focus();
+  }, [autoFocus]);
   const [q, setQ] = useState("");
   const [results, setResults] = useState<SearchResult[]>([]);
   const [loading, setLoading] = useState(false);
@@ -32,15 +40,11 @@ export function PersonPicker({ excludeId, gender, onPick }: Props) {
       setLoading(true);
       try {
         const res = await api.get<{ results: SearchResult[] }>(
-          `/api/v1/search?q=${encodeURIComponent(q)}`,
+          `/api/v1/search?q=${encodeURIComponent(q)}${gender ? `&gender=${gender}` : ""}`,
           { signal: ctrl.signal },
         );
         if (ctrl.signal.aborted) return;
-        setResults(
-          res.results.filter(
-            (r) => r.id !== excludeId && (!gender || r.gender === gender),
-          ),
-        );
+        setResults(res.results.filter((r) => r.id !== excludeId));
         setLoading(false);
       } catch {
         if (ctrl.signal.aborted) return;
@@ -64,7 +68,7 @@ export function PersonPicker({ excludeId, gender, onPick }: Props) {
           placeholder="ابحث بالاسم..."
           aria-label="ابحث عن شخص بالاسم"
           className="pr-9"
-          data-autofocus
+          ref={inputRef}
         />
       </div>
       <div className="mt-2 max-h-64 overflow-y-auto rounded-xl border">

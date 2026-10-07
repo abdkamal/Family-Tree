@@ -13,7 +13,8 @@ async function main() {
   const people = await prisma.person.findMany({
     select: { id: true, fullName: true, isArchived: true, isBranchRoot: true, treeParentId: true },
   });
-  const plan = planOrphanRepair(people, { includeUnattached });
+  const settings = await prisma.appSettings.findUnique({ where: { id: 1 }, select: { rootPersonId: true } });
+  const plan = planOrphanRepair(people, { includeUnattached, rootPersonId: settings?.rootPersonId ?? null });
 
   console.log(`الأشخاص: ${people.length}`);
   console.log(`سيُرقّون إلى جذور فروع: ${plan.promote.length}`);
@@ -29,7 +30,8 @@ async function main() {
   const ids = plan.promote.map((p) => p.id);
   const res = await prisma.person.updateMany({
     where: { id: { in: ids }, isArchived: false },
-    data: { isBranchRoot: true },
+    // الجذر لا أب شجري له (يبقى رابط ParentChild كما هو)
+    data: { isBranchRoot: true, treeParentId: null },
   });
   console.log(`\nتم تحديث ${res.count} شخصًا.`);
 }

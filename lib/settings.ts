@@ -36,11 +36,18 @@ export async function setRootPerson(db: Db, newRootId: string | null) {
       select: { isArchived: true },
     });
     if (!nr || nr.isArchived) throw new AppError("الجذر الجديد غير صالح", 400);
+    // جذر فرع بلا أب شجري: بقاء treeParentId يجعله جذرًا وابنًا معًا (يظهر مرتين في قائمة الفروع).
+    // رابط النسب ParentChild لا يتغيّر فلا تضيع معلومة الأبوّة، ويمكن إعادة الربط لاحقًا.
     await db.person.update({
       where: { id: newRootId },
-      data: { isBranchRoot: true },
+      data: { isBranchRoot: true, treeParentId: null },
     });
   }
+  // الإعداد أولًا: ensureReachable يعدّ الجذر الحالي مرئيًا، فلو بقي القديم جذرًا لما رُقّي
+  await db.appSettings.update({
+    where: { id: 1 },
+    data: { rootPersonId: newRootId },
+  });
   if (oldRootId && oldRootId !== newRootId) {
     const old = await db.person.findUnique({
       where: { id: oldRootId },
@@ -48,10 +55,6 @@ export async function setRootPerson(db: Db, newRootId: string | null) {
     });
     if (old && !old.isArchived) await ensureReachable(db, oldRootId);
   }
-  await db.appSettings.update({
-    where: { id: 1 },
-    data: { rootPersonId: newRootId },
-  });
 }
 
 export async function updateSettings(data: {

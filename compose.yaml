@@ -32,6 +32,8 @@ services:
       APP_BUILD_COMMIT: ${APP_BUILD_COMMIT:-unknown}
       APP_BUILD_DATE: ${APP_BUILD_DATE:-unknown}
       MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-5}
+      # لا env_file هنا: بدون هذا السطر يُتجاهل TRUST_PROXY في .env
+      TRUST_PROXY: ${TRUST_PROXY:-0}
       DATABASE_URL: ${DATABASE_URL}
       SESSION_SECRET: ${SESSION_SECRET}
       ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}

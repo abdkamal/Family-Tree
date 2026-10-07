@@ -32,6 +32,18 @@ describe("guardApiRequest", () => {
   });
 });
 
+describe("Origin: null (نموذج تنقّلي)", () => {
+  const form = "application/x-www-form-urlencoded";
+  it("يُقبل لنموذج same-origin فقط", () => {
+    expect(guardApiRequest("POST", "https://family.example.com/api/auth/login-form", h({ origin: "null", "content-type": form, "sec-fetch-site": "same-origin" })).ok).toBe(true);
+  });
+  it("يُرفض بدون Sec-Fetch-Site أو من موقع آخر أو لغير النماذج", () => {
+    expect(guardApiRequest("POST", URL_, h({ origin: "null", "content-type": form })).ok).toBe(false);
+    expect(guardApiRequest("POST", URL_, h({ origin: "null", "content-type": form, "sec-fetch-site": "cross-site" })).ok).toBe(false);
+    expect(guardApiRequest("POST", URL_, h({ origin: "null", "content-type": "application/json", "sec-fetch-site": "same-origin" })).ok).toBe(false);
+  });
+});
+
 describe("checkContentType", () => {
   it("يسمح بـ multipart لمسارات الرفع فقط", () => {
     const mp = h({ "content-type": "multipart/form-data; boundary=x" });

@@ -19,6 +19,9 @@ services:
     container_name: ${INSTANCE_NAME}-web
     # لا منفذ منشور: Caddy يصل للتطبيق عبر شبكة edge (يتطلب Docker Compose ≥ 2.24 لـ !reset)
     ports: !reset []
+    environment:
+      # النسخ المتعددة دائمًا خلف Caddy الذي يستبدل X-Forwarded-For: نثق به لحد الدخول لكل IP
+      TRUST_PROXY: "1"
     networks:
       family_net: {}
       edge:

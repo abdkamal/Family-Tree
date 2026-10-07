@@ -3,8 +3,13 @@ import { csvCell, neutralizeFormula } from "@/lib/csv";
 
 describe("neutralizeFormula", () => {
   it("يسبق رموز الصيغ بـ '", () => {
-    for (const s of ["=1+1", "+970599", "-5", "@SUM(A1)", "\tcmd", "\rcmd"]) {
+    for (const s of ["=1+1", "+cmd|calc", "-2+3", "@SUM(A1)", "\tcmd", "\rcmd", "+1+1", "=970599"]) {
       expect(neutralizeFormula(s)).toBe(`'${s}`);
+    }
+  });
+  it("أرقام الهاتف تبقى كما هي", () => {
+    for (const s of ["+970599123456", "+970 59 123 4567", "(059) 123-456", "-5", "00970599123456"]) {
+      expect(neutralizeFormula(s)).toBe(s);
     }
   });
   it("لا يمسّ النص العادي ولا الأرقام", () => {

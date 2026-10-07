@@ -4,15 +4,32 @@
 (family_site) {
 	encode zstd gzip
 	header Strict-Transport-Security "max-age=31536000"
-	# Caddy يضبط X-Forwarded-For/Proto بقيم موثوقة → حدّ محاولات الدخول لكل IP والكوكي الآمن يعملان.
+	# Caddy يضبط X-Forwarded-For/Proto بقيم موثوقة → حدّ محاولات الدخول لكل IP (TRUST_PROXY=1) والكوكي الآمن يعملان.
+}
+
+# حدّ حجم الجسم: النسخ الاحتياطية الكاملة (حتى 100MB) تحتاج حدًّا أكبر، وبقية الطلبات 10MB تكفي.
+# (target) = اسم خدمة العائلة، مثل family-app:3000
+(family_proxy) {
+	handle /api/v1/database/* {
+		request_body {
+			max_size 110MB
+		}
+		reverse_proxy {args[0]}
+	}
+	handle {
+		request_body {
+			max_size 10MB
+		}
+		reverse_proxy {args[0]}
+	}
 }
 
 family.example.sslip.io {
 	import family_site
-	reverse_proxy family-app:3000
+	import family_proxy family-app:3000
 }
 
 family2.example.sslip.io {
 	import family_site
-	reverse_proxy family2-app:3000
+	import family_proxy family2-app:3000
 }

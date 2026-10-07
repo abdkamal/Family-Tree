@@ -84,8 +84,16 @@ export function ExportImageButton({
       const el = document.querySelector<HTMLElement>(".react-flow__viewport");
       if (!el) throw new Error("لم يُعثر على عنصر الشجرة");
 
-      // انتظر إعادة الرسم الكامل بعد تعطيل onlyRenderVisibleElements
-      await nextFrame();
+      // انتظر حتى تُرسم كل العقد وتُقاس بعد تعطيل onlyRenderVisibleElements (حتى 8 ثوانٍ)،
+      // بدل إطارين ثابتين لا يكفيان لآلاف العقد.
+      const deadline = Date.now() + 8000;
+      for (;;) {
+        await nextFrame();
+        const all = rf.getNodes();
+        const measured = all.every((n) => (n.measured?.width ?? n.width ?? 0) > 0);
+        const rendered = document.querySelectorAll(".react-flow__node").length >= all.length;
+        if ((measured && rendered) || Date.now() > deadline) break;
+      }
       await nextFrame();
 
       const tx = -bounds.x + PADDING;

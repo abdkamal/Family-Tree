@@ -6,7 +6,8 @@ import { recordAudit } from "@/lib/audit";
 
 const approvalSchema = z.object({
   rowNumber: z.number().int().min(1).max(100_000).optional(),
-  row: z.record(z.string().max(2000)),
+  // 4000 = أطول حقل مسموح (الملاحظات في lib/validation.ts)؛ أقل منه يرفض اعتمادًا نجحت معاينته
+  row: z.record(z.string().max(4000)),
   existingId: z.string().uuid().optional(),
   approvedFields: z.record(z.boolean()).optional(),
   skip: z.boolean().optional(),

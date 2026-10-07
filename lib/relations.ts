@@ -113,6 +113,25 @@ export async function linkParentChild(
  * يزيل والدًا مسجَّلًا من نفس الدور (أب/أم) لهذا الطفل إن كان شخصًا مختلفًا،
  * ويُفرغ الأب الشجري إن كان يشير إليه — تمهيدًا لاستبدال الأب. يعيد معرّف الأب القديم.
  */
+/** هل الشخص مرئي في الشجرة (جذر فرع أو لديه سلسلة treeParentId تصل لجذر)؟ */
+async function isReachableInTree(db: Db, personId: string): Promise<boolean> {
+  let cur: string | null = personId;
+  const seen = new Set<string>();
+  while (cur) {
+    if (seen.has(cur)) return false;
+    seen.add(cur);
+    const p: { isBranchRoot: boolean; treeParentId: string | null } | null =
+      await db.person.findUnique({
+        where: { id: cur },
+        select: { isBranchRoot: true, treeParentId: true },
+      });
+    if (!p) return false;
+    if (p.isBranchRoot) return true;
+    cur = p.treeParentId;
+  }
+  return false;
+}
+
 async function clearSameRoleParent(
   db: Db,
   childId: string,
@@ -125,7 +144,7 @@ async function clearSameRoleParent(
   if (!existing || existing.parentId === newParentId) return null;
   await db.person.updateMany({
     where: { id: childId, treeParentId: existing.parentId },
-    data: { treeParentId: null },
+    data: { treeParentId: null, isBranchRoot: true },
   });
   await db.parentChild.delete({ where: { id: existing.id } });
   return existing.parentId;
@@ -153,6 +172,13 @@ export async function addParent(
           "لا يمكن ربط الفرع لأنه سيسبب دائرة في الشجرة",
           409,
         );
+      }
+      // تأكد أن الأب مرئي في الشجرة وإلا اجعله جذر فرع
+      if (!(await isReachableInTree(tx, parentId))) {
+        await tx.person.update({
+          where: { id: parentId },
+          data: { isBranchRoot: true },
+        });
       }
       await tx.person.update({
         where: { id: personId },
@@ -193,6 +219,12 @@ export async function addExistingChild(
           "لا يمكن جعل هذا الشخص أبًا شجريًا لأنه سيسبب دائرة",
           409,
         );
+      }
+      if (!(await isReachableInTree(tx, parentId))) {
+        await tx.person.update({
+          where: { id: parentId },
+          data: { isBranchRoot: true },
+        });
       }
       await tx.person.update({
         where: { id: childId },

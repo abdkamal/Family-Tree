@@ -48,7 +48,8 @@ services:
       # (أو 0.0.0.0 لكل الواجهات) عن قصد. على VPS متعدد النسخ يُزال المنفذ في compose.instance.yaml.
       - "${APP_BIND_IP:-127.0.0.1}:${APP_PORT:-8090}:3000"
     logging: *default-logging
-    mem_limit: ${WEB_MEM_LIMIT:-512m}
+    # 1g: استيراد/تصدير .ftbackup (حتى 100MB) وملفات Excel الكبيرة تُحمَّل كاملة في الذاكرة
+    mem_limit: ${WEB_MEM_LIMIT:-1g}
     networks:
       - family_net
     healthcheck:

@@ -1,0 +1,9 @@
+# وحدة تنبيه تُشغَّل تلقائيًا فقط عبر OnFailure= من family-offsite-backup.service (لا تُفعَّل يدويًا).
+# الافتراضي: سطر حرج في سجل النظام. لتنبيه بريد/تيليغرام عدّل ExecStart عبر
+# `systemctl edit family-offsite-backup-failed.service` (drop-in) بدل تعديل هذا الملف.
+[Unit]
+Description=Alert: family-tree offsite backup pull failed
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'logger -p user.crit "family-tree offsite backup pull FAILED — راجع: journalctl -u family-offsite-backup.service"'

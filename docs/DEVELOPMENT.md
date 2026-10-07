@@ -9,6 +9,9 @@
 > `DEV_BIND_IP=192.168.1.3` (عنوان الخادم) في `.env` عن قصد، وافهم أن أي جهاز على الشبكة
 > سيصل لواجهة تطوير على بيانات حقيقية.
 
+> اختبارات Playwright لهاتف iPhone SE (WebKit) اختيارية: `npx playwright install webkit` ثم
+> `E2E_WEBKIT=1 npx playwright test --project=mobile-iphone-se` (صورة Dockerfile.playwright لا تثبّت WebKit).
+
 ## الأوامر
 
 ```bash

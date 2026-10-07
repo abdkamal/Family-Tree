@@ -40,7 +40,7 @@ cleanup() {
   # إن توقّفت الخدمات أثناء الاستعادة نعيد تشغيلها حتى عند الفشل
   if [ "${STOPPED}" -eq 1 ]; then
     echo "[restore] إعادة تشغيل الخدمات..."
-    "${COMPOSE[@]}" start "${BACKUP_SERVICE}" "${WEB_SERVICE}" || true
+    "${COMPOSE[@]}" up -d --no-build "${BACKUP_SERVICE}" "${WEB_SERVICE}" || true
   fi
 }
 trap cleanup EXIT
@@ -76,7 +76,7 @@ read -r -p "اكتب اسم النسخة '${EFFECTIVE_INSTANCE}' للتأكيد:
 if [ "${CONFIRM}" != "${EFFECTIVE_INSTANCE}" ]; then echo "أُلغيت العملية."; exit 1; fi
 
 echo "[restore] taking pre-restore safety backup (إلزامية)..."
-if ! "${COMPOSE[@]}" exec -T "${BACKUP_SERVICE}" bash /usr/local/bin/backup.sh; then
+if ! backup_now; then
   echo "[restore] تعذّرت نسخة الأمان — أُلغيت الاستعادة ولم يُمسّ شيء." >&2
   exit 1
 fi
@@ -96,7 +96,7 @@ mkdir -p ./storage/uploads
 tar xzf "${DIR}/uploads.tar.gz" -C ./storage/uploads
 
 echo "[restore] restarting services..."
-"${COMPOSE[@]}" start "${BACKUP_SERVICE}" "${WEB_SERVICE}"
+"${COMPOSE[@]}" up -d --no-build "${BACKUP_SERVICE}" "${WEB_SERVICE}"
 STOPPED=0
 
 echo "[restore] done."

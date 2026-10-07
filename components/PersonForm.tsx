@@ -234,6 +234,8 @@ export function PersonForm({
   // في آخر حقل يبقى السلوك الافتراضي (الحفظ).
   function onKeyDown(e: React.KeyboardEvent<HTMLFormElement>) {
     if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+    // الأجهزة اللمسية فقط؛ على سطح المكتب يبقى Enter يحفظ كما كان
+    if (!window.matchMedia("(pointer: coarse)").matches) return;
     const t = e.target;
     if (!(t instanceof HTMLInputElement) || ["checkbox", "radio", "submit", "button"].includes(t.type)) return;
     const fields = [

@@ -35,7 +35,7 @@ services:
     ports:
       # خادم التطوير (next dev) بلا حماية إنتاج ويعمل على قاعدة البيانات الحقيقية:
       # الافتراضي localhost فقط. للوصول من الشبكة المحلية اضبط DEV_BIND_IP صراحةً (خطر مقبول عن قصد).
-      - "${DEV_BIND_IP:-127.0.0.1}:${APP_PORT:-8090}:3000"
+      - "${DEV_BIND_IP:-${APP_BIND_IP:-127.0.0.1}}:${APP_PORT:-8090}:3000"
     logging:
       driver: json-file
       options:

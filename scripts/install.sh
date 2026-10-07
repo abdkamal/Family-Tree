@@ -41,11 +41,24 @@ fi
 
 # 6) البناء والتشغيل
 echo "[install] المشروع: ${PROJECT_NAME}"
+if is_instance_mode && docker image inspect "${APP_IMAGE_VALUE}" >/dev/null 2>&1; then
+  # وسم مثبّت موجود قد تستعمله عائلات أخرى: لا نبني فوقه (سيغيّر إصدارها عند إعادة إنشاء حاويتها)
+  echo "[install] الصورة ${APP_IMAGE_VALUE} موجودة — لن تُعاد بناؤها. نستعملها كما هي."
+  BUILD=0
+else
+  BUILD=1
+fi
 echo "[install] بناء الصورة..."
-"${COMPOSE[@]}" build
+if [ "${BUILD}" -eq 1 ]; then
+  "${COMPOSE[@]}" build
+fi
 
 echo "[install] تشغيل الخدمات..."
-"${COMPOSE[@]}" up -d
+if is_instance_mode && [ "${BUILD}" -eq 0 ]; then
+  "${COMPOSE[@]}" up -d --no-build
+else
+  "${COMPOSE[@]}" up -d
+fi
 
 echo "[install] انتظار صحة التطبيق..."
 if wait_healthy family-web 30; then

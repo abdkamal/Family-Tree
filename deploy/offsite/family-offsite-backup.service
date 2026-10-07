@@ -7,15 +7,19 @@ OnFailure=family-offsite-backup-failed.service
 
 [Service]
 Type=oneshot
-# VPS_HOST (إلزامي) وبقية الإعدادات تأتي من هذا الملف؛ لا قيم افتراضية للعناوين في المستودع:
+# VPS_HOST (إلزامي) وبقية الإعدادات تأتي من هذا الملف إن وُجد (الشرطة تجعله اختياريًا)؛ لا قيم
+# افتراضية للعناوين في المستودع. إن غاب VPS_HOST يفشل السكربت برسالة واضحة. مثال محتوى الملف:
 #   VPS_HOST=backup@vps.example.com
-EnvironmentFile=/etc/family-tree-offsite.env
+EnvironmentFile=-/etc/family-tree-offsite.env
 ExecStart=/opt/family-tree-offsite/pull-offsite-backups.sh
 Nice=10
 UMask=0077
-# تقوية: الخدمة تكتب في مجلد النسخ فقط
+# تقوية: الخدمة تكتب في مجلد النسخ فقط. أي drop-in على الخادم يكتب مسارًا آخر
+# (مثل ExecStartPost لتحديث نسخة محلية مرآة في /opt/family-tree) يجب أن يضيف مساره:
+#   systemctl edit family-offsite-backup.service  →  [Service]  ReadWritePaths=/opt/family-tree
+# (الشرطة قبل المسار تتجاهله إن لم يوجد). وإلا يفشل الكتابة بـ "read-only file system".
 ProtectSystem=strict
-ReadWritePaths=/opt/family-tree-offsite
+ReadWritePaths=-/opt/family-tree-offsite -/opt/family-tree
 ProtectHome=read-only
 PrivateTmp=true
 NoNewPrivileges=true

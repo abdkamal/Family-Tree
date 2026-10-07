@@ -38,6 +38,8 @@ interface Props {
   onFocusDescendants: (id: string) => void;
   onChanged: () => void;
   /** طيّ/توسيع فرع الشخص من اللوحة (بديل لأزرار البطاقة الصغيرة على الهاتف). */
+  /** حد حجم الصورة (MB) من الخادم؛ الافتراضي 5. */
+  maxUploadMb?: number;
   onToggleCollapse?: (id: string) => void;
   collapsed?: boolean;
   canCollapse?: boolean;
@@ -98,6 +100,7 @@ export function PersonDrawer({
   onAdd,
   onFocusDescendants,
   onChanged,
+  maxUploadMb = 5,
   onToggleCollapse,
   collapsed,
   canCollapse,
@@ -165,8 +168,8 @@ export function PersonDrawer({
     const file = e.target.files?.[0];
     if (!file || !targetId) return;
     try {
-      // تصغير/تحويل في المتصفح؛ حد الخادم الافتراضي 5MB (MAX_UPLOAD_MB)
-      const prepared = await prepareImageForUpload(file, 5 * 1024 * 1024);
+      // تصغير/تحويل في المتصفح وفق حد الخادم (MAX_UPLOAD_MB)
+      const prepared = await prepareImageForUpload(file, maxUploadMb * 1024 * 1024);
       const form = new FormData();
       form.append("photo", prepared);
       await api.post(`/api/v1/people/${targetId}/photo`, form);

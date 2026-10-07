@@ -25,6 +25,23 @@ EFFECTIVE_INSTANCE="${INSTANCE_NAME:-family}"
 APP_IMAGE_VALUE="$(getenv APP_IMAGE)"
 APP_IMAGE_VALUE="${APP_IMAGE_VALUE:-family-tree-web:latest}"
 
+# هل نحن في وضع النسخ المتعددة (صورة مثبّتة مشتركة بين عائلات)؟
+is_instance_mode() { [ -f compose.instance.yaml ] && [ -n "${INSTANCE_NAME}" ]; }
+
+service_running() {
+  [ -n "$("${COMPOSE[@]}" ps -q --status running "$1" 2>/dev/null | head -n1)" ]
+}
+
+# نسخة احتياطية فورية: exec إن كانت الخدمة شغّالة، وإلا حاوية مؤقتة (--rm) بنفس البيئة
+backup_now() {
+  if service_running family-backup; then
+    "${COMPOSE[@]}" exec -T family-backup bash /usr/local/bin/backup.sh
+  else
+    echo "[backup] خدمة family-backup متوقفة — تشغيل نسخة عبر حاوية مؤقتة..."
+    "${COMPOSE[@]}" run --rm -T --no-deps --entrypoint bash family-backup /usr/local/bin/backup.sh
+  fi
+}
+
 # حالة صحة خدمة بدقة (healthy فقط؛ "unhealthy" لا تطابق)
 service_health() {
   local cid

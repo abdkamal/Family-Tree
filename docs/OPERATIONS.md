@@ -34,6 +34,17 @@ curl -s http://127.0.0.1:${APP_PORT:-8090}/api/health
 # {"status":"ok","db":true}   (الإصدار/commit/buildDate تظهر للمدير المسجَّل فقط)
 ```
 
+في وضع النسخ المتعددة لا يُنشَر منفذ على المضيف؛ افحص من داخل الحاوية أو عبر النطاق:
+
+```bash
+docker compose -p "${INSTANCE_NAME}-tree" --env-file .env -f compose.yaml -f compose.instance.yaml \
+  exec family-web wget -qO- http://127.0.0.1:3000/api/health
+curl -s https://<نطاق-العائلة>/api/health
+```
+
+حدود الذاكرة الافتراضية: الويب `1g` (`WEB_MEM_LIMIT`)، قاعدة البيانات `256m`، النسخ `256m`. استيراد/تصدير
+`.ftbackup` (حتى 100MB) وملفات Excel الكبيرة تُحمَّل في الذاكرة، فلا تخفض حد الويب دون اختبار.
+
 ## النسخ الاحتياطي
 
 ```bash

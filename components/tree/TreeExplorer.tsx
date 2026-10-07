@@ -232,6 +232,7 @@ function InnerTree() {
 
   const [exportingImage, setExportingImage] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
+  const [maxUploadMb, setMaxUploadMb] = useState(5);
 
   const layoutToken = useRef(0);
   const reloadSeq = useRef(0);
@@ -287,8 +288,8 @@ function InnerTree() {
   useEffect(() => {
     let cancelled = false;
     api
-      .get<{ cardColors?: Partial<CardColorConfig> | null; baseCountry?: string }>("/api/v1/settings")
-      .then((s) => { if (cancelled) return; const base=s.baseCountry || "فلسطين"; setCardColors(resolveCardColors(s.cardColors)); setBaseCountry(base); setFilters((f) => ({...f, baseCountry:base})); })
+      .get<{ cardColors?: Partial<CardColorConfig> | null; baseCountry?: string; maxUploadMb?: number }>("/api/v1/settings")
+      .then((s) => { if (cancelled) return; if (s.maxUploadMb) setMaxUploadMb(s.maxUploadMb); const base=s.baseCountry || "فلسطين"; setCardColors(resolveCardColors(s.cardColors)); setBaseCountry(base); setFilters((f) => ({...f, baseCountry:base})); })
       .catch(() => { if (!cancelled) toast.show("تعذّر تحميل إعدادات العرض (الألوان والدولة الأساسية)", "error"); });
     return () => { cancelled = true; };
   }, [reloadKey, toast]);
@@ -819,6 +820,7 @@ function InnerTree() {
           firstFit.current = false;
         }}
         onChanged={onChanged}
+        maxUploadMb={maxUploadMb}
         onToggleCollapse={onToggleCollapse}
         collapsed={selectedId ? collapsed.has(selectedId) : false}
         canCollapse={selectedId ? !!vis?.hasChildren.has(selectedId) : false}

@@ -1,5 +1,5 @@
 // تجهيز الصورة في المتصفح قبل الرفع: صور الجوال الكبيرة (12MP+) تتجاوز حد الخادم
-// وتُهدر بيانات الجوال. نصغّرها إلى 2048px كحد أقصى (JPEG 0.85) عند الحاجة فقط.
+// وتُهدر بيانات الجوال. نصغّرها إلى 2048px كحد أقصى عند الحاجة فقط.
 
 const MAX_SIDE = 2048;
 const REENCODE_ABOVE_BYTES = 2 * 1024 * 1024;
@@ -7,6 +7,10 @@ const MAX_INPUT_BYTES = 40 * 1024 * 1024;
 const ALLOWED = ["image/jpeg", "image/png", "image/webp"];
 
 export class ImagePrepError extends Error {}
+
+function toBlob(canvas: HTMLCanvasElement, type: string, quality?: number) {
+  return new Promise<Blob | null>((r) => canvas.toBlob(r, type, quality));
+}
 
 export async function prepareImageForUpload(file: File, maxUploadBytes: number): Promise<File> {
   if (file.size > MAX_INPUT_BYTES) {
@@ -16,7 +20,7 @@ export async function prepareImageForUpload(file: File, maxUploadBytes: number):
   const allowedType = ALLOWED.includes(file.type);
 
   // صورة صغيرة ومدعومة: نرفعها كما هي دون إعادة ترميز (تحفظ الشفافية والجودة)
-  if (allowedType && file.size <= REENCODE_ABOVE_BYTES) return file;
+  if (allowedType && file.size <= REENCODE_ABOVE_BYTES && file.size <= maxUploadBytes) return file;
 
   let bitmap: ImageBitmap;
   try {
@@ -37,12 +41,29 @@ export async function prepareImageForUpload(file: File, maxUploadBytes: number):
     const ctx = canvas.getContext("2d");
     if (!ctx) throw new ImagePrepError("تعذّر معالجة الصورة على هذا الجهاز.");
     ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, "image/jpeg", 0.85));
-    if (!blob) throw new ImagePrepError("تعذّر ضغط الصورة. اختر صورة أصغر.");
-    if (blob.size > maxUploadBytes) {
-      throw new ImagePrepError(`حجم الصورة بعد الضغط يتجاوز ${Math.floor(maxUploadBytes / 1048576)} ميغابايت.`);
+
+    const base = file.name.replace(/\.[^.]+$/, "");
+    const limit = Math.floor(maxUploadBytes / 1048576);
+    // PNG/WebP قد تحوي شفافية: نبقيها PNG (الخادم يحوّل إلى WebP) إن دخلت الحد، فلا تتحول الخلفية سوداء
+    if (file.type === "image/png" || file.type === "image/webp") {
+      const png = await toBlob(canvas, "image/png");
+      if (png && png.size <= maxUploadBytes) return new File([png], `${base}.png`, { type: "image/png" });
     }
-    return new File([blob], file.name.replace(/\.[^.]+$/, "") + ".jpg", { type: "image/jpeg" });
+    // JPEG: لا ألفا، لكن نملأ خلفية بيضاء أولًا كي لا تصير الشفافية المتبقية سوداء
+    const flat = document.createElement("canvas");
+    flat.width = canvas.width;
+    flat.height = canvas.height;
+    const fctx = flat.getContext("2d");
+    if (!fctx) throw new ImagePrepError("تعذّر معالجة الصورة على هذا الجهاز.");
+    fctx.fillStyle = "#ffffff";
+    fctx.fillRect(0, 0, flat.width, flat.height);
+    fctx.drawImage(canvas, 0, 0);
+    const jpg = await toBlob(flat, "image/jpeg", 0.85);
+    if (!jpg) throw new ImagePrepError("تعذّر ضغط الصورة. اختر صورة أصغر.");
+    if (jpg.size > maxUploadBytes) {
+      throw new ImagePrepError(`حجم الصورة بعد الضغط يتجاوز ${limit} ميغابايت.`);
+    }
+    return new File([jpg], `${base}.jpg`, { type: "image/jpeg" });
   } finally {
     bitmap.close();
   }

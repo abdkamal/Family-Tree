@@ -5,16 +5,34 @@ import { useReactFlow, getNodesBounds } from "@xyflow/react";
 import { toBlob, toSvg } from "html-to-image";
 import { Camera } from "lucide-react";
 import { Button } from "@/components/ui/Button";
+import { Modal } from "@/components/ui/Modal";
 
 const MAX_DIM = 16384;
 const PADDING = 60;
 // حد مساحة اللوحة (بكسل): iOS Safari يفشل بصمت فوق ~16 مليون بكسل
 const MAX_AREA_IOS = 16e6;
-const MAX_AREA_OTHER = 40e6;
+const MAX_AREA_MOBILE = 40e6;
+const MAX_AREA_DESKTOP = 100e6;
 
 function isIOS(): boolean {
   const ua = navigator.userAgent;
   return /iP(hone|ad|od)/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+}
+
+function maxCanvasArea(): number {
+  if (isIOS()) return MAX_AREA_IOS;
+  return window.matchMedia("(pointer: coarse)").matches ? MAX_AREA_MOBILE : MAX_AREA_DESKTOP;
+}
+
+/** يبني Blob من data:image/svg+xml (مرمَّز بالنسبة المئوية أو base64) دون fetch. */
+function svgBlobFromDataUrl(dataUrl: string): Blob {
+  const comma = dataUrl.indexOf(",");
+  const header = dataUrl.slice(0, comma);
+  const payload = dataUrl.slice(comma + 1);
+  const text = /;base64/i.test(header)
+    ? new TextDecoder().decode(Uint8Array.from(atob(payload), (c) => c.charCodeAt(0)))
+    : decodeURIComponent(payload);
+  return new Blob([text], { type: "image/svg+xml" });
 }
 
 function filterExportHidden(node: HTMLElement): boolean {
@@ -35,10 +53,23 @@ export function ExportImageButton({
 
   useEffect(() => () => { if (revokeTimer.current) clearTimeout(revokeTimer.current); }, []);
 
-  /** يسلّم الملف للمستخدم: مشاركة النظام على الجوال إن أمكن، وإلا تنزيل عبر Blob URL. */
+  const [choiceOpen, setChoiceOpen] = useState(false);
+  const resolver = useRef<((v: "png" | "svg" | null) => void) | null>(null);
+  function askFormat(): Promise<"png" | "svg" | null> {
+    setChoiceOpen(true);
+    return new Promise((resolve) => { resolver.current = resolve; });
+  }
+  function answer(v: "png" | "svg" | null) {
+    setChoiceOpen(false);
+    resolver.current?.(v);
+    resolver.current = null;
+  }
+
+  /** يسلّم الملف: مشاركة النظام على الأجهزة اللمسية فقط (سطح المكتب يُنزَّل مباشرة)، وإلا Blob URL. */
   async function deliver(blob: Blob, filename: string) {
     const file = new File([blob], filename, { type: blob.type });
-    if (navigator.canShare?.({ files: [file] })) {
+    const coarse = window.matchMedia("(pointer: coarse)").matches;
+    if (coarse && navigator.canShare?.({ files: [file] })) {
       try {
         await navigator.share({ files: [file], title: filename });
         return;
@@ -67,7 +98,7 @@ export function ExportImageButton({
       const naturalW = bounds.width + PADDING * 2;
       const naturalH = bounds.height + PADDING * 2;
 
-      const maxArea = isIOS() ? MAX_AREA_IOS : MAX_AREA_OTHER;
+      const maxArea = maxCanvasArea();
       // الدقة: حتى 3x للطباعة، لكن لا نتجاوز بُعد اللوحة ولا مساحتها القصوى (بلا حدّ أدنى)
       const pixelRatio = Math.min(
         3,
@@ -75,11 +106,13 @@ export function ExportImageButton({
         MAX_DIM / naturalH,
         Math.sqrt(maxArea / (naturalW * naturalH)),
       );
-      const useSvg =
-        pixelRatio < 0.5 &&
-        window.confirm(
-          "الشجرة كبيرة جدًا فستكون صورة PNG منخفضة الدقة. هل تريد حفظها بصيغة SVG (متجهة وواضحة عند التكبير)؟\n\nموافق = SVG، إلغاء = PNG منخفضة الدقة.",
-        );
+      // الشجرة الكبيرة: ثلاثة خيارات صريحة (PNG منخفضة الدقة / SVG / إلغاء يوقف التصدير)
+      let useSvg = false;
+      if (pixelRatio < 0.5) {
+        const choice = await askFormat();
+        if (choice === null) return;
+        useSvg = choice === "svg";
+      }
 
       const el = document.querySelector<HTMLElement>(".react-flow__viewport");
       if (!el) throw new Error("لم يُعثر على عنصر الشجرة");
@@ -120,8 +153,8 @@ export function ExportImageButton({
 
       if (useSvg) {
         const dataUrl = await toSvg(el, options);
-        const svg = await (await fetch(dataUrl)).blob();
-        await deliver(svg, `شجرة-العائلة-${day}.svg`);
+        // لا fetch على data: URL (يمنعه CSP connect-src 'self')؛ نبني Blob من الحمولة مباشرة
+        await deliver(svgBlobFromDataUrl(dataUrl), `شجرة-العائلة-${day}.svg`);
         return;
       }
 
@@ -138,15 +171,27 @@ export function ExportImageButton({
   }
 
   return (
-    <Button
-      size="sm"
-      variant="secondary"
-      disabled={busy}
-      onClick={() => void exportImage()}
-      title="حفظ صورة الشجرة بدقة عالية للطباعة"
-    >
-      <Camera className={`h-4 w-4 ${busy ? "animate-pulse" : ""}`} />
-      {busy ? "جارٍ التصدير…" : "حفظ صورة"}
-    </Button>
+    <>
+      <Button
+        size="sm"
+        variant="secondary"
+        disabled={busy}
+        onClick={() => void exportImage()}
+        title="حفظ صورة الشجرة بدقة عالية للطباعة"
+      >
+        <Camera className={`h-4 w-4 ${busy ? "animate-pulse" : ""}`} />
+        {busy ? "جارٍ التصدير…" : "حفظ صورة"}
+      </Button>
+      <Modal open={choiceOpen} onClose={() => answer(null)} title="الشجرة كبيرة جدًا">
+        <p className="mb-4 text-sm text-[var(--text-muted)]">
+          صورة PNG بهذا الحجم ستكون منخفضة الدقة على هذا الجهاز. اختر صيغة الحفظ:
+        </p>
+        <div className="grid gap-2">
+          <Button className="h-11" onClick={() => answer("svg")}>SVG — متجهة وواضحة عند التكبير</Button>
+          <Button className="h-11" variant="secondary" onClick={() => answer("png")}>PNG منخفضة الدقة</Button>
+          <Button className="h-11" variant="ghost" onClick={() => answer(null)}>إلغاء</Button>
+        </div>
+      </Modal>
+    </>
   );
 }

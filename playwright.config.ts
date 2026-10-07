@@ -28,11 +28,16 @@ export default defineConfig({
       testMatch: /mobile(-journeys)?\.spec\.ts/,
       use: { ...devices["Pixel 7"] },
     },
-    {
-      // WebKit: يحتاج `npx playwright install webkit`
-      name: "mobile-iphone-se",
-      testMatch: /mobile(-journeys)?\.spec\.ts/,
-      use: { ...devices["iPhone SE"] },
-    },
+    // WebKit (iPhone SE) اختياري: صورة Dockerfile.playwright لا تثبّته. للتشغيل:
+    //   npx playwright install webkit && E2E_WEBKIT=1 npx playwright test --project=mobile-iphone-se
+    ...(process.env.E2E_WEBKIT === "1"
+      ? [
+          {
+            name: "mobile-iphone-se",
+            testMatch: /mobile(-journeys)?\.spec\.ts/,
+            use: { ...devices["iPhone SE"] },
+          },
+        ]
+      : []),
   ],
 });

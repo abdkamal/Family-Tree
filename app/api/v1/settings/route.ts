@@ -24,6 +24,8 @@ function serialize(s: {
       (s.cardColors as Partial<CardColorConfig> | null) ?? null,
     ),
     version: APP_VERSION,
+    // حد رفع الصورة بالميغابايت (MAX_UPLOAD_MB) ليضغط المتصفح وفقه لا وفق رقم ثابت
+    maxUploadMb: Number(process.env.MAX_UPLOAD_MB || 5),
   };
 }
 

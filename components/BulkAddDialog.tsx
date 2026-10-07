@@ -294,7 +294,7 @@ export function BulkAddDialog({ anchor, onClose, onDone }: Props) {
                 type="button"
                 onClick={() => removeRow(r.id)}
                 aria-label="حذف الصف"
-                className="mb-0.5 rounded-lg p-3text-[var(--text-muted)] hover:bg-red-50 hover:text-red-600"
+                className="mb-0.5 rounded-lg p-3 text-[var(--text-muted)] hover:bg-red-50 hover:text-red-600"
               >
                 <Trash2 className="h-4 w-4" />
               </button>

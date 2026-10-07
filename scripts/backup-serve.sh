@@ -14,7 +14,7 @@ set -- ${SSH_ORIGINAL_COMMAND:-}
 
 case "${1:-}" in
   list)
-    find "${DIR}" -maxdepth 1 -type f -name 'family-tree-*.tar.gz' -printf '%f\n' | grep -E "${NAME_RE}" | sort
+    find "${DIR}" -maxdepth 1 -type f -name 'family-tree-*.tar.gz' -printf '%f\n' | { grep -E "${NAME_RE}" || true; } | sort
     ;;
   get)
     name="${2:-}"

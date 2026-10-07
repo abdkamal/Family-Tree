@@ -325,6 +325,8 @@ async function tool(page: Page, name: string) {
 }
 
 async function seedFamily(page: Page): Promise<Seed> {
+  // fetch النسبي يفشل على about:blank، وكعكات الجلسة لا تُرسل قبل أول انتقال.
+  await page.goto("/");
   return page.evaluate(async () => {
     async function api(path: string, method: string, body?: unknown) {
       const init: RequestInit = { method, credentials: "same-origin" };

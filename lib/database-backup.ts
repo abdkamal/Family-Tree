@@ -10,7 +10,7 @@ import { BACKUP_MODELS, BACKUP_SCHEMA, backupModels, backupHash, decodeSnapshot,
 function backupsDir() {
   return path.join(storageRoot(), "backups");
 }
-const BACKUP_NAME = /^database-(?:export|before-import)-[0-9T-]+-[0-9a-f-]{36}\.ftbackup$/;
+const BACKUP_NAME = /^database-(?:export|before-import|before-repair)-[0-9T-]+-[0-9a-f-]{36}\.ftbackup$/;
 const operation = globalThis as typeof globalThis & { familyDatabaseBackupBusy?: boolean };
 type Delegate = { findMany(): Promise<Record<string, unknown>[]>; deleteMany(): Promise<unknown>; createMany(args: {data: Record<string, unknown>[]}): Promise<unknown> };
 function table(tx: Prisma.TransactionClient, name: BackupModel): Delegate {
@@ -46,7 +46,7 @@ async function capture(): Promise<DatabaseSnapshot> {
   }, {isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: 120_000});
 }
 
-async function saveSnapshot(kind: "export" | "before-import") {
+async function saveSnapshot(kind: "export" | "before-import" | "before-repair") {
   const snapshot = await capture();
   const bytes = encodeSnapshot(snapshot);
   const name = `database-${kind}-${new Date().toISOString().slice(0, 19).replace(/:/g, "-")}-${randomUUID()}.ftbackup`;
@@ -58,12 +58,17 @@ async function saveSnapshot(kind: "export" | "before-import") {
 }
 export function exportDatabase() { return exclusive(() => saveSnapshot("export")); }
 
+/** نسخة أمان قبل إصلاح صحة البيانات. الاسم يظهر للمدير قبل اعتبار الإصلاح مكتملًا. */
+export function createRepairSafetyBackup() {
+  return exclusive(() => saveSnapshot("before-repair"));
+}
+
 export async function listDatabaseBackups() {
   await fs.mkdir(backupsDir(), {recursive: true});
   const names = (await fs.readdir(backupsDir())).filter((n) => BACKUP_NAME.test(n));
   const items = await Promise.all(names.map(async (name) => {
     const stat = await fs.stat(path.join(backupsDir(), name));
-    return {name, bytes: stat.size, createdAt: stat.mtime.toISOString(), safetyCopy: name.startsWith("database-before-import-")};
+    return {name, bytes: stat.size, createdAt: stat.mtime.toISOString(), safetyCopy: name.startsWith("database-before-")};
   }));
   return items.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { LogOut, Menu, TreePine, Archive, Settings, Table2, Cake, ClipboardList } from "lucide-react";
+import { LogOut, Menu, TreePine, Archive, Settings, Table2, Cake, ClipboardList, HeartPulse } from "lucide-react";
 import { useUser } from "@/components/UserProvider";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { api } from "@/lib/client-api";
@@ -21,6 +21,7 @@ export function AppHeader({
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const [pendingForms, setPendingForms] = useState(0);
+  const [healthErrors, setHealthErrors] = useState(0);
   const isAdmin = user.role === "ADMIN";
   const isDevelopment = process.env.NEXT_PUBLIC_APP_MODE === "development";
 
@@ -39,11 +40,19 @@ export function AppHeader({
       .catch(() => {});
   }, [isAdmin, pathname]);
 
+  useEffect(() => {
+    if (!isAdmin) return;
+    api.get<{ errors: number }>("/api/v1/data-health?counts=1")
+      .then((res) => setHealthErrors(res.errors))
+      .catch(() => {});
+  }, [isAdmin, pathname]);
+
   const links = [
     { href: "/", label: "الشجرة", icon: TreePine, show: true, badge: 0 },
     { href: "/birthdays", label: "أعياد الميلاد", icon: Cake, show: true, badge: 0 },
     { href: "/archive", label: "الأرشيف", icon: Archive, show: isAdmin, badge: 0 },
     { href: "/data", label: "إدارة البيانات", icon: Table2, show: isAdmin, badge: 0 },
+    { href: "/data-health", label: "صحة البيانات", icon: HeartPulse, show: isAdmin, badge: healthErrors },
     { href: "/form-requests", label: "طلبات التحديث", icon: ClipboardList, show: isAdmin, badge: pendingForms },
     { href: "/settings", label: "الإعدادات", icon: Settings, show: true, badge: 0 },
   ].filter((l) => l.show);

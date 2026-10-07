@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { getCurrentUser } from "@/lib/session";
 import { APP_VERSION, APP_MODE, BUILD_COMMIT, BUILD_DATE } from "@/lib/version";
+import { getDataIntegrityCounts } from "@/lib/data-health-service";
 
 export const dynamic = "force-dynamic";
 
@@ -26,7 +27,7 @@ export async function GET() {
     // بلا جلسة صالحة: الحالة فقط
   }
   return NextResponse.json(
-    { status: db ? "ok" : "degraded", db, ...details },
+    { status: db ? "ok" : "degraded", db, ...details, dataIntegrity: getDataIntegrityCounts() },
     { status: db ? 200 : 503 },
   );
 }

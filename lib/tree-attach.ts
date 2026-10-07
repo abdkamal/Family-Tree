@@ -32,6 +32,40 @@ export function isReachableInMap(
   return false;
 }
 
+/**
+ * نفس isReachableInMap لكل المعرّفات، مع تذكّر النتيجة.
+ * سلسلة طولها آلاف لا تُعاد من الجذر عند كل شخص.
+ */
+export function reachabilityMap(
+  ids: Iterable<string>,
+  get: (id: string) => TreePosition | undefined,
+  rootPersonId: string | null = null,
+): Map<string, boolean> {
+  const memo = new Map<string, boolean>();
+  const visiting = new Set<string>();
+
+  function walk(id: string): boolean {
+    const cached = memo.get(id);
+    if (cached !== undefined) return cached;
+    if (visiting.has(id)) return false;
+    visiting.add(id);
+    const person = get(id);
+    let result = false;
+    if (person && !person.isArchived && (person.isBranchRoot || id === rootPersonId)) {
+      result = true;
+    } else if (person && !person.isArchived && person.treeParentId) {
+      result = walk(person.treeParentId);
+    }
+    visiting.delete(id);
+    memo.set(id, result);
+    return result;
+  }
+
+  const out = new Map<string, boolean>();
+  for (const id of ids) out.set(id, walk(id));
+  return out;
+}
+
 /** هل الشخص مرئي في الشجرة؟ المؤرشف غير مرئي، والجذر الأساسي (AppSettings) مرئي. */
 export async function isReachableInTree(db: Db, personId: string): Promise<boolean> {
   const settings = await db.appSettings.findUnique({

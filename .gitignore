@@ -38,6 +38,9 @@ tsconfig.tsbuildinfo
 *.log
 npm-debug.log*
 
+# local scratch (contains real-looking personal data)
+/verify_specific_id.mjs
+
 # os / editor
 .DS_Store
 Thumbs.db

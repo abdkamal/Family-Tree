@@ -156,7 +156,10 @@ export async function addParent(
 
 /** فك فرع: يجعل الشخص جذر فرع مستقل (بلا أب شجري) دون حذف ذريته. */
 export async function detachBranch(personId: string) {
-  return prisma.$transaction((tx) => detachToBranchRoot(tx, personId));
+  return prisma.$transaction(async (tx) => {
+    await detachToBranchRoot(tx, personId);
+    return getPerson(tx, personId);
+  });
 }
 
 /** إضافة طفل (موجود) لوالد. يمكن ضبطه كأب شجري للطفل. */

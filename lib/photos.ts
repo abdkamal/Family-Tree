@@ -7,6 +7,9 @@ import path from "path";
 
 const MAX_MB = Number(process.env.MAX_UPLOAD_MB || 5);
 const MAX_BYTES = MAX_MB * 1024 * 1024;
+/** حد جسم الطلب (الصورة + هامش multipart). */
+export const MAX_UPLOAD_REQUEST_BYTES = MAX_BYTES + 512 * 1024;
+const MAX_INPUT_PIXELS = 40e6;
 
 // توقيعات الملفات المسموحة (magic bytes)
 function detectType(buf: Buffer): "jpeg" | "png" | "webp" | null {
@@ -51,7 +54,8 @@ export async function saveUpload(file: File): Promise<string> {
   await ensureStorage();
   const photoId = randomUUID();
 
-  const image = sharp(buf, { failOn: "error" }).rotate();
+  // سقف البكسلات يمنع قنابل فك الضغط (صورة صغيرة الحجم هائلة الأبعاد)
+  const image = sharp(buf, { failOn: "error", limitInputPixels: MAX_INPUT_PIXELS }).rotate();
   await image
     .clone()
     .resize(1024, 1024, { fit: "inside", withoutEnlargement: true })

@@ -226,7 +226,12 @@ export async function templateBuffer() {
 const personLabel = (p: { fullName: string; birthDate: string | null; place?: string | null }) =>
   [p.fullName, p.birthDate?.slice(0, 4), p.place].filter(Boolean).join(" — ");
 
+/** الحد الأقصى لحجم ملف الاستيراد (xlsx مضغوط؛ يمنع قنابل الضغط الكبيرة). */
+export const MAX_IMPORT_BYTES = 10 * 1024 * 1024;
+const MAX_IMPORT_ROWS = 5000;
+
 export async function parseImport(file: File) {
+  if (file.size > MAX_IMPORT_BYTES) throw new AppError("حجم الملف أكبر من 10 ميغابايت", 413);
   const wb = new ExcelJS.Workbook();
   const buf = Buffer.from(await file.arrayBuffer());
   if (file.name.toLowerCase().endsWith(".csv")) await wb.csv.read(Readable.from(buf) as never);
@@ -247,6 +252,9 @@ export async function parseImport(file: File) {
     return { headers, unknown, missing, rows: [] as ImportRow[], templateVersion: TEMPLATE_VERSION, fileTemplateVersion };
   }
 
+  if (ws.rowCount > MAX_IMPORT_ROWS + 1) {
+    throw new AppError(`الحد الأقصى ${MAX_IMPORT_ROWS} صف في الملف الواحد`, 413);
+  }
   const rows: ImportRow[] = [];
   ws.eachRow((row, num) => {
     if (num === 1) return;
@@ -453,7 +461,7 @@ export async function approveImport(adminId: string, filename: string, items: Ap
       try {
         if (p.item.existingId) {
           const old = await tx.person.findUnique({ where: { id: p.item.existingId } });
-          if (!old) { errors.push({ row: rowNo, message: "الشخص المستهدف لم يعد موجودًا" }); continue; }
+          if (!old || old.isArchived) { errors.push({ row: rowNo, message: "الشخص المستهدف لم يعد موجودًا" }); continue; }
           await updatePerson(old.id, mergeApproved(old, p.input, p.item.row, p.item.approvedFields ?? {}), tx);
           updated++;
           childByItem.set(p.item, old.id);

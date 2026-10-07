@@ -94,6 +94,8 @@ export async function getPersonDetails(
 ): Promise<PersonDetails> {
   const p = await prisma.person.findUnique({ where: { id } });
   if (!p) throw new AppError("الشخص غير موجود", 404);
+  // المؤرشفون للمدير فقط
+  if (p.isArchived && role !== "ADMIN") throw new AppError("الشخص غير موجود", 404);
 
   // الآباء
   const parentLinks = await prisma.parentChild.findMany({

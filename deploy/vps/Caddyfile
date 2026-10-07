@@ -6,6 +6,21 @@
 	header Strict-Transport-Security "max-age=31536000"
 
 	# Caddy يضبط X-Forwarded-For/Proto بقيم موثوقة (يتجاهل ما يرسله العميل)،
-	# فيعمل حدّ محاولات الدخول لكل IP ويُفعَّل الكوكي الآمن (Secure) تلقائيًا.
-	reverse_proxy family-web:3000
+	# فيعمل حدّ محاولات الدخول لكل IP (مع TRUST_PROXY=1) ويُفعَّل الكوكي الآمن تلقائيًا.
+
+	# النسخ الاحتياطية الكاملة (حتى 100MB في التطبيق) تحتاج حدًّا أكبر
+	handle /api/v1/database/* {
+		request_body {
+			max_size 110MB
+		}
+		reverse_proxy family-web:3000
+	}
+
+	# بقية الطلبات: صور وملفات استيراد وJSON — 10MB تكفي ويمنع الأجسام الضخمة
+	handle {
+		request_body {
+			max_size 10MB
+		}
+		reverse_proxy family-web:3000
+	}
 }

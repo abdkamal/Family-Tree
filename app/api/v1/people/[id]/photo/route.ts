@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
-import { handle, ok, fail, requireAdmin } from "@/lib/api";
+import { handle, ok, fail, requireAdmin, assertBodySize } from "@/lib/api";
 import { prisma } from "@/lib/db";
-import { saveUpload, deletePhoto } from "@/lib/photos";
+import { saveUpload, deletePhoto, MAX_UPLOAD_REQUEST_BYTES } from "@/lib/photos";
 import { recordAudit } from "@/lib/audit";
 
 type Params = { params: Promise<{ id: string }> };
@@ -13,6 +13,7 @@ export async function POST(req: NextRequest, { params }: Params) {
     const person = await prisma.person.findUnique({ where: { id } });
     if (!person) return fail("الشخص غير موجود", 404);
 
+    assertBodySize(req, MAX_UPLOAD_REQUEST_BYTES);
     const form = await req.formData();
     const file = form.get("photo");
     if (!(file instanceof File)) return fail("لم يتم إرسال صورة", 400);

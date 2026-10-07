@@ -1,6 +1,6 @@
 import { prisma } from "./db";
 import { AppError } from "./api";
-import { hashPassword, destroyAllSessionsForUser } from "./auth";
+import { hashPassword, destroyAllSessionsForUser, createSession } from "./auth";
 
 export async function listUsers() {
   return prisma.user.findMany({
@@ -67,17 +67,6 @@ export async function updateUser(
       throw new AppError("لا يمكنك إنزال رتبة حسابك", 400);
   }
 
-  // لا تُعطّل آخر مدير نشط
-  if (data.isActive === false || data.role === "VIEWER") {
-    if (target.role === "ADMIN") {
-      const activeAdmins = await prisma.user.count({
-        where: { role: "ADMIN", isActive: true },
-      });
-      if (activeAdmins <= 1)
-        throw new AppError("لا يمكن تعطيل/إنزال آخر مدير نشط", 400);
-    }
-  }
-
   const update: Record<string, unknown> = {};
   if (data.role) update.role = data.role;
   if (data.isActive !== undefined) update.isActive = data.isActive;
@@ -88,11 +77,26 @@ export async function updateUser(
     update.lockedUntil = null;
   }
 
-  const result = await prisma.user.update({
-    where: { id: targetId },
-    data: update,
-    select: { id: true, username: true, role: true, isActive: true },
-  });
+  // فحص "آخر مدير نشط" والتحديث في معاملة واحدة مسلسلة (يمنع سباق تعطيل مديرين معًا)
+  const result = await prisma.$transaction(
+    async (tx) => {
+      if (data.isActive === false || data.role === "VIEWER") {
+        if (target.role === "ADMIN") {
+          const activeAdmins = await tx.user.count({
+            where: { role: "ADMIN", isActive: true },
+          });
+          if (activeAdmins <= 1)
+            throw new AppError("لا يمكن تعطيل/إنزال آخر مدير نشط", 400);
+        }
+      }
+      return tx.user.update({
+        where: { id: targetId },
+        data: update,
+        select: { id: true, username: true, role: true, isActive: true },
+      });
+    },
+    { isolationLevel: "Serializable" },
+  );
 
   // عند تعطيل المستخدم أو تغيير كلمته، أبطل جلساته
   if (data.isActive === false || data.newPassword) {
@@ -101,13 +105,19 @@ export async function updateUser(
   return result;
 }
 
+/**
+ * يغيّر كلمة مرور المستخدم، يبطل كل جلساته (بما فيها جلسات سرقها مهاجم)،
+ * ويصفّر عدّاد القفل، ثم يُصدر جلسة جديدة لهذا الجهاز ويعيد رمزها.
+ */
 export async function changeOwnPassword(
   userId: string,
   newPassword: string,
-) {
+): Promise<string> {
   const passwordHash = await hashPassword(newPassword);
   await prisma.user.update({
     where: { id: userId },
-    data: { passwordHash, mustChangePassword: false },
+    data: { passwordHash, mustChangePassword: false, failedAttempts: 0, lockedUntil: null },
   });
+  await destroyAllSessionsForUser(userId);
+  return createSession(userId);
 }

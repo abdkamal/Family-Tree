@@ -11,6 +11,14 @@ export function fail(message: string, status = 400, extra?: unknown) {
   return NextResponse.json({ error: message, details: extra }, { status });
 }
 
+/** رمز خطأ Prisma المعروف (P2002 تكرار، P2025 غير موجود) دون استيراد العميل هنا. */
+function prismaErrorCode(err: unknown): string | null {
+  const e = err as { name?: string; code?: unknown } | null;
+  return e?.name === "PrismaClientKnownRequestError" && typeof e.code === "string"
+    ? e.code
+    : null;
+}
+
 /** يلفّ معالجًا ويحوّل الأخطاء إلى استجابات عربية آمنة بلا تسريب تفاصيل. */
 export async function handle(
   fn: () => Promise<NextResponse>,
@@ -25,9 +33,20 @@ export async function handle(
     if (err instanceof AppError) {
       return fail(err.message, err.status);
     }
+    const code = prismaErrorCode(err);
+    if (code === "P2002") return fail("القيمة مكرّرة ومستخدمة بالفعل", 409);
+    if (code === "P2025") return fail("العنصر المطلوب غير موجود", 404);
     // خطأ غير متوقّع: سجّل تقنيًا بلا بيانات حساسة
     console.error("[api] unhandled error:", (err as Error)?.message);
     return fail("حدث خطأ غير متوقّع. حاول مجددًا.", 500);
+  }
+}
+
+/** فحص مبكر لـ Content-Length قبل قراءة الجسم (الوكيل Caddy يفرض حدًّا مماثلًا). */
+export function assertBodySize(req: Request, maxBytes: number) {
+  const len = Number(req.headers.get("content-length"));
+  if (Number.isFinite(len) && len > maxBytes) {
+    throw new AppError("حجم الطلب أكبر من الحد المسموح", 413);
   }
 }
 

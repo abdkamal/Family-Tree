@@ -94,9 +94,9 @@ export async function attemptLogin(
   password: string,
 ): Promise<
   | { ok: true; token: string; user: SessionUser }
-  | { ok: false; reason: "invalid" | "locked" | "disabled" }
+  | { ok: false; reason: "invalid" | "locked" | "disabled"; userId?: string; lockedNow?: boolean }
 > {
-  const user = await prisma.user.findUnique({ where: { username } });
+  let user = await prisma.user.findUnique({ where: { username } });
   // ثابت الوقت نسبيًا: نتحقّق دائمًا مقابل هاش وهمي عند غياب المستخدم.
   const dummy =
     "$argon2id$v=19$m=19456,t=2,p=1$c29tZXNhbHRzb21lc2FsdA$Zm9vYmFyZm9vYmFyZm9vYmFyZm9vYmFyZm9vYmFy";
@@ -106,24 +106,47 @@ export async function attemptLogin(
   }
   if (!user.isActive) {
     await verifyPassword(dummy, password);
-    return { ok: false, reason: "disabled" };
+    return { ok: false, reason: "disabled", userId: user.id };
+  }
+  // انتهى القفل: صفّر العدّاد حتى لا يبقى الحساب على حافة القفل للأبد
+  if (user.lockedUntil && user.lockedUntil.getTime() <= Date.now()) {
+    await prisma.user.updateMany({
+      where: { id: user.id, lockedUntil: { lte: new Date() } },
+      data: { failedAttempts: 0, lockedUntil: null },
+    });
+    user = { ...user, failedAttempts: 0, lockedUntil: null };
   }
   if (user.lockedUntil && user.lockedUntil.getTime() > Date.now()) {
-    return { ok: false, reason: "locked" };
+    // نفس كلفة الزمن كي لا يكشف الرد الأسرع وجود الحساب/قفله
+    await verifyPassword(dummy, password);
+    return { ok: false, reason: "locked", userId: user.id };
   }
 
   const valid = await verifyPassword(user.passwordHash, password);
   if (!valid) {
-    const failed = user.failedAttempts + 1;
-    await prisma.user.update({
+    // زيادة ذرّية في قاعدة البيانات: المحاولات المتوازية لا تُفقَد
+    const updated = await prisma.user.update({
       where: { id: user.id },
-      data: {
-        failedAttempts: failed,
-        lockedUntil:
-          failed >= MAX_FAILED ? new Date(Date.now() + LOCK_MS) : null,
-      },
+      data: { failedAttempts: { increment: 1 } },
+      select: { failedAttempts: true },
     });
-    return { ok: false, reason: failed >= MAX_FAILED ? "locked" : "invalid" };
+    let lockedNow = false;
+    if (updated.failedAttempts >= MAX_FAILED) {
+      const res = await prisma.user.updateMany({
+        where: {
+          id: user.id,
+          OR: [{ lockedUntil: null }, { lockedUntil: { lte: new Date() } }],
+        },
+        data: { lockedUntil: new Date(Date.now() + LOCK_MS) },
+      });
+      lockedNow = res.count > 0;
+    }
+    return {
+      ok: false,
+      reason: updated.failedAttempts >= MAX_FAILED ? "locked" : "invalid",
+      userId: user.id,
+      lockedNow,
+    };
   }
 
   // نجاح: صفّر العدّاد

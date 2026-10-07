@@ -8,6 +8,7 @@ import { parseDateOnly } from "./people";
 import { educationLabel, matchingEducationLevels, type EducationLevelValue } from "./education";
 import type { Prisma } from "@prisma/client";
 import { compactArabicSearch } from "./arabic";
+import { csvCell } from "./csv";
 
 export interface ExportFilters {
   query?: string;
@@ -325,10 +326,7 @@ export async function generateXlsx(
 }
 
 export function generateCsv(rows: Row[], columns: string[]): Buffer {
-  const esc = (v: string | number) => {
-    const s = String(v ?? "");
-    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-  };
+  const esc = csvCell;
   const lines: string[] = [];
   lines.push(columns.map((k) => esc(COLUMN_LABELS[k] ?? k)).join(","));
   for (const row of rows) {

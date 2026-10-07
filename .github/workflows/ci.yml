@@ -1,0 +1,213 @@
+# تكامل مستمر: فحوص، قاعدة اختبار، بناء، متصفح، وأسرار.
+# WebKit يبقى خارج التشغيل إلا مع E2E_WEBKIT=1 (غير مفعّل هنا).
+name: CI
+
+on:
+  push:
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx prisma generate
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+
+  integration:
+    name: integration
+    needs: checks
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-bookworm
+        env:
+          POSTGRES_USER: familytree
+          POSTGRES_PASSWORD: ci_test_only
+          POSTGRES_DB: familytree_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U familytree -d familytree_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://familytree:ci_test_only@localhost:5432/familytree_test?schema=public
+      RUN_DB_TESTS: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx prisma generate
+      - run: npx prisma migrate deploy
+      - name: integration tests
+        run: npx vitest run --config vitest.integration.config.ts --reporter=default --reporter=json --outputFile.json=ci-integration.json
+      - name: fail if any integration file was skipped
+        run: node scripts/ci/assert-no-skipped-files.mjs ci-integration.json
+
+  build:
+    name: build
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx prisma generate
+      - run: npm run build
+      - uses: docker/setup-buildx-action@v3
+        with:
+          driver: docker-container
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: false
+          build-args: APP_BUILD_COMMIT=${{ github.sha }}
+          cache-from: type=gha,scope=family-tree-web
+          cache-to: type=gha,scope=family-tree-web,mode=max
+
+  e2e:
+    name: e2e
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    services:
+      postgres:
+        image: postgres:17-bookworm
+        env:
+          POSTGRES_USER: familytree
+          POSTGRES_PASSWORD: ci_test_only
+          POSTGRES_DB: familytree_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U familytree -d familytree_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://familytree:ci_test_only@localhost:5432/familytree_test?schema=public
+      NEXT_TELEMETRY_DISABLED: "1"
+      SESSION_SECRET: ci-session-secret-not-used-for-signing-0123456789abcdef
+      ADMIN_USERNAME: admin
+      ADMIN_FORCE_CHANGE: "false"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx prisma generate
+      - run: npx prisma migrate deploy
+      - name: admin password
+        id: admin
+        run: |
+          pw=$(openssl rand -hex 16)
+          echo "::add-mask::$pw"
+          echo "password=$pw" >> "$GITHUB_OUTPUT"
+      - name: seed admin
+        env:
+          ADMIN_INITIAL_PASSWORD: ${{ steps.admin.outputs.password }}
+        run: npm run seed
+      - name: install chromium
+        run: npx playwright install --with-deps chromium
+      - name: build, start, desktop and mobile
+        env:
+          E2E_BASE_URL: http://127.0.0.1:3100
+          E2E_ADMIN_USER: admin
+          E2E_ADMIN_PASS: ${{ steps.admin.outputs.password }}
+        run: |
+          npm run build
+          mkdir -p storage/uploads
+          npx next start -H 127.0.0.1 -p 3100 > web.log 2>&1 &
+          ok=0
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:3100/api/health >/dev/null; then
+              ok=1
+              break
+            fi
+            sleep 2
+          done
+          if [ "$ok" != 1 ]; then
+            tail -80 web.log || true
+            exit 1
+          fi
+          npx playwright test --project=desktop --project=mobile
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-report
+          path: playwright-report
+          retention-days: 7
+
+  security:
+    name: security
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: npm audit
+        continue-on-error: true
+        run: npm audit --audit=true --omit=dev --audit-level=high
+      - name: gitleaks
+        run: docker run --rm -v "${{ github.workspace }}:/repo" -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/repo zricethezav/gitleaks:latest detect --source=/repo --redact --verbose
+
+  image:
+    name: image
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+        with:
+          driver: docker-container
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          build-args: APP_BUILD_COMMIT=${{ github.sha }}
+          tags: ghcr.io/abdkamal/family-tree-web:${{ github.ref_name }}
+          cache-from: type=gha,scope=family-tree-web
+          cache-to: type=gha,scope=family-tree-web,mode=max

@@ -1,10 +1,16 @@
 # شجرة العائلة 🌳
 
+[![CI](https://github.com/abdkamal/Family-Tree/actions/workflows/ci.yml/badge.svg)](https://github.com/abdkamal/Family-Tree/actions/workflows/ci.yml)
+
 تطبيق ويب عربي بسيط وحديث لإدارة وعرض شجرة عائلة تفاعلية. الفكرة: أدخل الجد
 الأكبر، ثم اضغط **+** لإضافة الأبناء، وتستمر الشجرة بالتفرّع. بلا مصطلحات
 أنساب معقّدة — واجهة عربية بشرية فقط.
 
 > Docker-first: لا يلزم تثبيت Node.js أو PostgreSQL على المضيف. كل شيء داخل حاويات.
+
+## CI
+
+GitHub Actions يشغّل عند كل دفع وطلب دمج: فحص الأنواع والوحدة، اختبارات PostgreSQL، بناء Next وصورة الإنتاج (بلا نشر)، ثم Playwright لسطح المكتب وPixel 7. WebKit يبقى اختياريًا. فحص الاعتماديات ظاهر وغير حاجز، وفحص الأسرار يحجب التشغيل. وسم `v*` ينشر `ghcr.io/abdkamal/family-tree-web:<tag>`.
 
 ---
 

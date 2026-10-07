@@ -3,6 +3,8 @@
 export interface RateLimiter {
   /** يسجّل محاولة؛ يعيد true إذا تجاوز المفتاح الحد داخل النافذة. */
   hit(key: string, now?: number): boolean;
+  /** يمسح مفتاحًا (نجاح التحقق يعيد العدّ). */
+  reset(key: string): void;
   size(): number;
 }
 
@@ -36,6 +38,9 @@ export function createRateLimiter(opts: {
       }
       rec.count += 1;
       return rec.count > max;
+    },
+    reset(key) {
+      records.delete(key);
     },
     size: () => records.size,
   };

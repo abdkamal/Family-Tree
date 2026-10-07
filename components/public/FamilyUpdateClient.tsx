@@ -241,7 +241,7 @@ export function FamilyUpdateClient({
   function relativeDiff(card: RelativeCard) {
     const draft = relatives[card.id];
     if (!draft) return { changes: {}, before: {} };
-    const base: Record<string, unknown> = { ...card.prefill, phone: null, whatsapp: null, nationalId: null };
+    const base: Record<string, unknown> = { ...card.prefill, phone: null, whatsapp: null, nationalId: null, birthDate: null, motherName: null };
     return diffFields(base, draft, RELATIVE_FIELDS);
   }
 
@@ -436,7 +436,7 @@ export function FamilyUpdateClient({
                 </p>
                 <button type="button" className="mt-2 min-h-11 text-sm font-medium text-brand-700" onClick={() => {
                   setOpenRelative(openRelative === card.id ? null : card.id);
-                  setRelatives((prev) => prev[card.id] ? prev : { ...prev, [card.id]: { ...card.prefill, phone: "", whatsapp: "", nationalId: "" } });
+                  setRelatives((prev) => prev[card.id] ? prev : { ...prev, [card.id]: { ...card.prefill, phone: "", whatsapp: "", nationalId: "", birthDate: "", motherName: "" } });
                 }}>
                   اقتراح تعديل
                 </button>

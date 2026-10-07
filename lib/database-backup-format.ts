@@ -19,37 +19,72 @@ export const backupModels = BACKUP_MODELS.map((name) => {
   if (!model) throw new Error(`Missing backup model ${name}`);
   return { ...model, fields: model.fields.filter((f) => f.kind !== "object") };
 });
-export const BACKUP_SCHEMA = createHash("sha256").update(JSON.stringify({
-  models: backupModels.map((m) => ({ name: m.name, fields: m.fields.map((f) => [f.name, f.type, f.kind, f.isRequired, f.isList]) })),
-  enums: Prisma.dmmf.datamodel.enums.map((e) => [e.name, e.values.map((v) => v.name)]),
-})).digest("hex");
+type FingerprintField = { name: string; type: string; kind: string; isRequired: boolean; isList: boolean };
+type FingerprintModel = { name: string; fields: FingerprintField[] };
 
-const tableSchemas = Object.fromEntries(backupModels.map((model) => {
-  const shape: Record<string, z.ZodTypeAny> = {};
-  for (const field of model.fields) {
-    let schema: z.ZodTypeAny;
-    if (field.kind === "enum") {
-      const values = Prisma.dmmf.datamodel.enums.find((e) => e.name === field.type)!.values.map((v) => v.name);
-      schema = z.enum(values as [string, ...string[]]);
-    } else if (field.type === "String") schema = z.string();
-    else if (field.type === "Boolean") schema = z.boolean();
-    else if (field.type === "Int") schema = z.number().int();
-    else if (field.type === "Float") schema = z.number().finite();
-    else if (field.type === "DateTime") schema = z.string().datetime({ offset: true });
-    else if (field.type === "Json") schema = z.unknown();
-    else throw new Error(`Unsupported backup type ${field.type}`);
-    shape[field.name] = field.isRequired ? schema : schema.nullable();
-  }
-  return [model.name, z.array(z.object(shape).strict().refine((row) => model.fields.every((f) => Object.hasOwn(row, f.name)))).max(100_000)];
-}));
-const envelope = z.object({
+/** بصمة المخطط من النماذج ومن التعدادات التي تستخدمها فقط. */
+function fingerprint(models: FingerprintModel[]) {
+  const used = new Set(models.flatMap((m) => m.fields.filter((f) => f.kind === "enum").map((f) => f.type)));
+  const enums = Prisma.dmmf.datamodel.enums
+    .filter((e) => used.has(e.name))
+    .map((e) => [e.name, e.values.map((v) => v.name)]);
+  return createHash("sha256").update(JSON.stringify({
+    models: models.map((m) => ({ name: m.name, fields: m.fields.map((f) => [f.name, f.type, f.kind, f.isRequired, f.isList]) })),
+    enums,
+  })).digest("hex");
+}
+
+function toFingerprint(models: { name: string; fields: FingerprintField[] }[]): FingerprintModel[] {
+  return models.map((m) => ({
+    name: m.name,
+    fields: m.fields.map((f) => ({ name: f.name, type: f.type, kind: f.kind, isRequired: f.isRequired, isList: f.isList })),
+  }));
+}
+
+export const BACKUP_SCHEMA = fingerprint(toFingerprint(backupModels));
+
+const FORM_SETTINGS_FIELDS = new Set(["publicFormEnabled", "publicFormMessage"]);
+/** مخطط النسخ الصادرة قبل ترحيل نموذج العائلة: بلا EditRequest وبلا حقلي النموذج في الإعدادات. */
+export const previousBackupModels = backupModels
+  .filter((m) => m.name !== "EditRequest")
+  .map((m) => m.name === "AppSettings"
+    ? { ...m, fields: m.fields.filter((f) => !FORM_SETTINGS_FIELDS.has(f.name)) }
+    : m);
+
+/** بصمات معروفة لنسخ أقدم ما زالت تُستعاد. */
+export const ACCEPTED_PREVIOUS_SCHEMAS = [fingerprint(toFingerprint(previousBackupModels))];
+
+function tablesFor(models: { name: string; fields: FingerprintField[] }[]) {
+  return Object.fromEntries(models.map((model) => {
+    const shape: Record<string, z.ZodTypeAny> = {};
+    for (const field of model.fields) {
+      let schema: z.ZodTypeAny;
+      if (field.kind === "enum") {
+        const values = Prisma.dmmf.datamodel.enums.find((e) => e.name === field.type)!.values.map((v) => v.name);
+        schema = z.enum(values as [string, ...string[]]);
+      } else if (field.type === "String") schema = z.string();
+      else if (field.type === "Boolean") schema = z.boolean();
+      else if (field.type === "Int") schema = z.number().int();
+      else if (field.type === "Float") schema = z.number().finite();
+      else if (field.type === "DateTime") schema = z.string().datetime({ offset: true });
+      else if (field.type === "Json") schema = z.unknown();
+      else throw new Error(`Unsupported backup type ${field.type}`);
+      shape[field.name] = field.isRequired ? schema : schema.nullable();
+    }
+    return [model.name, z.array(z.object(shape).strict().refine((row) => model.fields.every((f) => Object.hasOwn(row, f.name)))).max(100_000)];
+  }));
+}
+const tableSchemas = tablesFor(backupModels);
+const legacyTableSchemas = tablesFor(previousBackupModels);
+const photoSchema = z.array(z.object({ name: z.string().regex(PHOTO_NAME), base64: z.string() }).strict()).max(100_000);
+const looseEnvelope = z.object({
   format: z.literal("family-tree-backup"),
   formatVersion: z.literal(1),
-  schema: z.literal(BACKUP_SCHEMA),
+  schema: z.string(),
   createdAt: z.string().datetime(),
   appVersion: z.string().max(100),
-  data: z.object(tableSchemas).strict(),
-  photos: z.array(z.object({ name: z.string().regex(PHOTO_NAME), base64: z.string() }).strict()).max(100_000),
+  data: z.unknown(),
+  photos: photoSchema,
 }).strict();
 export interface DatabaseSnapshot {
   format: "family-tree-backup";
@@ -63,10 +98,45 @@ export interface DatabaseSnapshot {
 
 export function backupHash(bytes: Buffer) { return createHash("sha256").update(bytes).digest("hex"); }
 
+const SNAPSHOT_ERROR = "ملف النسخة غير صالح أو لا يطابق بنية هذا الإصدار. استخدم ملف .ftbackup صادرًا من نفس إصدار النظام.";
+
+function upgradeLegacyData(data: Record<string, Record<string, unknown>[]>): BackupRows {
+  const rows = data as unknown as BackupRows;
+  return {
+    ...rows,
+    AppSettings: rows.AppSettings.map((row) => ({
+      ...row,
+      publicFormEnabled: false,
+      publicFormMessage: null,
+    })),
+    EditRequest: [],
+  };
+}
+
 export function validateSnapshot(input: unknown): DatabaseSnapshot {
-  const result = envelope.safeParse(input);
-  if (!result.success) throw new DatabaseBackupError("ملف النسخة غير صالح أو لا يطابق بنية هذا الإصدار. استخدم ملف .ftbackup صادرًا من نفس إصدار النظام.", 422);
-  const value = result.data as unknown as DatabaseSnapshot;
+  const loose = looseEnvelope.safeParse(input);
+  if (!loose.success) throw new DatabaseBackupError(SNAPSHOT_ERROR, 422);
+  let data: BackupRows;
+  if (loose.data.schema === BACKUP_SCHEMA) {
+    const parsed = z.object(tableSchemas).strict().safeParse(loose.data.data);
+    if (!parsed.success) throw new DatabaseBackupError(SNAPSHOT_ERROR, 422);
+    data = parsed.data as BackupRows;
+  } else if ((ACCEPTED_PREVIOUS_SCHEMAS as readonly string[]).includes(loose.data.schema)) {
+    const parsed = z.object(legacyTableSchemas).strict().safeParse(loose.data.data);
+    if (!parsed.success) throw new DatabaseBackupError(SNAPSHOT_ERROR, 422);
+    data = upgradeLegacyData(parsed.data as Record<string, Record<string, unknown>[]>);
+  } else {
+    throw new DatabaseBackupError(SNAPSHOT_ERROR, 422);
+  }
+  const value: DatabaseSnapshot = {
+    format: "family-tree-backup",
+    formatVersion: 1,
+    schema: BACKUP_SCHEMA,
+    createdAt: loose.data.createdAt,
+    appVersion: loose.data.appVersion,
+    data,
+    photos: loose.data.photos,
+  };
   const people = new Set(value.data.Person.map((r) => r.id));
   const users = new Set(value.data.User.map((r) => r.id));
   for (const name of BACKUP_MODELS) {

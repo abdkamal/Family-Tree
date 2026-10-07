@@ -31,6 +31,7 @@ cd /opt/family-tree
 التشغيل العادي لا يطبق migrations. عند تعديل `prisma/schema.prisma` شغّل أولًا
 `npx prisma generate` داخل `family-dev`، وطبّق فقط migration رسمية وآمنة بعد
 مراجعتها. لا تستخدم `prisma db push` أو `migrate reset` على هذه القاعدة.
+أسماء مجلدات `prisma/migrations` تُطبَّق بالترتيب المعجمي، فيجب أن يبقى اسم المجلد الجديد بعد اسم المجلد السابق.
 
 ## متى نعيد البناء؟
 

@@ -36,7 +36,7 @@ const locationPart = z
   .nullable()
   .transform((v) => (v && v.trim().length > 0 ? v.trim() : null));
 
-export const personCreateSchema = z
+export const personFieldsSchema = z
   .object({
     firstName: z
       .string()
@@ -121,7 +121,9 @@ export const personCreateSchema = z
       .optional()
       .nullable()
       .transform((v) => (v && v.length > 0 ? v : null)),
-  })
+  });
+
+export const personCreateSchema = personFieldsSchema
   .refine(
     (d) =>
       !(d.birthDate && d.deathDate) ||

@@ -103,8 +103,11 @@ export async function readPendingPhoto(photoId: string): Promise<Buffer | null> 
   }
 }
 
-/** ينقل الصورة المعلّقة إلى مجلد الصور المعتمدة ويعيد معرّفًا جديدًا. */
-export async function promotePendingPhoto(photoId: string): Promise<string> {
+/**
+ * ينقل الصورة المعلّقة إلى مجلد الصور المعتمدة ويعيد معرّفًا جديدًا.
+ * ملف مفقود يعني «الصورة لم تعد متاحة» (null) لا خطأ خادم.
+ */
+export async function promotePendingPhoto(photoId: string): Promise<string | null> {
   if (!/^[0-9a-f-]{36}$/i.test(photoId)) {
     throw new AppError("الصورة المرفقة غير صالحة", 400);
   }
@@ -114,7 +117,12 @@ export async function promotePendingPhoto(photoId: string): Promise<string> {
   }
   await ensureStorage();
   const destId = randomUUID();
-  await fs.copyFile(source, photoFilePath(destId, false));
+  try {
+    await fs.copyFile(source, photoFilePath(destId, false));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw error;
+  }
   await fs.copyFile(pendingPhotoPath(photoId, true), photoFilePath(destId, true)).catch(() => {});
   return destId;
 }
@@ -125,8 +133,8 @@ export async function deletePendingPhoto(photoId: string) {
   await fs.rm(pendingPhotoPath(photoId, true)).catch(() => {});
 }
 
-/** يحذف ملفات الانتظار الأقدم من المدة المعطاة. */
-export async function cleanupOldPendingPhotos(maxAgeMs: number) {
+/** يحذف ملفات الانتظار الأقدم من المدة، ويتخطى ما زال مربوطًا بطلب معلّق. */
+export async function cleanupOldPendingPhotos(maxAgeMs: number, keepIds?: ReadonlySet<string>) {
   let names: string[] = [];
   try {
     names = await fs.readdir(pendingDir());
@@ -135,6 +143,8 @@ export async function cleanupOldPendingPhotos(maxAgeMs: number) {
   }
   const now = Date.now();
   for (const name of names) {
+    const id = name.replace(/_thumb\.webp$/i, "").replace(/\.webp$/i, "");
+    if (keepIds?.has(id)) continue;
     const file = path.join(pendingDir(), name);
     const stat = await fs.stat(file).catch(() => null);
     if (stat && now - stat.mtimeMs > maxAgeMs) await fs.rm(file).catch(() => {});

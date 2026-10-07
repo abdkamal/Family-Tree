@@ -247,6 +247,8 @@ model PublicFormSession {
   createdAt      DateTime @default(now())
   ipHash         String?
   pendingPhotoId String?
+  // عدد مرات رفع الصورة في هذه الجلسة (سقف يمنع الإغراق).
+  photoUploads   Int      @default(0)
 
   person Person @relation(fields: [personId], references: [id], onDelete: Cascade)
 

@@ -231,7 +231,15 @@ export function FormRequestsClient() {
                   <Input id="reviewNote" className="min-h-11" value={note} onChange={(e) => setNote(e.target.value)} />
                 </div>
                 <div className="flex flex-col gap-2 sm:flex-row">
-                  <Button className="min-h-11 flex-1" loading={busy} onClick={() => void review({ action: "approve", note: note || null })}>اعتماد الكل</Button>
+                  <Button className="min-h-11 flex-1" loading={busy} onClick={() => void review(detail.hasPhoto ? {
+                    action: "approve",
+                    note: note || null,
+                    selfFields: detail.self.map((f) => f.field),
+                    relatives: detail.relatives.map((rel) => ({ personId: rel.personId, fields: rel.fields.map((f) => f.field) })),
+                    newChildIndexes: detail.newChildren.map((_, i) => i),
+                    newSpouseIndexes: detail.newSpouses.map((_, i) => i),
+                    photo: true,
+                  } : { action: "approve", note: note || null })}>اعتماد الكل</Button>
                   <Button variant="secondary" className="min-h-11 flex-1" loading={busy} onClick={() => void review(selectionBody())}>اعتماد المحدد</Button>
                   <Button variant="danger" className="min-h-11 flex-1" loading={busy} onClick={() => void review({ action: "reject", note: note || null })}>رفض</Button>
                 </div>

@@ -9,7 +9,7 @@ export async function POST(req: NextRequest) {
       assertBodySize(req, 256 * 1024);
       const session = await personIdFromFormToken(readFormToken(req));
       const body = await req.json().catch(() => null);
-      const result = await submitEditRequest(session.personId, body, formClientIp(req.headers), session.pendingPhotoId);
+      const result = await submitEditRequest(session.personId, body, formClientIp(req.headers), session.pendingPhotoId, session.id);
       const res = ok(result, { status: 201 });
       return clearFormCookie(res);
     } catch (error) {

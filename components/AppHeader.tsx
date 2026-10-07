@@ -33,7 +33,7 @@ export function AppHeader({
   }
 
   useEffect(() => {
-    if (!isAdmin) return;
+    if (!isAdmin || (pathname !== "/settings" && pathname !== "/form-requests")) return;
     api.get<{ pending: number }>("/api/v1/form-requests/summary")
       .then((res) => setPendingForms(res.pending))
       .catch(() => {});

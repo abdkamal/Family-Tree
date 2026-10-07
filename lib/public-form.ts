@@ -21,7 +21,8 @@ import {
   cleanupOldPendingPhotos,
   promotePendingPhoto,
 } from "./photos";
-import { genderSchema, lifeStatusSchema, personCreateSchema } from "./validation";
+import { deriveChildNameDefaults, normalizeNamePart } from "./names";
+import { genderSchema, lifeStatusSchema, personCreateSchema, personFieldsSchema } from "./validation";
 import {
   FIELD_LABELS,
   RELATIVE_FIELDS,
@@ -38,7 +39,57 @@ export const FORM_SESSION_MS = 30 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MAX_NEW_RELATIVES = 20;
 const MAX_PENDING_PER_DAY = 5;
+const MAX_SESSION_PHOTOS = 10;
+const VERIFY_MIN_MS = 200;
+const DUMMY_PERSON_ID = "00000000-0000-0000-0000-000000000000";
 const GENERIC = VERIFY_ERROR;
+const PHOTO_MISSING = "الصورة المرفقة لم تعد متاحة";
+
+const selfPatchSchema = personFieldsSchema.pick({
+  firstName: true,
+  fatherName: true,
+  grandfatherName: true,
+  familyName: true,
+  motherName: true,
+  birthDate: true,
+  lifeStatus: true,
+  deathDate: true,
+  phone: true,
+  whatsapp: true,
+  country: true,
+  districtRegion: true,
+  governorate: true,
+  city: true,
+  neighborhood: true,
+  educationLevel: true,
+  universitySpecialization: true,
+  skills: true,
+  hobbies: true,
+}).partial();
+
+const relativePatchSchema = personFieldsSchema.pick({
+  firstName: true,
+  fatherName: true,
+  grandfatherName: true,
+  familyName: true,
+  motherName: true,
+  birthDate: true,
+  lifeStatus: true,
+  deathDate: true,
+  phone: true,
+  whatsapp: true,
+  country: true,
+  districtRegion: true,
+  governorate: true,
+  city: true,
+  neighborhood: true,
+  residence: true,
+  educationLevel: true,
+  universitySpecialization: true,
+  skills: true,
+  hobbies: true,
+  nationalId: true,
+}).partial();
 
 const dateOnly = z
   .string()
@@ -111,13 +162,22 @@ interface StoredPayload {
   newSpouses?: SubmitInput["newSpouses"];
 }
 
-let ipLimiter = createRateLimiter({ windowMs: 15 * 60 * 1000, max: 10 });
-const idFailures = new Map<string, { count: number; lockedUntil: number }>();
+const IP_WINDOW_MS = 15 * 60 * 1000;
+const ID_WINDOW_MS = 30 * 60 * 1000;
+let ipLimiter = createRateLimiter({ windowMs: IP_WINDOW_MS, max: 10, maxKeys: 20_000 });
+let idLimiter = createRateLimiter({ windowMs: ID_WINDOW_MS, max: 5, maxKeys: 20_000 });
+// عند غياب عنوان العميل (TRUST_PROXY غير مفعّل) يشترك الجميع في دلو واحد محدود.
+let localLimiter = createRateLimiter({ windowMs: IP_WINDOW_MS, max: 30, maxKeys: 4 });
+let ipAudit = createRateLimiter({ windowMs: IP_WINDOW_MS, max: 1, maxKeys: 20_000 });
+let idAudit = createRateLimiter({ windowMs: ID_WINDOW_MS, max: 1, maxKeys: 20_000 });
 let lastCleanup = 0;
 
 export function resetPublicFormLimits() {
-  ipLimiter = createRateLimiter({ windowMs: 15 * 60 * 1000, max: 10 });
-  idFailures.clear();
+  ipLimiter = createRateLimiter({ windowMs: IP_WINDOW_MS, max: 10, maxKeys: 20_000 });
+  idLimiter = createRateLimiter({ windowMs: ID_WINDOW_MS, max: 5, maxKeys: 20_000 });
+  localLimiter = createRateLimiter({ windowMs: IP_WINDOW_MS, max: 30, maxKeys: 4 });
+  ipAudit = createRateLimiter({ windowMs: IP_WINDOW_MS, max: 1, maxKeys: 20_000 });
+  idAudit = createRateLimiter({ windowMs: ID_WINDOW_MS, max: 1, maxKeys: 20_000 });
   lastCleanup = 0;
 }
 
@@ -125,34 +185,14 @@ function sha(value: string) {
   return createHash("sha256").update(value).digest("hex");
 }
 
-function idLocked(key: string, now = Date.now()) {
-  const rec = idFailures.get(key);
-  if (!rec?.lockedUntil) return false;
-  if (rec.lockedUntil <= now) {
-    idFailures.delete(key);
-    return false;
-  }
-  return true;
+/** true فقط عند أول مرة يتجاوز فيها المفتاح الحد داخل النافذة. */
+function justLocked(audit: ReturnType<typeof createRateLimiter>, key: string) {
+  return !audit.hit(key);
 }
 
-/** يعيد true عند بدء قفل جديد (المحاولة الخامسة). */
-function recordIdFailure(key: string, now = Date.now()) {
-  const rec = idFailures.get(key) ?? { count: 0, lockedUntil: 0 };
-  if (rec.lockedUntil > now) return false;
-  rec.count += 1;
-  rec.lockedUntil = 0;
-  let locked = false;
-  if (rec.count >= 5) {
-    rec.lockedUntil = now + 30 * 60 * 1000;
-    rec.count = 0;
-    locked = true;
-  }
-  idFailures.set(key, rec);
-  return locked;
-}
-
-function clearIdFailure(key: string) {
-  idFailures.delete(key);
+async function padVerify(started: number) {
+  const wait = VERIFY_MIN_MS - (Date.now() - started);
+  if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
 }
 
 export async function assertFormOpen() {
@@ -168,10 +208,23 @@ async function cleanupPublicForm() {
   if (now - lastCleanup < 10 * 60 * 1000) return;
   lastCleanup = now;
   const old = new Date(now - 30 * DAY_MS);
+  const [pendingPhotos, sessionPhotos] = await Promise.all([
+    prisma.editRequest.findMany({
+      where: { status: "PENDING", photoUploadId: { not: null } },
+      select: { photoUploadId: true },
+    }),
+    prisma.publicFormSession.findMany({
+      where: { pendingPhotoId: { not: null } },
+      select: { pendingPhotoId: true },
+    }),
+  ]);
+  const keep = new Set<string>();
+  for (const row of pendingPhotos) if (row.photoUploadId) keep.add(row.photoUploadId);
+  for (const row of sessionPhotos) if (row.pendingPhotoId) keep.add(row.pendingPhotoId);
   await prisma.publicFormSession.deleteMany({
     where: { OR: [{ expiresAt: { lt: new Date(now) } }, { createdAt: { lt: old } }] },
   });
-  await cleanupOldPendingPhotos(30 * DAY_MS);
+  await cleanupOldPendingPhotos(30 * DAY_MS, keep);
 }
 
 async function auditLock(kind: "id" | "ip", nationalId: string) {
@@ -198,42 +251,47 @@ async function linkedMotherFirstName(personId: string, db: Db = prisma) {
 }
 
 export async function verifyIdentity(raw: unknown, ip: string) {
-  await assertFormOpen();
-  await cleanupPublicForm();
-  const parsed = verifySchema.safeParse(raw);
-  if (!parsed.success) throw new AppError(GENERIC, 401);
+  const started = Date.now();
+  try {
+    await assertFormOpen();
+    await cleanupPublicForm();
+    const parsed = verifySchema.safeParse(raw);
+    const nationalId = parsed.success ? (normalizeNationalId(parsed.data.nationalId) ?? "") : "";
+    const idKey = sha(nationalId || "none");
+    // نفس الاستعلامات سواء وُجد السجل أم لا، حتى لا يُستنتج الوجود من الزمن.
+    const person = await prisma.person.findFirst({
+      where: { nationalId: nationalId || "__none__", isArchived: false },
+    });
+    const linked = await linkedMotherFirstName(person?.id ?? DUMMY_PERSON_ID);
+    if (!parsed.success) throw new AppError(GENERIC, 401);
 
-  const nationalId = normalizeNationalId(parsed.data.nationalId) ?? "";
-  const idKey = sha(nationalId);
-  const limitedByIp = ip !== "local" && ipLimiter.hit(ip);
-  const limitedById = idLocked(idKey);
-  if (limitedByIp || limitedById) {
-    if (limitedById) await auditLock("id", nationalId);
-    if (limitedByIp) await auditLock("ip", nationalId);
-    throw new AppError(GENERIC, 401);
+    const limitedByIp = ip === "local" ? localLimiter.hit("global") : ipLimiter.hit(ip);
+    const limitedById = idLimiter.hit(idKey);
+    if (limitedByIp || limitedById) {
+      if (limitedById && justLocked(idAudit, idKey)) await auditLock("id", nationalId);
+      if (limitedByIp && justLocked(ipAudit, ip === "local" ? "local" : ip)) await auditLock("ip", nationalId);
+      throw new AppError(GENERIC, 401);
+    }
+
+    const idOk = nationalIdsEqual(nationalId, person?.nationalId ?? "");
+    const birthOk = !!person?.birthDate && toISODate(person.birthDate) === parsed.data.birthDate;
+    const motherOk = motherNameMatches(parsed.data.motherName, person?.motherName, linked);
+    const eligible = !!person && !!person.nationalId && !!person.birthDate && !!(person.motherName || linked);
+    if (!person || !idOk || !birthOk || !motherOk || !eligible) {
+      throw new AppError(GENERIC, 401);
+    }
+
+    idLimiter.reset(idKey);
+    idAudit.reset(idKey);
+    const token = generateSessionToken();
+    const expiresAt = new Date(Date.now() + FORM_SESSION_MS);
+    await prisma.publicFormSession.create({
+      data: { tokenHash: hashSessionToken(token), personId: person.id, expiresAt, ipHash: sha(ip) },
+    });
+    return { token, expiresAt, view: await loadFormView(person.id) };
+  } finally {
+    await padVerify(started);
   }
-
-  const person = await prisma.person.findFirst({
-    where: { nationalId: nationalId || "__none__", isArchived: false },
-  });
-  const linked = person ? await linkedMotherFirstName(person.id) : null;
-  // نُجري المقارنة دائمًا حتى لا يختلف زمن الاستجابة عند غياب السجل.
-  const idOk = nationalIdsEqual(nationalId, person?.nationalId ?? "");
-  const birthOk = !!person?.birthDate && toISODate(person.birthDate) === parsed.data.birthDate;
-  const motherOk = motherNameMatches(parsed.data.motherName, person?.motherName, linked);
-  const eligible = !!person && !!person.nationalId && !!person.birthDate && !!(person.motherName || linked);
-  if (!person || !idOk || !birthOk || !motherOk || !eligible) {
-    if (recordIdFailure(idKey)) await auditLock("id", nationalId);
-    throw new AppError(GENERIC, 401);
-  }
-
-  clearIdFailure(idKey);
-  const token = generateSessionToken();
-  const expiresAt = new Date(Date.now() + FORM_SESSION_MS);
-  await prisma.publicFormSession.create({
-    data: { tokenHash: hashSessionToken(token), personId: person.id, expiresAt, ipHash: sha(ip) },
-  });
-  return { token, expiresAt, view: await loadFormView(person.id) };
 }
 
 export async function personIdFromFormToken(token: string | undefined) {
@@ -275,13 +333,12 @@ function relativeCard(person: Person) {
     nationalIdMasked: maskSensitive(person.nationalId),
     phoneMasked: maskSensitive(person.phone),
     nationalIdEmpty: !person.nationalId,
+    // تاريخ الميلاد الكامل واسم الأم سرّان للتحقق: لا يُرسلان. التعديل يُكتب دون رؤية القيمة.
     prefill: {
       firstName: person.firstName,
       fatherName: person.fatherName,
       grandfatherName: person.grandfatherName,
       familyName: person.familyName,
-      motherName: person.motherName,
-      birthDate: birth,
       lifeStatus: person.lifeStatus,
       deathDate: toISODate(person.deathDate),
       country: person.country,
@@ -351,16 +408,54 @@ async function assertOwnRelative(db: Db, subjectId: string, relativeId: string) 
   throw new AppError("لا يمكن تعديل شخص خارج أسرتك", 403);
 }
 
-export async function submitEditRequest(personId: string, raw: unknown, ip: string, pendingPhotoId: string | null) {
+function parsePatch(
+  schema: { parse(value: unknown): Record<string, unknown> },
+  proposed: Record<string, unknown>,
+  allowed: readonly string[],
+  current: Record<string, unknown>,
+) {
+  const sent: Record<string, unknown> = {};
+  for (const key of allowed) {
+    if (!Object.prototype.hasOwnProperty.call(proposed, key)) continue;
+    sent[key] = proposed[key] === "" ? null : proposed[key];
+  }
+  const parsed = schema.parse(sent);
+  const out: Record<string, unknown> = {};
+  for (const key of Object.keys(sent)) out[key] = parsed[key];
+  const birth = "birthDate" in out ? out.birthDate : current.birthDate;
+  const death = "deathDate" in out ? out.deathDate : current.deathDate;
+  if (typeof birth === "string" && typeof death === "string" && death < birth) {
+    throw new AppError("تاريخ الوفاة لا يمكن أن يسبق تاريخ الميلاد", 422);
+  }
+  return out;
+}
+
+export async function submitEditRequest(
+  personId: string,
+  raw: unknown,
+  ip: string,
+  pendingPhotoId: string | null,
+  sessionId?: string | null,
+) {
   await assertFormOpen();
   const input = publicSubmitSchema.parse(raw);
   const added = (input.newChildren?.length ?? 0) + (input.newSpouses?.length ?? 0);
   if (added > MAX_NEW_RELATIVES) throw new AppError("الحد الأقصى عشرون قريبًا جديدًا في الطلب", 422);
+  const seenRelatives = new Set<string>();
+  for (const edit of input.relativesEdits ?? []) {
+    if (seenRelatives.has(edit.personId)) throw new AppError("تكرار تعديل القريب في الطلب نفسه", 422);
+    seenRelatives.add(edit.personId);
+  }
 
   const person = await prisma.person.findUnique({ where: { id: personId } });
   if (!person || person.isArchived) throw new AppError("انتهت جلسة النموذج. أعد التحقق.", 401);
+  const personCurrent = currentMap(person);
 
-  const selfDiff = diffFields(currentMap(person), input.self ?? {}, SELF_FIELDS);
+  const selfDiff = diffFields(
+    personCurrent,
+    parsePatch(selfPatchSchema, input.self ?? {}, SELF_FIELDS, personCurrent),
+    SELF_FIELDS,
+  );
   const relativesEdits: StoredPayload["relativesEdits"] = [];
   for (const edit of input.relativesEdits ?? []) {
     await assertOwnRelative(prisma, personId, edit.personId);
@@ -368,7 +463,12 @@ export async function submitEditRequest(personId: string, raw: unknown, ip: stri
     if (!relative || relative.isArchived) throw new AppError("القريب غير موجود", 404);
     const proposed = { ...edit.changes };
     if (relative.nationalId) delete proposed.nationalId;
-    const diff = diffFields(currentMap(relative), proposed, RELATIVE_FIELDS);
+    const relativeCurrent = currentMap(relative);
+    const diff = diffFields(
+      relativeCurrent,
+      parsePatch(relativePatchSchema, proposed, RELATIVE_FIELDS, relativeCurrent),
+      RELATIVE_FIELDS,
+    );
     if (Object.keys(diff.changes).length) {
       relativesEdits.push({ personId: edit.personId, ...diff });
     }
@@ -413,20 +513,24 @@ export async function submitEditRequest(personId: string, raw: unknown, ip: stri
   }
 
   const today = await getAppToday();
-  const pendingToday = await prisma.editRequest.count({
-    where: { personId, status: "PENDING", submittedAt: { gte: today } },
-  });
-  if (pendingToday >= MAX_PENDING_PER_DAY) {
-    throw new AppError("لديك طلبات قيد المراجعة كثيرة اليوم. انتظر مراجعتها أو حاول غدًا.", 429);
-  }
-
-  const created = await prisma.editRequest.create({
-    data: {
-      personId,
-      payload: payload as unknown as Prisma.InputJsonValue,
-      photoUploadId,
-      ipHash: sha(ip),
-    },
+  const created = await prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT id FROM "Person" WHERE id = ${personId}::uuid FOR UPDATE`;
+    const pendingToday = await tx.editRequest.count({
+      where: { personId, status: "PENDING", submittedAt: { gte: today } },
+    });
+    if (pendingToday >= MAX_PENDING_PER_DAY) {
+      throw new AppError("لديك طلبات قيد المراجعة كثيرة اليوم. انتظر مراجعتها أو حاول غدًا.", 429);
+    }
+    const row = await tx.editRequest.create({
+      data: {
+        personId,
+        payload: payload as unknown as Prisma.InputJsonValue,
+        photoUploadId,
+        ipHash: sha(ip),
+      },
+    });
+    if (sessionId) await tx.publicFormSession.delete({ where: { id: sessionId } });
+    return row;
   });
   return { id: created.id, reference: referenceOf(created.id) };
 }
@@ -442,24 +546,27 @@ function asPayload(value: Prisma.JsonValue): StoredPayload {
 
 export async function formAdminSummary() {
   await cleanupPublicForm();
-  const [pending, approved, rejected, partial, people] = await Promise.all([
+  const [pending, approved, rejected, partial, ineligible] = await Promise.all([
     prisma.editRequest.count({ where: { status: "PENDING" } }),
     prisma.editRequest.count({ where: { status: "APPROVED" } }),
     prisma.editRequest.count({ where: { status: "REJECTED" } }),
     prisma.editRequest.count({ where: { status: "PARTIAL" } }),
-    prisma.person.findMany({
-      where: { isArchived: false },
-      select: {
-        nationalId: true,
-        birthDate: true,
-        motherName: true,
-        asChildLinks: { where: { parentRole: "MOTHER" }, select: { id: true }, take: 1 },
+    prisma.person.count({
+      where: {
+        isArchived: false,
+        OR: [
+          { nationalId: null },
+          { birthDate: null },
+          {
+            AND: [
+              { OR: [{ motherName: null }, { motherName: "" }] },
+              { asChildLinks: { none: { parentRole: "MOTHER" } } },
+            ],
+          },
+        ],
       },
     }),
   ]);
-  const ineligible = people.filter(
-    (p) => !p.nationalId || !p.birthDate || (!p.motherName && p.asChildLinks.length === 0),
-  ).length;
   const settings = await getSettings();
   return {
     pending,
@@ -561,6 +668,23 @@ function selectedOrAll<T>(explicit: T[] | undefined, all: T[]): T[] {
   return explicit ?? all;
 }
 
+function inheritedChildNames(
+  subject: { gender: string; firstName: string | null; fatherName: string | null; familyName: string | null },
+  other: { gender: string; firstName: string | null; fatherName: string | null; familyName: string | null } | null,
+) {
+  const father = subject.gender === "MALE" ? subject : other?.gender === "MALE" ? other : null;
+  const mother = subject.gender === "FEMALE" ? subject : other?.gender === "FEMALE" ? other : null;
+  const shared = father
+    ? deriveChildNameDefaults(father)
+    : { fatherName: null, grandfatherName: null, familyName: normalizeNamePart(subject.familyName) };
+  return {
+    fatherName: shared.fatherName,
+    grandfatherName: shared.grandfatherName,
+    familyName: shared.familyName,
+    motherName: mother ? normalizeNamePart(mother.firstName) : null,
+  };
+}
+
 export async function reviewEditRequest(id: string, reviewerUserId: string, raw: unknown) {
   const decision = reviewSchema.parse(raw);
   const row = await prisma.editRequest.findUnique({ where: { id }, include: { person: true } });
@@ -570,9 +694,12 @@ export async function reviewEditRequest(id: string, reviewerUserId: string, raw:
   const note = decision.note?.trim() || null;
 
   if (decision.action === "reject") {
-    await prisma.editRequest.update({
-      where: { id },
-      data: { status: "REJECTED", reviewedAt: new Date(), reviewerUserId, reviewNote: note },
+    await prisma.$transaction(async (tx) => {
+      const claimed = await tx.editRequest.updateMany({
+        where: { id, status: "PENDING" },
+        data: { status: "REJECTED", reviewedAt: new Date(), reviewerUserId, reviewNote: note },
+      });
+      if (claimed.count !== 1) throw new AppError("هذا الطلب رُوجع مسبقًا", 409);
     });
     if (row.photoUploadId) await deletePendingPhoto(row.photoUploadId);
     await recordAudit({
@@ -608,12 +735,20 @@ export async function reviewEditRequest(id: string, reviewerUserId: string, raw:
     explicit ? decision.newSpouseIndexes ?? [] : undefined,
     (payload.newSpouses ?? []).map((_, i) => i),
   ).filter((i) => i < (payload.newSpouses?.length ?? 0));
-  const takePhoto = explicit ? !!decision.photo : !!row.photoUploadId;
+  // الصورة تُعتمد فقط إذا طلب المراجع ذلك صراحةً ووُجد مرفق.
+  const wantPhoto = !!decision.photo && !!row.photoUploadId;
 
   const total =
-    selfKeys.length + relativePlan.reduce((n, r) => n + r.fields.length, 0) + childIndexes.length + spouseIndexes.length + (takePhoto ? 1 : 0);
+    selfKeys.length + relativePlan.reduce((n, r) => n + r.fields.length, 0) + childIndexes.length + spouseIndexes.length + (wantPhoto ? 1 : 0);
   if (!total) throw new AppError("لم يُحدَّد شيء للاعتماد", 422);
 
+  let promoted: string | null = null;
+  let photoMissing = false;
+  if (wantPhoto && row.photoUploadId) {
+    promoted = await promotePendingPhoto(row.photoUploadId);
+    photoMissing = !promoted;
+  }
+  const appliedPhoto = !!promoted;
   const everything =
     selfKeys.length === Object.keys(payload.self?.changes ?? {}).length &&
     (payload.relativesEdits ?? []).every((edit) => {
@@ -622,13 +757,22 @@ export async function reviewEditRequest(id: string, reviewerUserId: string, raw:
     }) &&
     childIndexes.length === (payload.newChildren?.length ?? 0) &&
     spouseIndexes.length === (payload.newSpouses?.length ?? 0) &&
-    takePhoto === !!row.photoUploadId;
+    appliedPhoto === !!row.photoUploadId;
+  const reviewNote = [note, photoMissing ? PHOTO_MISSING : null].filter(Boolean).join(" — ") || null;
 
-  let promoted: string | null = null;
-  if (takePhoto && row.photoUploadId) promoted = await promotePendingPhoto(row.photoUploadId);
   let oldPhoto: string | null = null;
   try {
     await prisma.$transaction(async (tx) => {
+      const claimed = await tx.editRequest.updateMany({
+        where: { id, status: "PENDING" },
+        data: {
+          status: everything ? "APPROVED" : "PARTIAL",
+          reviewedAt: new Date(),
+          reviewerUserId,
+          reviewNote,
+        },
+      });
+      if (claimed.count !== 1) throw new AppError("هذا الطلب رُوجع مسبقًا", 409);
       if (selfKeys.length && payload.self) {
         const subject = await tx.person.findUnique({ where: { id: row.personId } });
         if (!subject) throw new AppError("الشخص غير موجود", 404);
@@ -656,6 +800,27 @@ export async function reviewEditRequest(id: string, reviewerUserId: string, raw:
       if (!subject) throw new AppError("الشخص غير موجود", 404);
       for (const index of childIndexes) {
         const child = payload.newChildren![index]!;
+        const named = child as typeof child & {
+          fatherName?: string | null;
+          grandfatherName?: string | null;
+          familyName?: string | null;
+          motherName?: string | null;
+        };
+        const motherId = child.secondaryParentId ?? null;
+        const other = motherId
+          ? await tx.person.findUnique({
+              where: { id: motherId },
+              select: { firstName: true, fatherName: true, familyName: true, gender: true },
+            })
+          : null;
+        if (motherId) {
+          if (!(await isSpouse(tx, subject.id, motherId))) {
+            throw new AppError("الأم المختارة ليست من أزواج هذا الشخص", 422);
+          }
+          const expected = parentRoleFromGender(subject.gender) === "FATHER" ? "FEMALE" : "MALE";
+          if (!other || other.gender !== expected) throw new AppError("جنس الوالد الثاني لا يطابق الدور", 422);
+        }
+        const names = inheritedChildNames(subject, other);
         const created = await createChildOf(
           subject.id,
           personCreateSchema.parse({
@@ -666,24 +831,22 @@ export async function reviewEditRequest(id: string, reviewerUserId: string, raw:
             deathDate: child.deathDate ?? null,
             nationalId: child.nationalId ?? null,
             phone: child.phone ?? null,
+            fatherName: named.fatherName ?? names.fatherName ?? null,
+            grandfatherName: named.grandfatherName ?? names.grandfatherName ?? null,
+            familyName: named.familyName ?? names.familyName ?? null,
+            motherName: named.motherName ?? names.motherName ?? null,
           }),
           tx,
         );
-        const motherId = child.secondaryParentId ?? null;
-        if (motherId) {
-          if (!(await isSpouse(tx, subject.id, motherId))) {
-            throw new AppError("الأم المختارة ليست من أزواج هذا الشخص", 422);
-          }
-          const mother = await tx.person.findUnique({ where: { id: motherId }, select: { gender: true } });
-          const expected = parentRoleFromGender(subject.gender) === "FATHER" ? "FEMALE" : "MALE";
-          if (!mother || mother.gender !== expected) throw new AppError("جنس الوالد الثاني لا يطابق الدور", 422);
-          const role = parentRoleFromGender(mother.gender);
+        if (motherId && other) {
+          const role = parentRoleFromGender(other.gender);
           await linkParentChild(tx, motherId, created.id, role);
           await recomputeKunyaFor(motherId, tx);
         }
       }
       for (const index of spouseIndexes) {
         const spouse = payload.newSpouses![index]!;
+        const named = spouse as typeof spouse & { familyName?: string | null };
         await createSpouseOf(
           subject.id,
           personCreateSchema.parse({
@@ -694,26 +857,18 @@ export async function reviewEditRequest(id: string, reviewerUserId: string, raw:
             deathDate: spouse.deathDate ?? null,
             nationalId: spouse.nationalId ?? null,
             phone: spouse.phone ?? null,
+            familyName: named.familyName ?? normalizeNamePart(subject.familyName) ?? null,
           }),
           tx,
         );
       }
-      await tx.editRequest.update({
-        where: { id },
-        data: {
-          status: everything ? "APPROVED" : "PARTIAL",
-          reviewedAt: new Date(),
-          reviewerUserId,
-          reviewNote: note,
-        },
-      });
     }, { timeout: 20_000 });
   } catch (error) {
     if (promoted) await deletePhoto(promoted).catch(() => {});
     throw error;
   }
   if (oldPhoto) await deletePhoto(oldPhoto).catch(() => {});
-  if (takePhoto && row.photoUploadId) await deletePendingPhoto(row.photoUploadId);
+  if (row.photoUploadId) await deletePendingPhoto(row.photoUploadId);
   await recordAudit({
     actorUserId: reviewerUserId,
     action: everything ? "اعتماد طلب تحديث" : "اعتماد جزئي لطلب تحديث",
@@ -731,8 +886,16 @@ export function formClientIp(headers: Headers) {
 export async function attachPendingPhoto(sessionId: string, photoId: string) {
   const session = await prisma.publicFormSession.findUnique({ where: { id: sessionId } });
   if (!session) throw new AppError("انتهت جلسة النموذج. أعد التحقق.", 401);
+  const updated = await prisma.publicFormSession.updateMany({
+    where: { id: sessionId, photoUploads: { lt: MAX_SESSION_PHOTOS } },
+    data: { pendingPhotoId: photoId, photoUploads: { increment: 1 } },
+  });
+  if (updated.count !== 1) {
+    const still = await prisma.publicFormSession.findUnique({ where: { id: sessionId }, select: { id: true } });
+    if (!still) throw new AppError("انتهت جلسة النموذج. أعد التحقق.", 401);
+    throw new AppError("تجاوزت حد رفع الصور في هذه الجلسة", 429);
+  }
   if (session.pendingPhotoId && session.pendingPhotoId !== photoId) {
     await deletePendingPhoto(session.pendingPhotoId);
   }
-  await prisma.publicFormSession.update({ where: { id: sessionId }, data: { pendingPhotoId: photoId } });
 }

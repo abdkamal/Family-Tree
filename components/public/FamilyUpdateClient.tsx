@@ -93,6 +93,15 @@ async function publicJson<T>(url: string, method: string, body?: unknown): Promi
   return data as T;
 }
 
+function splitDate(value: string) {
+  const [year = "", month = "", day = ""] = value ? value.split("-") : [];
+  return { year, month: month ? String(Number(month)) : "", day: day ? String(Number(day)) : "" };
+}
+
+function joinDate(p: { year: string; month: string; day: string }) {
+  return `${p.year}-${p.month.padStart(2, "0")}-${p.day.padStart(2, "0")}`;
+}
+
 function DateParts({
   id,
   value,
@@ -104,19 +113,26 @@ function DateParts({
   onChange: (next: string) => void;
   legend: string;
 }) {
-  const [year = "", month = "", day = ""] = value ? value.split("-") : [];
+  // نحتفظ بالأجزاء محليًا: التاريخ الناقص (يوم بلا شهر/سنة) يُرسَل للأب كقيمة فارغة،
+  // ولو اشتققنا الأجزاء من value وحده لمُسح كل اختيار جزئي فورًا.
+  const [parts, setParts] = useState(() => splitDate(value));
+  useEffect(() => {
+    const complete = parts.year && parts.month && parts.day;
+    if (value ? value !== joinDate(parts) : complete) setParts(splitDate(value));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [value]);
+  const { year, month, day } = parts;
   const years: number[] = [];
   const now = new Date().getFullYear();
   for (let y = now + 1; y >= 1920; y--) years.push(y);
   function set(part: "y" | "m" | "d", next: string) {
-    const y = part === "y" ? next : year;
-    const m = part === "m" ? next : month;
-    const d = part === "d" ? next : day;
-    if (!y || !m || !d) {
-      onChange("");
-      return;
-    }
-    onChange(`${y}-${m.padStart(2, "0")}-${d.padStart(2, "0")}`);
+    const nextParts = {
+      year: part === "y" ? next : year,
+      month: part === "m" ? next : month,
+      day: part === "d" ? next : day,
+    };
+    setParts(nextParts);
+    onChange(nextParts.year && nextParts.month && nextParts.day ? joinDate(nextParts) : "");
   }
   const select = "min-h-11 text-base";
   return (

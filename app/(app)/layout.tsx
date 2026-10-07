@@ -21,7 +21,7 @@ export default async function AppLayout({
     <UserProvider
       user={{ id: user.id, username: user.username, role: user.role }}
     >
-      <div className="flex h-screen flex-col">
+      <div className="flex h-dvh flex-col">
         <AppHeader title={settings.title} familyName={settings.familyName} />
         <main className="relative flex-1 overflow-hidden">{children}</main>
       </div>

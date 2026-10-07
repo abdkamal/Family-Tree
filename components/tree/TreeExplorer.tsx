@@ -236,7 +236,7 @@ function InnerTree() {
 
   useEffect(() => {
     if (localStorage.getItem("family-tree-view") === "simple") setLayoutMode("simple");
-    const update=()=>setViewport({width:window.innerWidth,height:window.innerHeight}); update(); let timer:ReturnType<typeof setTimeout>; const resize=()=>{clearTimeout(timer);timer=setTimeout(update,250)}; window.addEventListener("resize",resize); return()=>window.removeEventListener("resize",resize);
+    const update=()=>{const w=window.innerWidth;setViewport(prev=>prev.width===w?prev:{width:w,height:window.innerHeight})}; update(); let timer:ReturnType<typeof setTimeout>; const resize=()=>{clearTimeout(timer);timer=setTimeout(update,250)}; window.addEventListener("resize",resize); return()=>window.removeEventListener("resize",resize);
   }, []);
 
   const reload = useCb(async () => {

@@ -61,7 +61,9 @@ export function SearchBox({ onPick }: { onPick: (id: string) => void }) {
         }}
         placeholder="ابحث عن شخص..."
         aria-label="ابحث عن شخص"
-        className="w-full rounded-xl border bg-[var(--surface)] py-2.5 pr-9 pl-8 text-sm outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/30"
+        type="search"
+        enterKeyHint="search"
+        className="w-full rounded-xl border bg-[var(--surface)] py-2.5 pr-9 pl-8 text-base sm:text-sm outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/30"
       />
       {q && (
         <button
@@ -83,6 +85,8 @@ export function SearchBox({ onPick }: { onPick: (id: string) => void }) {
               onClick={() => {
                 onPick(r.id);
                 setOpen(false);
+                // يُغلق لوحة المفاتيح على الجوال ليظهر الشخص المحدّد
+                (document.activeElement as HTMLElement | null)?.blur?.();
               }}
               className="flex w-full flex-col items-start border-b px-3 py-2.5 text-right text-sm last:border-0 hover:bg-[var(--surface-2)]"
             >

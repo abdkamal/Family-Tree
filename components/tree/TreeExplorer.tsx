@@ -24,6 +24,7 @@ import {
   Plus,
   Download,
   GitBranch,
+  MoreHorizontal,
 } from "lucide-react";
 import { PersonNode, type PersonNodeData } from "./PersonNode";
 import {
@@ -230,6 +231,7 @@ function InnerTree() {
   const [baseCountry, setBaseCountry] = useState("فلسطين");
 
   const [exportingImage, setExportingImage] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
 
   const layoutToken = useRef(0);
   const reloadSeq = useRef(0);
@@ -566,6 +568,27 @@ function InnerTree() {
           <SearchBox onPick={(id) => focusOn(id, true)} />
         </div>
         <div className="pointer-events-auto flex flex-wrap items-center gap-1.5">
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => setFiltersOpen(true)}
+            className={filtersActive(filters) ? "ring-2 ring-brand-500" : ""}
+          >
+            <SlidersHorizontal className="h-4 w-4" />
+            الفلاتر
+          </Button>
+          {/* الهاتف: بقية الأدوات في قائمة «المزيد» بدل 4–5 أسطر تغطي الشجرة */}
+          <Button
+            size="sm"
+            variant="secondary"
+            className="sm:hidden"
+            onClick={() => setMoreOpen(true)}
+            aria-label="المزيد من الأدوات"
+          >
+            <MoreHorizontal className="h-4 w-4" />
+            المزيد
+          </Button>
+          <div className="hidden flex-wrap items-center gap-1.5 sm:flex">
           {data && data.roots.length > 1 && (
             <select
               aria-label="الفروع"
@@ -584,15 +607,6 @@ function InnerTree() {
               ))}
             </select>
           )}
-          <Button
-            size="sm"
-            variant="secondary"
-            onClick={() => setFiltersOpen(true)}
-            className={filtersActive(filters) ? "ring-2 ring-brand-500" : ""}
-          >
-            <SlidersHorizontal className="h-4 w-4" />
-            الفلاتر
-          </Button>
           {isAdmin && (
             <Button size="sm" variant="secondary" onClick={() => setExportOpen(true)}>
               <Download className="h-4 w-4" />
@@ -634,11 +648,74 @@ function InnerTree() {
           >
             <ChevronsUpDown className="h-4 w-4" />
           </Button>
+          </div>
         </div>
       </div>
 
-      {/* عدّاد النتائج دائمًا مرئي بجانب الفلاتر */}
-      <div className="pointer-events-none absolute inset-x-0 top-16 z-10 flex justify-center">
+      {/* الهاتف: ورقة «المزيد» بأزرار كبيرة (≥44px) لبقية أدوات الشجرة */}
+      <Modal open={moreOpen} onClose={() => setMoreOpen(false)} title="المزيد من الأدوات">
+        <div className="grid grid-cols-1 gap-2">
+          {data && data.roots.length > 1 && (
+            <select
+              aria-label="الفروع"
+              value={focusRootId ?? ""}
+              onChange={(e) => {
+                setFocusRootId(e.target.value || null);
+                firstFit.current = false;
+                setMoreOpen(false);
+              }}
+              className="h-11 rounded-xl border bg-[var(--surface)] px-3 text-base outline-none focus:border-brand-500"
+            >
+              <option value="">جميع الفروع</option>
+              {data.roots.map((r) => (
+                <option key={r.id} value={r.id}>
+                  فرع - {r.fullName}
+                </option>
+              ))}
+            </select>
+          )}
+          <select
+            aria-label="طريقة العرض"
+            value={layoutMode}
+            onChange={(e) => { const next=e.target.value as typeof layoutMode; setLayoutMode(next); localStorage.setItem("family-tree-view",next); firstFit.current=false; }}
+            className="h-11 rounded-xl border bg-[var(--surface)] px-3 text-base"
+          >
+            <option value="full">العرض الكامل</option><option value="simple">الشجرة المبسطة</option>
+          </select>
+          <Button className="h-11 justify-start" variant="secondary" onClick={() => { setMoreOpen(false); rf.fitView({ padding: 0.2, duration: 400 }); }}>
+            <Maximize2 className="h-4 w-4" />
+            ملاءمة العرض
+          </Button>
+          <div className="grid grid-cols-2 gap-2">
+            <Button className="h-11" variant="secondary" onClick={() => { setMoreOpen(false); setCollapsed(new Set(allWithChildren)); }}>
+              <ChevronsDownUp className="h-4 w-4" />
+              طي الكل
+            </Button>
+            <Button className="h-11" variant="secondary" onClick={() => { setMoreOpen(false); setCollapsed(new Set()); }}>
+              <ChevronsUpDown className="h-4 w-4" />
+              توسيع الكل
+            </Button>
+          </div>
+          {isAdmin && (
+            <Button className="h-11 justify-start" variant="secondary" onClick={() => { setMoreOpen(false); setExportOpen(true); }}>
+              <Download className="h-4 w-4" />
+              تصدير النتائج
+            </Button>
+          )}
+          {isAdmin && data && data.nodes.length > 0 && (
+            <Button className="h-11 justify-start" variant="secondary" onClick={() => { setMoreOpen(false); setBranchOpen(true); }}>
+              <GitBranch className="h-4 w-4" />
+              إضافة فرع مستقل
+            </Button>
+          )}
+          <div className="[&_button]:h-11 [&_button]:w-full [&_button]:justify-start">
+            <ExportImageButton onBusyChange={setExportingImage} />
+          </div>
+        </div>
+      </Modal>
+
+      {/* عدّاد النتائج: أسفل الشاشة على الهاتف (لا يختبئ تحت الشريط) وأعلاها في غيره */}
+      <div className="pointer-events-none absolute inset-x-0 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-10 flex justify-center sm:bottom-auto sm:top-16">
         <span
           className={
             "pointer-events-auto rounded-full px-3 py-1 text-xs shadow-card " +
@@ -742,6 +819,9 @@ function InnerTree() {
           firstFit.current = false;
         }}
         onChanged={onChanged}
+        onToggleCollapse={onToggleCollapse}
+        collapsed={selectedId ? collapsed.has(selectedId) : false}
+        canCollapse={selectedId ? !!vis?.hasChildren.has(selectedId) : false}
       />
 
       <RelationDialog
@@ -786,6 +866,7 @@ function InnerTree() {
         <PersonForm
           submitLabel="إضافة"
           onSubmit={(p) => createStandalone(p, false)}
+          onCancel={() => setCreateRootOpen(false)}
         />
       </Modal>
 
@@ -798,6 +879,7 @@ function InnerTree() {
           submitLabel="إضافة الفرع"
           hint="سيظهر هذا الشخص كبداية فرع مستقل، دون ربطه بالجد الأكبر."
           onSubmit={(p) => createStandalone(p, true)}
+          onCancel={() => setBranchOpen(false)}
         />
       </Modal>
     </div>

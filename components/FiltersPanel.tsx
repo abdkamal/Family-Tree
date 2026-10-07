@@ -85,7 +85,7 @@ export function FiltersPanel({
         <button
           onClick={onClose}
           aria-label="إغلاق"
-          className="rounded-lg p-1.5 text-[var(--text-muted)] hover:bg-[var(--surface-2)]"
+          className="rounded-lg p-2.5 text-[var(--text-muted)] hover:bg-[var(--surface-2)]"
         >
           <X className="h-5 w-5" />
         </button>

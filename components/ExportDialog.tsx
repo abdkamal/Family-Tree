@@ -89,7 +89,8 @@ export function ExportDialog({ open, onClose, filters, count }: Props) {
       document.body.appendChild(a);
       a.click();
       a.remove();
-      URL.revokeObjectURL(url);
+      // iOS يقرأ الملف بعد النقر بلحظات: لا نُبطل الرابط فورًا
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
       toast.show("تم إنشاء الملف", "success");
       onClose();
     } catch (err) {

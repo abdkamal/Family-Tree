@@ -10,7 +10,7 @@ import {
 import { cn } from "@/lib/cn";
 
 const base =
-  "w-full rounded-xl border bg-[var(--surface)] px-3 py-2.5 text-sm text-[var(--text)] outline-none transition-colors placeholder:text-[var(--text-muted)] focus:border-brand-500 focus:ring-2 focus:ring-brand-500/30";
+  "w-full rounded-xl border bg-[var(--surface)] px-3 py-2.5 text-base sm:text-sm text-[var(--text)] outline-none transition-colors placeholder:text-[var(--text-muted)] focus:border-brand-500 focus:ring-2 focus:ring-brand-500/30";
 
 export function Label({
   children,

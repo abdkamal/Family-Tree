@@ -51,10 +51,15 @@ export function Modal({ open, onClose, title, children, footer, className }: Pro
     };
     document.addEventListener("keydown", onKey);
     // أول تركيز: عنصر [data-autofocus] ثم أول حقل في المحتوى (لا زر الإغلاق)
+    // على الشاشات اللمسية لا نفتح لوحة المفاتيح تلقائيًا إلا لحقل طلب ذلك صراحةً
+    // (data-autofocus أو autoFocus)؛ وإلا قفز التركيز وغطّت اللوحة المحتوى.
     const body = bodyRef.current;
+    const coarse = window.matchMedia?.("(pointer: coarse)").matches ?? false;
     (
       body?.querySelector<HTMLElement>("[data-autofocus]") ??
-      body?.querySelector<HTMLElement>("input:not([disabled]),select:not([disabled]),textarea:not([disabled])")
+      (coarse
+        ? null
+        : body?.querySelector<HTMLElement>("input:not([disabled]),select:not([disabled]),textarea:not([disabled])"))
     )?.focus();
     const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
@@ -82,7 +87,7 @@ export function Modal({ open, onClose, title, children, footer, className }: Pro
       <div
         ref={ref}
         className={cn(
-          "relative z-10 flex max-h-[92vh] w-full flex-col overflow-hidden bg-[var(--surface)] shadow-soft",
+          "relative z-10 flex max-h-[92vh] max-h-[92dvh] w-full flex-col overflow-hidden bg-[var(--surface)] shadow-soft",
           "rounded-t-2xl sm:max-w-lg sm:rounded-2xl",
           className,
         )}
@@ -93,15 +98,15 @@ export function Modal({ open, onClose, title, children, footer, className }: Pro
             <button
               onClick={onClose}
               aria-label="إغلاق"
-              className="rounded-lg p-1.5 text-[var(--text-muted)] hover:bg-[var(--surface-2)]"
+              className="rounded-lg p-2.5 text-[var(--text-muted)] hover:bg-[var(--surface-2)]"
             >
               <X className="h-5 w-5" />
             </button>
           </div>
         )}
-        <div ref={bodyRef} className="flex-1 overflow-y-auto px-5 py-4">{children}</div>
+        <div ref={bodyRef} className="flex-1 overflow-y-auto overscroll-contain px-5 py-4">{children}</div>
         {footer && (
-          <div className="flex items-center justify-end gap-2 border-t px-5 py-4">
+          <div className="flex items-center justify-end gap-2 border-t px-5 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
             {footer}
           </div>
         )}

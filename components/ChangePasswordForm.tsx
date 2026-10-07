@@ -72,6 +72,7 @@ export function ChangePasswordForm({
         <Input
           id="new"
           type="password"
+          autoComplete="new-password"
           value={newPassword}
           onChange={(e) => setNew(e.target.value)}
           className="ltr-nums"
@@ -88,6 +89,7 @@ export function ChangePasswordForm({
         <Input
           id="confirm"
           type="password"
+          autoComplete="new-password"
           value={confirm}
           onChange={(e) => setConfirm(e.target.value)}
           className="ltr-nums"

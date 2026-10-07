@@ -41,8 +41,8 @@ function PersonNodeImpl({ data, selected }: NodeProps) {
       >
         <Handle type="target" position={d.stacked ? Position.Left : Position.Top} />
         <button type="button" onClick={() => d.onSelect(p.id)} className="max-w-28 truncate font-medium outline-none">{p.fullName.split(" ")[0] || p.fullName}</button>
-        {d.hasChildren && <button type="button" data-export-hide onClick={(e)=>{e.stopPropagation();d.onToggleCollapse(p.id)}} aria-label={d.collapsed ? "توسيع" : "طي"} className="absolute -bottom-3 right-1/2 h-5 min-w-5 translate-x-1/2 rounded-full border bg-[var(--surface)] px-1 text-[10px]">{d.collapsed ? `+${p.childCount}` : "−"}</button>}
-        {d.isAdmin && <button type="button" data-export-hide onClick={(e)=>{e.stopPropagation();d.onAdd(p.id)}} aria-label="إضافة" data-testid="node-add" className="absolute -left-2 -top-2 hidden h-5 w-5 items-center justify-center rounded-full bg-brand-600 text-xs text-white focus:flex group-focus-within:flex group-hover:flex [@media(hover:none)]:flex">+</button>}
+        {d.hasChildren && <button type="button" data-export-hide onClick={(e)=>{e.stopPropagation();d.onToggleCollapse(p.id)}} aria-label={d.collapsed ? "توسيع" : "طي"} className="absolute -bottom-3 right-1/2 h-6 min-w-6 translate-x-1/2 rounded-full border bg-[var(--surface)] px-1 text-[10px] before:absolute before:-inset-2.5 before:content-['']">{d.collapsed ? `+${p.childCount}` : "−"}</button>}
+        {d.isAdmin && <button type="button" data-export-hide onClick={(e)=>{e.stopPropagation();d.onAdd(p.id)}} aria-label="إضافة" data-testid="node-add" className="absolute -left-2 -top-2 flex h-6 w-6 items-center justify-center rounded-full bg-brand-600 text-xs text-white before:absolute before:-inset-2.5 before:content-['']">+</button>}
         <Handle type="source" position={Position.Bottom} />
       </div>
     );
@@ -108,7 +108,8 @@ function PersonNodeImpl({ data, selected }: NodeProps) {
             d.onToggleCollapse(p.id);
           }}
           aria-label={d.collapsed ? "توسيع" : "طي"}
-          className="absolute -bottom-3 right-1/2 flex h-6 w-6 translate-x-1/2 items-center justify-center rounded-full border bg-[var(--surface)] text-[var(--text-muted)] shadow-card hover:text-brand-600"
+          // مظهر 28px وهدف لمس فعلي 44px عبر عنصر ::before شفاف
+          className="absolute -bottom-3.5 right-1/2 flex h-7 w-7 translate-x-1/2 items-center justify-center rounded-full border bg-[var(--surface)] text-[var(--text-muted)] shadow-card before:absolute before:-inset-2 before:content-[''] hover:text-brand-600"
         >
           {d.collapsed ? (
             <ChevronDown className="h-4 w-4" />
@@ -129,7 +130,7 @@ function PersonNodeImpl({ data, selected }: NodeProps) {
           }}
           aria-label="إضافة"
           data-testid="node-add"
-          className="absolute -bottom-3 left-2 flex h-6 w-6 items-center justify-center rounded-full bg-brand-600 text-white shadow-card transition hover:bg-brand-700"
+          className="absolute -bottom-3.5 left-2 flex h-7 w-7 items-center justify-center rounded-full bg-brand-600 text-white shadow-card transition before:absolute before:-inset-2 before:content-[''] hover:bg-brand-700"
         >
           <Plus className="h-4 w-4" />
         </button>

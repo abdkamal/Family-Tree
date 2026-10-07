@@ -15,6 +15,8 @@ export async function login(page: Page, username: string, password: string) {
 
 export async function logout(page: Page) {
   await closeOverlays(page);
+  // زر الخروج يطلب تأكيدًا (window.confirm)؛ Playwright يرفض الحوارات افتراضيًا
+  page.once("dialog", (d) => void d.accept());
   await page.getByRole("button", { name: "تسجيل الخروج" }).click();
   await page.waitForURL(/\/login/, { timeout: 15000 });
 }

@@ -2,15 +2,20 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useReactFlow, getNodesBounds } from "@xyflow/react";
-import { toBlob } from "html-to-image";
+import { toBlob, toSvg } from "html-to-image";
 import { Camera } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 
 const MAX_DIM = 16384;
 const PADDING = 60;
-// حد مساحة اللوحة (بكسل): الجوال أقل بكثير من الحاسوب قبل أن ينهار الذاكرة
-const MAX_AREA_MOBILE = 16_700_000;
-const MAX_AREA_DESKTOP = 100_000_000;
+// حد مساحة اللوحة (بكسل): iOS Safari يفشل بصمت فوق ~16 مليون بكسل
+const MAX_AREA_IOS = 16e6;
+const MAX_AREA_OTHER = 40e6;
+
+function isIOS(): boolean {
+  const ua = navigator.userAgent;
+  return /iP(hone|ad|od)/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+}
 
 function filterExportHidden(node: HTMLElement): boolean {
   return !node.hasAttribute?.("data-export-hide");
@@ -30,6 +35,26 @@ export function ExportImageButton({
 
   useEffect(() => () => { if (revokeTimer.current) clearTimeout(revokeTimer.current); }, []);
 
+  /** يسلّم الملف للمستخدم: مشاركة النظام على الجوال إن أمكن، وإلا تنزيل عبر Blob URL. */
+  async function deliver(blob: Blob, filename: string) {
+    const file = new File([blob], filename, { type: blob.type });
+    if (navigator.canShare?.({ files: [file] })) {
+      try {
+        await navigator.share({ files: [file], title: filename });
+        return;
+      } catch (e) {
+        // إلغاء المستخدم لنافذة المشاركة ليس خطأً؛ غير ذلك نرجع للتنزيل
+        if ((e as Error).name === "AbortError") return;
+      }
+    }
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.download = filename;
+    link.href = url;
+    link.click();
+    revokeTimer.current = setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  }
+
   async function exportImage() {
     setBusy(true);
     onBusyChange?.(true);
@@ -42,21 +67,19 @@ export function ExportImageButton({
       const naturalW = bounds.width + PADDING * 2;
       const naturalH = bounds.height + PADDING * 2;
 
-      const mobile = window.matchMedia("(pointer: coarse)").matches;
-      const maxArea = mobile ? MAX_AREA_MOBILE : MAX_AREA_DESKTOP;
-      // الدقة: حتى 3x للطباعة، لكن لا نتجاوز بُعد اللوحة ولا مساحتها القصوى
+      const maxArea = isIOS() ? MAX_AREA_IOS : MAX_AREA_OTHER;
+      // الدقة: حتى 3x للطباعة، لكن لا نتجاوز بُعد اللوحة ولا مساحتها القصوى (بلا حدّ أدنى)
       const pixelRatio = Math.min(
         3,
         MAX_DIM / naturalW,
         MAX_DIM / naturalH,
         Math.sqrt(maxArea / (naturalW * naturalH)),
       );
-      if (
+      const useSvg =
         pixelRatio < 0.5 &&
-        !window.confirm("الشجرة كبيرة جدًا؛ ستكون دقة الصورة منخفضة. هل تريد المتابعة؟")
-      ) {
-        return;
-      }
+        window.confirm(
+          "الشجرة كبيرة جدًا فستكون صورة PNG منخفضة الدقة. هل تريد حفظها بصيغة SVG (متجهة وواضحة عند التكبير)؟\n\nموافق = SVG، إلغاء = PNG منخفضة الدقة.",
+        );
 
       const el = document.querySelector<HTMLElement>(".react-flow__viewport");
       if (!el) throw new Error("لم يُعثر على عنصر الشجرة");
@@ -73,11 +96,10 @@ export function ExportImageButton({
           .getPropertyValue("--bg")
           .trim() || "#111613";
 
-      const blob = await toBlob(el, {
+      const options = {
         backgroundColor: bg,
         width: naturalW,
         height: naturalH,
-        pixelRatio,
         filter: filterExportHidden,
         style: {
           width: `${naturalW}px`,
@@ -85,16 +107,19 @@ export function ExportImageButton({
           transform: `translate(${tx}px, ${ty}px) scale(1)`,
         },
         includeQueryParams: true,
-      });
-      if (!blob) throw new Error("تعذّر إنشاء الصورة (قد تكون الشجرة كبيرة جدًا)");
+      };
+      const day = new Date().toISOString().slice(0, 10);
 
-      // Blob بدل data URL: لا نضاعف الذاكرة بنص base64 ضخم
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.download = `شجرة-العائلة-${new Date().toISOString().slice(0, 10)}.png`;
-      link.href = url;
-      link.click();
-      revokeTimer.current = setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      if (useSvg) {
+        const dataUrl = await toSvg(el, options);
+        const svg = await (await fetch(dataUrl)).blob();
+        await deliver(svg, `شجرة-العائلة-${day}.svg`);
+        return;
+      }
+
+      const blob = await toBlob(el, { ...options, pixelRatio });
+      if (!blob) throw new Error("تعذّر إنشاء الصورة (قد تكون الشجرة كبيرة جدًا)");
+      await deliver(blob, `شجرة-العائلة-${day}.png`);
     } catch (e) {
       console.error("فشل تصدير الصورة:", e);
       alert("تعذر تصدير الصورة: " + (e as Error).message);

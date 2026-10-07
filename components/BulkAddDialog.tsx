@@ -185,7 +185,7 @@ export function BulkAddDialog({ anchor, onClose, onDone }: Props) {
           <p className="mb-2 text-xs font-medium text-[var(--text-muted)]">
             الأجزاء المشتركة (تُطبَّق على الجميع، تلقائية من الأب):
           </p>
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
             <div>
               <Label htmlFor="sh-father">الأب</Label>
               <Input
@@ -233,7 +233,7 @@ export function BulkAddDialog({ anchor, onClose, onDone }: Props) {
               className="grid grid-cols-1 items-end gap-2 rounded-xl border p-2 sm:grid-cols-[1.6fr_auto_1.2fr_1.2fr_auto]"
             >
               <div>
-                {idx === 0 && <Label>الاسم</Label>}
+                <div className={idx === 0 ? "" : "sm:hidden"}><Label>الاسم</Label></div>
                 <Input
                   value={r.firstName}
                   onChange={(e) => setRow(r.id, { firstName: e.target.value })}
@@ -242,7 +242,7 @@ export function BulkAddDialog({ anchor, onClose, onDone }: Props) {
                 />
               </div>
               <div>
-                {idx === 0 && <Label>الجنس</Label>}
+                <div className={idx === 0 ? "" : "sm:hidden"}><Label>الجنس</Label></div>
                 <div className="flex overflow-hidden rounded-xl border">
                   <button
                     type="button"
@@ -271,7 +271,7 @@ export function BulkAddDialog({ anchor, onClose, onDone }: Props) {
                 </div>
               </div>
               <div>
-                {idx === 0 && <Label>الميلاد</Label>}
+                <div className={idx === 0 ? "" : "sm:hidden"}><Label>الميلاد</Label></div>
                 <Input
                   type="date"
                   value={r.birthDate}
@@ -281,7 +281,7 @@ export function BulkAddDialog({ anchor, onClose, onDone }: Props) {
                 />
               </div>
               <div>
-                {idx === 0 && <Label>رقم الهوية</Label>}
+                <div className={idx === 0 ? "" : "sm:hidden"}><Label>رقم الهوية</Label></div>
                 <Input
                   value={r.nationalId}
                   aria-label={`رقم هوية الابن ${idx + 1}`}
@@ -294,7 +294,7 @@ export function BulkAddDialog({ anchor, onClose, onDone }: Props) {
                 type="button"
                 onClick={() => removeRow(r.id)}
                 aria-label="حذف الصف"
-                className="mb-0.5 rounded-lg p-2 text-[var(--text-muted)] hover:bg-red-50 hover:text-red-600"
+                className="mb-0.5 rounded-lg p-3text-[var(--text-muted)] hover:bg-red-50 hover:text-red-600"
               >
                 <Trash2 className="h-4 w-4" />
               </button>
@@ -322,7 +322,7 @@ export function BulkAddDialog({ anchor, onClose, onDone }: Props) {
               value={pasteText}
               onChange={(e) => setPasteText(e.target.value)}
               rows={4}
-              className="w-full rounded-lg border bg-[var(--surface)] p-2 text-sm outline-none focus:border-brand-500"
+              className="w-full rounded-lg border bg-[var(--surface)] p-2 text-base sm:text-sm outline-none focus:border-brand-500"
               placeholder={"محمد\nمحمود\nفاطمة"}
             />
             <div className="mt-2 flex justify-end">

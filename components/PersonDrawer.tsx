@@ -11,6 +11,8 @@ import {
   Trash2,
   Link2,
   Unlink,
+  ChevronsDownUp,
+  ChevronsUpDown,
 } from "lucide-react";
 import { PersonPicker } from "@/components/PersonPicker";
 import { Avatar } from "@/components/ui/Avatar";
@@ -20,6 +22,7 @@ import { PersonForm } from "@/components/PersonForm";
 import { DeletePersonDialog } from "@/components/DeletePersonDialog";
 import { useToast } from "@/components/ui/Toast";
 import { api } from "@/lib/client-api";
+import { prepareImageForUpload } from "@/lib/client-image";
 import { cn } from "@/lib/cn";
 import type { PersonDetails, PersonRef } from "@/lib/person-details";
 import { educationLabel } from "@/lib/education";
@@ -34,6 +37,10 @@ interface Props {
   onAdd: (anchor: { id: string; fullName: string; gender: "MALE" | "FEMALE" }) => void;
   onFocusDescendants: (id: string) => void;
   onChanged: () => void;
+  /** طيّ/توسيع فرع الشخص من اللوحة (بديل لأزرار البطاقة الصغيرة على الهاتف). */
+  onToggleCollapse?: (id: string) => void;
+  collapsed?: boolean;
+  canCollapse?: boolean;
 }
 
 function InfoRow({
@@ -91,6 +98,9 @@ export function PersonDrawer({
   onAdd,
   onFocusDescendants,
   onChanged,
+  onToggleCollapse,
+  collapsed,
+  canCollapse,
 }: Props) {
   const toast = useToast();
   const [data, setData] = useState<PersonDetails | null>(null);
@@ -154,9 +164,11 @@ export function PersonDrawer({
   async function uploadPhoto(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file || !targetId) return;
-    const form = new FormData();
-    form.append("photo", file);
     try {
+      // تصغير/تحويل في المتصفح؛ حد الخادم الافتراضي 5MB (MAX_UPLOAD_MB)
+      const prepared = await prepareImageForUpload(file, 5 * 1024 * 1024);
+      const form = new FormData();
+      form.append("photo", prepared);
       await api.post(`/api/v1/people/${targetId}/photo`, form);
       toast.show("تم تحديث الصورة", "success");
       await load();
@@ -265,7 +277,7 @@ export function PersonDrawer({
           <aside
             className={cn(
               "absolute bg-[var(--surface)] shadow-soft",
-              "inset-x-0 bottom-0 max-h-[88vh] rounded-t-2xl",
+              "inset-x-0 bottom-0 max-h-[88vh] max-h-[88dvh] rounded-t-2xl",
               "sm:inset-y-0 sm:left-0 sm:right-auto sm:max-h-none sm:w-[380px] sm:rounded-none",
               "flex flex-col",
             )}
@@ -289,9 +301,9 @@ export function PersonDrawer({
                         <button
                           onClick={() => fileRef.current?.click()}
                           aria-label="تغيير الصورة"
-                          className="absolute -bottom-1 -left-1 rounded-full bg-brand-600 p-1 text-white"
+                          className="absolute -bottom-1.5 -left-1.5 rounded-full bg-brand-600 p-2 text-white"
                         >
-                          <Camera className="h-3.5 w-3.5" />
+                          <Camera className="h-4 w-4" />
                         </button>
                       )}
                     </div>
@@ -308,7 +320,7 @@ export function PersonDrawer({
                   <button
                     onClick={onClose}
                     aria-label="إغلاق"
-                    className="rounded-lg p-1.5 text-[var(--text-muted)] hover:bg-[var(--surface-2)]"
+                    className="rounded-lg p-2.5 text-[var(--text-muted)] hover:bg-[var(--surface-2)]"
                   >
                     <X className="h-5 w-5" />
                   </button>
@@ -317,12 +329,12 @@ export function PersonDrawer({
                 <input
                   ref={fileRef}
                   type="file"
-                  accept="image/jpeg,image/png,image/webp"
+                  accept="image/*"
                   className="hidden"
                   onChange={uploadPhoto}
                 />
 
-                <div className="flex-1 overflow-y-auto p-4">
+                <div className="flex-1 overflow-y-auto overscroll-contain p-4">
                   {data.firstName && (
                     <div className="mb-2 rounded-xl bg-[var(--surface-2)] p-2">
                       <InfoRow label="الاسم" value={data.firstName} />
@@ -424,6 +436,16 @@ export function PersonDrawer({
                       <GitBranch className="h-4 w-4" />
                       عرض ذريته
                     </Button>
+                    {canCollapse && onToggleCollapse && (
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => onToggleCollapse(data.id)}
+                      >
+                        {collapsed ? <ChevronsUpDown className="h-4 w-4" /> : <ChevronsDownUp className="h-4 w-4" />}
+                        {collapsed ? "توسيع الفرع" : "طي الفرع"}
+                      </Button>
+                    )}
                     {isAdmin && data.photoId && (
                       <Button size="sm" variant="ghost" onClick={removePhoto}>
                         <Trash2 className="h-4 w-4" />
@@ -452,7 +474,7 @@ export function PersonDrawer({
                 </div>
 
                 {isAdmin && (
-                  <div className="border-t p-3">
+                  <div className="border-t p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
                     <div className="grid grid-cols-3 gap-2">
                       <Button size="sm" variant="secondary" onClick={() => setEditing(true)}>
                         <Pencil className="h-4 w-4" />

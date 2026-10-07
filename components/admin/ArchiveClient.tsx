@@ -44,7 +44,9 @@ export function ArchiveClient() {
   }
 
   return (
-    <div className="mx-auto max-w-3xl p-4">
+    // main في التخطيط overflow-hidden؛ بدون حاوية تمرير لا تصل القائمة الطويلة لآخر عنصر
+    <div className="h-full overflow-y-auto overscroll-contain">
+    <div className="mx-auto max-w-3xl p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
       <h1 className="mb-4 text-xl font-bold">الأرشيف</h1>
       {loading ? (
         <p className="text-[var(--text-muted)]">جارٍ التحميل...</p>
@@ -68,6 +70,7 @@ export function ArchiveClient() {
           ))}
         </div>
       )}
+    </div>
     </div>
   );
 }

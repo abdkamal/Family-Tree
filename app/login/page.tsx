@@ -13,7 +13,7 @@ export default async function LoginPage() {
   const title = settings?.title || "شجرة العائلة";
 
   return (
-    <main className="flex min-h-screen items-center justify-center px-4">
+    <main className="flex min-h-screen min-h-[100dvh] items-center justify-center px-4 py-6">
       <div className="w-full max-w-sm">
         <div className="mb-6 flex flex-col items-center text-center">
           <div className="mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-brand-600 text-white">

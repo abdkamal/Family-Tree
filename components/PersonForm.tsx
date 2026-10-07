@@ -161,6 +161,7 @@ function NameField({
         onChange={(e) => onChange(e.target.value)}
         required={required}
         autoFocus={autoFocus}
+        enterKeyHint="next"
       />
     </div>
   );
@@ -229,8 +230,26 @@ export function PersonForm({
     }
   }
 
+  // Enter في حقل نصي ينتقل للحقل التالي (لا يحفظ النموذج بالخطأ على الجوال)؛
+  // في آخر حقل يبقى السلوك الافتراضي (الحفظ).
+  function onKeyDown(e: React.KeyboardEvent<HTMLFormElement>) {
+    if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+    const t = e.target;
+    if (!(t instanceof HTMLInputElement) || ["checkbox", "radio", "submit", "button"].includes(t.type)) return;
+    const fields = [
+      ...e.currentTarget.querySelectorAll<HTMLElement>(
+        "input:not([type=hidden]):not([disabled]),select:not([disabled]),textarea:not([disabled])",
+      ),
+    ];
+    const i = fields.indexOf(t);
+    if (i >= 0 && i < fields.length - 1) {
+      e.preventDefault();
+      fields[i + 1]!.focus();
+    }
+  }
+
   return (
-    <form onSubmit={submit} className="space-y-4" noValidate>
+    <form onSubmit={submit} onKeyDown={onKeyDown} className="space-y-4" noValidate>
       {hint && (
         <div className="rounded-lg bg-[var(--surface-2)] px-3 py-2 text-xs text-[var(--text-muted)]">
           {hint}
@@ -454,7 +473,7 @@ export function PersonForm({
               id="educationLevel"
               value={v.educationLevel}
               onChange={(e) => set("educationLevel", e.target.value as EducationLevelValue | "")}
-              className="mt-1 w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2.5 text-sm text-[var(--text)] outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/40"
+              className="mt-1 w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2.5 text-base sm:text-sm text-[var(--text)] outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/40"
             >
               <option value="">غير محدد</option>
               {EDUCATION_LEVELS.map((level) => (
@@ -505,7 +524,8 @@ export function PersonForm({
 
       <FieldError>{error}</FieldError>
 
-      <div className="flex justify-end gap-2 pt-1">
+      {/* أزرار ثابتة أسفل النافذة مع هامش الشاشة الآمن (شاشات بقصّة/شريط سفلي) */}
+      <div className="sticky bottom-0 -mx-5 -mb-4 flex justify-end gap-2 border-t bg-[var(--surface)] px-5 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3">
         {onCancel && (
           <Button type="button" variant="secondary" onClick={onCancel}>
             إلغاء

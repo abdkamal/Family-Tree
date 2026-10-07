@@ -129,13 +129,14 @@ export function ImportClient() {
   }
 
   return (
-    <div className="mx-auto flex h-full max-w-7xl flex-col gap-2 overflow-hidden p-4">
+    // الهاتف: الصفحة كلها تمرّر عموديًا؛ الحاسوب: الجدول وحده يمرّر داخل المساحة المتبقية
+    <div className="mx-auto flex h-full max-w-7xl flex-col gap-2 overflow-y-auto overscroll-contain p-4 pb-[max(1rem,env(safe-area-inset-bottom))] md:overflow-hidden">
       {/* الرأس: عنوان + رفع الملف — سطر واحد مضغوط */}
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="text-lg font-bold">استيراد البيانات</h1>
         <a className="text-sm text-brand-700 underline" href="/api/v1/import/template">تنزيل القالب</a>
         <div className="flex items-center gap-2">
-          <input type="file" accept=".xlsx,.csv" className="text-sm" onChange={(e) => { setFile(e.target.files?.[0] ?? null); setPreview(null); setResult(null); }} />
+          <input type="file" accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" className="text-base sm:text-sm" onChange={(e) => { setFile(e.target.files?.[0] ?? null); setPreview(null); setResult(null); }} />
           <Button size="sm" disabled={!file || busy} loading={busy && !preview} onClick={() => void runPreview()}>تحقق ومعاينة</Button>
         </div>
       </div>
@@ -143,7 +144,7 @@ export function ImportClient() {
       {message && <p className="rounded bg-red-50 px-3 py-1.5 text-sm text-red-700">{message}</p>}
 
       {preview && (
-        <div className="flex min-h-0 flex-1 flex-col gap-2">
+        <div className="flex flex-col gap-2 md:min-h-0 md:flex-1">
           {preview.missing.length > 0 && (
             <p className="rounded bg-red-50 px-3 py-1.5 text-sm text-red-700">أعمدة مطلوبة ناقصة: {preview.missing.join("، ")}</p>
           )}
@@ -171,7 +172,7 @@ export function ImportClient() {
 
               {/* الفلاتر + زر الاعتماد */}
               <div className="flex flex-wrap items-center gap-2">
-                <select className="rounded border bg-[var(--surface)] px-2 py-1 text-sm" value={filter} onChange={(e) => setFilter(e.target.value as Filter)}>
+                <select className="rounded border bg-[var(--surface)] px-2 py-1 text-base sm:text-sm" value={filter} onChange={(e) => setFilter(e.target.value as Filter)}>
                   <option value="all">كل الصفوف ({rows.length})</option>
                   <option value="errors">أخطاء وتعارضات</option>
                   <option value="father-suggested">أب مقترح</option>
@@ -184,7 +185,7 @@ export function ImportClient() {
               </div>
 
               {/* الجدول يأخذ كل المساحة المتبقية */}
-              <div className="min-h-0 flex-1 overflow-auto rounded-lg border">
+              <div className="max-h-[65dvh] overflow-auto overscroll-contain rounded-lg border md:max-h-none md:min-h-0 md:flex-1">
                 <table className="w-full min-w-[1000px] table-fixed border-collapse text-sm">
                   <thead className="sticky top-0 z-10 bg-[var(--surface)] shadow-sm">
                     <tr className="text-right">
@@ -214,7 +215,7 @@ export function ImportClient() {
                         <td className="p-2"><FatherCell row={r} value={fatherPick[r._row] ?? ""} onChange={(v) => setFatherPick((x) => ({ ...x, [r._row]: v }))} /></td>
                         <td className="p-2">
                           {isBlocked(r) ? "—" : r.candidates.length ? (
-                            <select aria-label={`مرشح الصف ${r._row}`} className="w-full rounded border bg-[var(--surface)] px-1" value={choice[r._row] ?? ""} onChange={(e) => setChoice((x) => ({ ...x, [r._row]: e.target.value }))}>
+                            <select aria-label={`مرشح الصف ${r._row}`} className="w-full rounded border bg-[var(--surface)] px-1 text-base sm:text-sm" value={choice[r._row] ?? ""} onChange={(e) => setChoice((x) => ({ ...x, [r._row]: e.target.value }))}>
                               <option value="">{r.requiresChoice ? "اختر صراحة أو سيُتجاوز" : "إضافة كشخص جديد"}</option>
                               {r.candidates.map((c) => <option key={c.id} value={c.id}>{c.fullName}{c.birthDate ? ` — ${c.birthDate}` : ""}</option>)}
                             </select>
@@ -261,10 +262,10 @@ export function ImportClient() {
         <section className="shrink-0 border-t pt-3">
           <h2 className="mb-1 text-sm font-semibold">سجل الاستيراد</h2>
           {history.length === 0 ? <p className="text-xs text-[var(--text-muted)]">لا توجد عمليات استيراد معتمدة بعد.</p> : (
-            <table className="w-full text-xs">
+            <div className="overflow-x-auto"><table className="w-full min-w-[520px] text-xs">
               <thead><tr><th>الملف</th><th>التاريخ</th><th>المدير</th><th>جديد</th><th>محدّث</th><th>متجاوز</th><th>مرفوض</th></tr></thead>
               <tbody>{history.map((b) => <tr key={b.id}><td>{b.filename}</td><td dir="ltr">{new Date(b.createdAt).toLocaleString("en-GB")}</td><td>{b.adminUser.username}</td><td>{b.newPeople}</td><td>{b.updatedPeople}</td><td>{b.skipped}</td><td>{b.conflicts}</td></tr>)}</tbody>
-            </table>
+            </table></div>
           )}
         </section>
       )}
@@ -279,7 +280,7 @@ function FatherCell({ row, value, onChange }: { row: Row; value: string; onChang
   const mark = (c: FatherCandidate) => [c.age === "ok" ? "عمر ✓" : "", c.place === "match" ? "مكان ✓" : c.place === "differ" ? "مكان ✗" : ""].filter(Boolean).join("، ");
   return (
     <div className="space-y-1">
-      <select aria-label={`أب الصف ${row._row}`} className="max-w-72 rounded border bg-[var(--surface)] px-1" value={value} onChange={(e) => onChange(e.target.value)}>
+      <select aria-label={`أب الصف ${row._row}`} className="max-w-72 rounded border bg-[var(--surface)] px-1 text-base sm:text-sm" value={value} onChange={(e) => onChange(e.target.value)}>
         <option value="">بدون ربط</option>
         {f.candidates.map((c) => <option key={c.ref} value={c.ref}>{c.label}{mark(c) ? ` (${mark(c)})` : ""}</option>)}
       </select>

@@ -25,8 +25,14 @@ export default defineConfig({
     },
     {
       name: "mobile",
-      testMatch: /mobile\.spec\.ts/,
+      testMatch: /mobile(-journeys)?\.spec\.ts/,
       use: { ...devices["Pixel 7"] },
+    },
+    {
+      // WebKit: يحتاج `npx playwright install webkit`
+      name: "mobile-iphone-se",
+      testMatch: /mobile(-journeys)?\.spec\.ts/,
+      use: { ...devices["iPhone SE"] },
     },
   ],
 });

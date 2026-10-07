@@ -189,11 +189,14 @@ export function UsersClient({
               id="nu"
               value={nu}
               onChange={(e) => setNu(e.target.value)}
+              autoComplete="off"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
               className="ltr-nums"
               required
             />
           </div>
-          {!canManageRoles && <p className="rounded-lg bg-[var(--surface-2)] px-3 py-2 text-sm text-[var(--text-muted)]">سيُنشأ المستخدم الجديد بصلاحية مشاهد.</p>}
           <div>
             <Label htmlFor="np" required>
               كلمة المرور
@@ -201,6 +204,7 @@ export function UsersClient({
             <Input
               id="np"
               type="password"
+              autoComplete="new-password"
               value={np}
               onChange={(e) => setNp(e.target.value)}
               className="ltr-nums"
@@ -241,6 +245,7 @@ export function UsersClient({
             <Label required>كلمة المرور الجديدة</Label>
             <Input
               type="password"
+              autoComplete="new-password"
               value={resetPw}
               onChange={(e) => setResetPw(e.target.value)}
               className="ltr-nums"

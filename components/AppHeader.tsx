@@ -24,6 +24,8 @@ export function AppHeader({
   const isDevelopment = process.env.NEXT_PUBLIC_APP_MODE === "development";
 
   async function logout() {
+    // تأكيد: زر الخروج بجوار القائمة ويُضغط بالخطأ على الجوال
+    if (!window.confirm("هل تريد تسجيل الخروج؟")) return;
     await api.post("/api/auth/logout").catch(() => {});
     router.replace("/login");
     router.refresh();
@@ -38,12 +40,12 @@ export function AppHeader({
   ].filter((l) => l.show);
 
   return (
-    <header className="z-30 flex h-14 shrink-0 items-center justify-between border-b bg-[var(--surface)] px-3 sm:px-4">
-      <div className="flex items-center gap-2">
-        <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand-600 text-white">
+    <header className="z-30 flex h-14 shrink-0 items-center justify-between gap-2 border-b bg-[var(--surface)] px-3 pt-[env(safe-area-inset-top)] sm:px-4 box-content">
+      <div className="flex min-w-0 items-center gap-2">
+        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand-600 text-white">
           <TreePine className="h-5 w-5" />
         </div>
-        <span className="font-bold">
+        <span className="min-w-0 truncate font-bold">
           {familyName ? `${title} ${familyName}` : title}
         </span>
       </div>
@@ -66,7 +68,7 @@ export function AppHeader({
         ))}
       </nav>
 
-      <div className="flex items-center gap-1">
+      <div className="flex shrink-0 items-center gap-1">
         <ThemeToggle />
         <span className="hidden text-sm text-[var(--text-muted)] sm:inline">
           {user.username}
@@ -78,38 +80,47 @@ export function AppHeader({
         <button
           onClick={logout}
           aria-label="تسجيل الخروج"
-          className="rounded-lg p-2 text-[var(--text-muted)] hover:bg-[var(--surface-2)]"
+          className="rounded-lg p-2.5 text-[var(--text-muted)] hover:bg-[var(--surface-2)]"
         >
           <LogOut className="h-5 w-5" />
         </button>
         <button
           onClick={() => setOpen((o) => !o)}
           aria-label="القائمة"
-          className="rounded-lg p-2 text-[var(--text-muted)] hover:bg-[var(--surface-2)] md:hidden"
+          aria-expanded={open}
+          className="rounded-lg p-2.5 text-[var(--text-muted)] hover:bg-[var(--surface-2)] md:hidden"
         >
           <Menu className="h-5 w-5" />
         </button>
       </div>
 
       {open && (
-        <div className="absolute inset-x-0 top-14 z-40 border-b bg-[var(--surface)] p-2 shadow-soft md:hidden">
-          {links.map((l) => (
-            <Link
-              key={l.href}
-              href={l.href}
-              onClick={() => setOpen(false)}
-              className={cn(
-                "flex items-center gap-2 rounded-lg px-3 py-2.5 text-sm",
-                pathname === l.href
-                  ? "bg-brand-50 text-brand-700"
-                  : "hover:bg-[var(--surface-2)]",
-              )}
-            >
-              <l.icon className="h-4 w-4" />
-              {l.label}
-            </Link>
-          ))}
-        </div>
+        <>
+          {/* خلفية تغلق القائمة عند اللمس خارجها */}
+          <div
+            className="fixed inset-0 top-[calc(3.5rem+env(safe-area-inset-top))] z-30 bg-black/20 md:hidden"
+            onClick={() => setOpen(false)}
+            aria-hidden="true"
+          />
+          <div className="absolute inset-x-0 top-[calc(3.5rem+env(safe-area-inset-top))] z-40 border-b bg-[var(--surface)] p-2 shadow-soft md:hidden">
+            {links.map((l) => (
+              <Link
+                key={l.href}
+                href={l.href}
+                onClick={() => setOpen(false)}
+                className={cn(
+                  "flex items-center gap-2 rounded-lg px-3 py-3 text-sm",
+                  pathname === l.href
+                    ? "bg-brand-50 text-brand-700"
+                    : "hover:bg-[var(--surface-2)]",
+                )}
+              >
+                <l.icon className="h-4 w-4" />
+                {l.label}
+              </Link>
+            ))}
+          </div>
+        </>
       )}
     </header>
   );

@@ -36,6 +36,11 @@
 html {
   -webkit-text-size-adjust: 100%;
 }
+/* لا سحب-للتحديث/ارتداد يفقد حالة الشجرة أو يمرّر الصفحة خلف النوافذ */
+html,
+body {
+  overscroll-behavior-y: none;
+}
 
 body {
   background: var(--bg);
@@ -102,6 +107,13 @@ body {
 }
 .react-flow__controls-button svg {
   fill: var(--text);
+}
+/* شاشات اللمس: أزرار التكبير بحجم لمس مريح */
+@media (pointer: coarse) {
+  .react-flow__controls-button {
+    width: 40px;
+    height: 40px;
+  }
 }
 
 /* شريط التمرير الرفيع */

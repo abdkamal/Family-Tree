@@ -115,6 +115,7 @@ export async function importDatabase(bytes: Buffer, expectedHash: string, actor:
       await prisma.$transaction(async (tx) => {
         // Invalid or conflicting input rolls back the complete replacement, including all deletes.
         await tx.session.deleteMany();
+        await tx.publicFormSession.deleteMany();
         for (const name of [...BACKUP_MODELS].reverse()) await table(tx, name).deleteMany();
         for (const name of BACKUP_MODELS) {
           const rows = name === "Person" ? people.map((row) => ({...row, treeParentId: null})) : snapshot.data[name];

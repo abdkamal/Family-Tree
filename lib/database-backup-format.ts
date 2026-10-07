@@ -5,7 +5,7 @@ import { z } from "zod";
 
 export const MAX_BACKUP_BYTES = 100 * 1024 * 1024;
 const MAX_EXPANDED_BYTES = 256 * 1024 * 1024;
-export const BACKUP_MODELS = ["User", "Person", "ParentChild", "SpouseRelation", "ExplicitSiblingRelation", "AppSettings", "ImportBatch", "AuditLog"] as const;
+export const BACKUP_MODELS = ["User", "Person", "ParentChild", "SpouseRelation", "ExplicitSiblingRelation", "AppSettings", "ImportBatch", "AuditLog", "EditRequest"] as const;
 export type BackupModel = (typeof BACKUP_MODELS)[number];
 export type BackupRows = Record<BackupModel, Record<string, unknown>[]>;
 export const PHOTO_NAME = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:_thumb)?\.webp$/i;

@@ -44,6 +44,13 @@ enum EducationLevel {
   DOCTORATE
 }
 
+enum EditRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  PARTIAL
+}
+
 model Person {
   id             String     @id @default(uuid()) @db.Uuid
   nationalId     String?    @unique
@@ -114,6 +121,8 @@ model Person {
   spouseLinksB   SpouseRelation[]         @relation("SpouseB")
   siblingLinksA  ExplicitSiblingRelation[] @relation("SiblingA")
   siblingLinksB  ExplicitSiblingRelation[] @relation("SiblingB")
+  publicFormSessions PublicFormSession[]
+  editRequests       EditRequest[]
 
   @@index([fullNameSearch])
   @@index([fullNameCompactSearch])
@@ -196,6 +205,7 @@ model User {
   sessions Session[]
   importBatches ImportBatch[] @relation("ImportBatches")
   auditLogs AuditLog[] @relation("AuditActor")
+  editReviews EditRequest[] @relation("EditRequestReviewer")
 }
 
 model Session {
@@ -222,7 +232,47 @@ model AppSettings {
   baseCountry  String   @default("فلسطين")
   // إعدادات ألوان بطاقات الشجرة (JSON) — null = القيم الافتراضية
   cardColors   Json?
+  // نموذج التحديث العام (بلا دخول). مغلق افتراضيًا حتى يفتحه المدير.
+  publicFormEnabled Boolean @default(false)
+  publicFormMessage String?
   updatedAt    DateTime @updatedAt
+}
+
+/// جلسة قصيرة بعد التحقق من الهوية في النموذج العام. الرمز يُخزَّن كبصمة فقط.
+model PublicFormSession {
+  id             String   @id @default(uuid()) @db.Uuid
+  tokenHash      String   @unique
+  personId       String   @db.Uuid
+  expiresAt      DateTime
+  createdAt      DateTime @default(now())
+  ipHash         String?
+  pendingPhotoId String?
+
+  person Person @relation(fields: [personId], references: [id], onDelete: Cascade)
+
+  @@index([personId])
+  @@index([expiresAt])
+}
+
+/// طلب تعديل من النموذج العام. لا يُطبَّق على السجل حتى يراجعه المدير.
+model EditRequest {
+  id             String            @id @default(uuid()) @db.Uuid
+  personId       String            @db.Uuid
+  status         EditRequestStatus @default(PENDING)
+  payload        Json
+  photoUploadId  String?
+  submittedAt    DateTime          @default(now())
+  reviewedAt     DateTime?
+  reviewerUserId String?           @db.Uuid
+  reviewNote     String?
+  ipHash         String?
+
+  person   Person @relation(fields: [personId], references: [id], onDelete: Cascade)
+  reviewer User?  @relation("EditRequestReviewer", fields: [reviewerUserId], references: [id], onDelete: SetNull)
+
+  @@index([personId])
+  @@index([status])
+  @@index([submittedAt])
 }
 
 /// سجل تدقيق مختصر لعمليات الاستيراد المعتمدة. لا يحفظ محتوى الملفات الحساسة.

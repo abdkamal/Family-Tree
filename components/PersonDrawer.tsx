@@ -278,6 +278,7 @@ export function PersonDrawer({
         >
           <div className="absolute inset-0 bg-black/30" onClick={onClose} />
           <aside
+            aria-label="تفاصيل الشخص"
             className={cn(
               "absolute bg-[var(--surface)] shadow-soft",
               "inset-x-0 bottom-0 max-h-[88vh] max-h-[88dvh] rounded-t-2xl",

@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -8,12 +9,41 @@ import { describe, expect, it } from "vitest";
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const ftctl = path.join(repo, "scripts", "ftctl");
 
-function run(args: string[], env: Record<string, string>, binDir?: string) {
+function run(args: string[], env: Record<string, string>, binDir?: string, input?: string) {
   const pathEnv = binDir ? `${binDir}${path.delimiter}${process.env.PATH ?? ""}` : (process.env.PATH ?? "");
   return spawnSync("bash", [ftctl, ...args], {
     encoding: "utf8",
+    input,
+    timeout: 20000,
     env: { ...process.env, PATH: pathEnv, ...env },
   });
+}
+
+function shQuote(value: string): string {
+  return `'${value.replace(/'/g, `'\\''`)}'`;
+}
+
+function writeExe(dir: string, name: string, body: string) {
+  const file = path.join(dir, name);
+  writeFileSync(file, body);
+  chmodSync(file, 0o755);
+}
+
+function registryDoc(name: string, dir: string, image = "registry-image:old") {
+  return {
+    instances: [{
+      name,
+      instanceId: `ft-${name}`,
+      dir,
+      domain: `${name}.test`,
+      project: `${name}-tree`,
+      image,
+      status: "active",
+      createdAt: "2026-01-01T00:00:00Z",
+      lastBackup: "",
+      previousImage: "reg-prev:9",
+    }],
+  };
 }
 
 function text(result: ReturnType<typeof run>): string {
@@ -59,8 +89,9 @@ describe("ftctl", () => {
     );
     const out = text(result);
     expect({ status: result.status, out }).toEqual({ status: 0, out });
+    expect(out).toContain("docker image inspect family-tree-web:test");
     expect(out).toContain(
-      `docker compose --project-directory ${dest} --env-file ${dest}/.env -p fttry-tree -f ${dest}/compose.yaml -f ${dest}/compose.instance.yaml up -d`,
+      `docker compose --project-directory ${dest} --env-file ${dest}/.env -p fttry-tree -f ${dest}/compose.yaml -f ${dest}/compose.instance.yaml up -d --no-build`,
     );
     expect(existsSync(dest)).toBe(false);
     expect(existsSync(path.join(work, "Caddyfile"))).toBe(false);
@@ -97,9 +128,503 @@ describe("ftctl", () => {
     rmSync(work, { recursive: true, force: true });
     rmSync(bin, { recursive: true, force: true });
   });
+
+  it("يرفض إنشاءً بلا صورة محلية قبل نسخ الأسرار، ويرفض وجهة داخل المصدر", () => {
+    const work = mkdtempSync(path.join(tmpdir(), "ftctl-img-"));
+    const bin = mkdtempSync(path.join(tmpdir(), "ftctl-bin-"));
+    const source = path.join(work, "src");
+    const root = path.join(work, "instances");
+    const log = path.join(bin, "docker.log");
+    writeExe(bin, "docker", `#!/bin/sh\nprintf '%s\\n' "$*" >> ${shQuote(log)}\nexit 1\n`);
+    mkdirSync(source, { recursive: true });
+    writeFileSync(path.join(source, "keep.txt"), "ok\n");
+    writeFileSync(path.join(source, ".admin-initial-password"), "secret-must-not-copy\n");
+    const env = {
+      FTCTL_REGISTRY: path.join(work, "missing.json"),
+      FTCTL_ROOT: root,
+      FTCTL_EDGE_CADDYFILE: path.join(work, "Caddyfile"),
+    };
+    const missing = run(["create", "fttry", "--domain", "fttry.test", "--image", "missing:1", "--from", source], env, bin);
+    expect(missing.status).toBe(5);
+    expect(text(missing)).toContain("image inspect");
+    expect(existsSync(path.join(root, "fttry"))).toBe(false);
+    expect(readFileSync(log, "utf8")).toContain("image inspect missing:1");
+
+    const insideRoot = path.join(source, "nested");
+    const inside = run(
+      ["create", "fttry", "--domain", "fttry.test", "--image", "missing:1", "--from", source, "--dry-run"],
+      { ...env, FTCTL_ROOT: insideRoot },
+      bin,
+    );
+    expect(inside.status).toBe(2);
+    expect(text(inside)).toContain("الوجهة داخل المصدر");
+    expect(existsSync(path.join(insideRoot, "fttry"))).toBe(false);
+    rmSync(work, { recursive: true, force: true });
+    rmSync(bin, { recursive: true, force: true });
+  });
+
+  it("ينسخ الشجرة بلا أسرار وملفات الإدارة", () => {
+    const work = mkdtempSync(path.join(tmpdir(), "ftctl-copy-"));
+    const source = path.join(work, "src");
+    const dest = path.join(work, "dest");
+    mkdirSync(path.join(source, "instances"), { recursive: true });
+    mkdirSync(path.join(source, "storage"), { recursive: true });
+    writeFileSync(path.join(source, "keep.txt"), "kept\n");
+    writeFileSync(path.join(source, ".env"), "SECRET=1\n");
+    writeFileSync(path.join(source, ".env.local"), "SECRET=2\n");
+    writeFileSync(path.join(source, ".admin-initial-password"), "SECRET=3\n");
+    writeFileSync(path.join(source, "instances.json"), "{}\n");
+    writeFileSync(path.join(source, ".ftctl-managed"), "1\n");
+    writeFileSync(path.join(source, "instances", "hidden.txt"), "no\n");
+    writeFileSync(path.join(source, "storage", "hidden.txt"), "no\n");
+    const result = run(["__test", "copy-tree", source, dest], { FTCTL_TEST_HOOK: "1" });
+    expect(result.status).toBe(0);
+    expect(readFileSync(path.join(dest, "keep.txt"), "utf8")).toBe("kept\n");
+    for (const rel of [".env", ".env.local", ".admin-initial-password", "instances.json", ".ftctl-managed", "instances/hidden.txt", "storage/hidden.txt"]) {
+      expect(existsSync(path.join(dest, rel))).toBe(false);
+    }
+    rmSync(work, { recursive: true, force: true });
+  });
+
+  it("يرفض الحذف النهائي للمسارات الخطرة قبل أي حذف ودون docker", () => {
+    const bin = mkdtempSync(path.join(tmpdir(), "ftctl-bin-"));
+    const log = path.join(bin, "docker.log");
+    writeExe(bin, "docker", `#!/bin/sh\nprintf '%s\\n' "$*" >> ${shQuote(log)}\nexit 99\n`);
+    const base = mkdtempSync(path.join(tmpdir(), "ftctl-refuse-"));
+    const root = path.join(base, "instances");
+    mkdirSync(root, { recursive: true });
+    const outside = path.join(base, "outside");
+    mkdirSync(outside, { recursive: true });
+    const parent = base;
+    const holdsRegistry = path.join(root, "fttry");
+    mkdirSync(path.join(holdsRegistry, "storage"), { recursive: true });
+    writeFileSync(path.join(holdsRegistry, ".ftctl-managed"), "1\n");
+    writeFileSync(path.join(holdsRegistry, ".env"), "INSTANCE_NAME=fttry\nAPP_IMAGE=env-image:old\n");
+
+    function refuse(name: string, dir: string, needle: string, registryDir: string, envName = name) {
+      const work = mkdtempSync(path.join(tmpdir(), "ftctl-one-"));
+      const reg = path.join(work, "reg.json");
+      if (dir && dir !== "/" && !existsSync(dir)) mkdirSync(dir, { recursive: true });
+      if (dir && dir !== "/" && envName) {
+        if (!existsSync(path.join(dir, ".env"))) {
+          writeFileSync(path.join(dir, ".env"), `INSTANCE_NAME=${envName}\nAPP_IMAGE=env-image:old\n`);
+        }
+      }
+      writeFileSync(reg, JSON.stringify(registryDoc(name, registryDir)));
+      const result = run(["destroy", name, "--purge", "--dry-run"], {
+        FTCTL_REGISTRY: reg,
+        FTCTL_ROOT: root,
+        FTCTL_EDGE_CADDYFILE: path.join(work, "Caddyfile"),
+        FTCTL_ARCHIVE_DIR: path.join(work, "archive"),
+      }, bin);
+      const out = text(result);
+      expect({ name, status: result.status, out }).toMatchObject({ name, status: 3 });
+      expect(out).toContain(needle);
+      expect(out).not.toContain("حذف المجلد");
+      rmSync(work, { recursive: true, force: true });
+    }
+
+    refuse("fttry", "/", "المسار المحجوز", "/");
+    refuse("fttry", "", "فارغ", "");
+    refuse("family", path.join(root, "family"), "محجوز", path.join(root, "family"));
+    refuse("family2", path.join(root, "family2"), "محجوز", path.join(root, "family2"));
+    refuse("familydemo", path.join(root, "familydemo"), "محجوز", path.join(root, "familydemo"));
+    const adopted = path.join(root, "adopted");
+    mkdirSync(adopted, { recursive: true });
+    writeFileSync(path.join(adopted, ".env"), "INSTANCE_NAME=adopted\nAPP_IMAGE=env-image:old\n");
+    refuse("adopted", adopted, ".ftctl-managed", adopted);
+    refuse("fttry", outside, "ليس تحت", outside);
+    writeFileSync(path.join(root, ".env"), "INSTANCE_NAME=fttry\nAPP_IMAGE=env-image:old\n");
+    refuse("fttry", root, "جذر النسخ نفسه", root);
+    refuse("fttry", parent, "يحتوي جذر النسخ", parent);
+    const regInside = path.join(holdsRegistry, "instances.json");
+    writeFileSync(regInside, JSON.stringify(registryDoc("fttry", holdsRegistry)));
+    const inside = run(["destroy", "fttry", "--purge", "--dry-run"], {
+      FTCTL_REGISTRY: regInside,
+      FTCTL_ROOT: root,
+      FTCTL_EDGE_CADDYFILE: path.join(base, "Caddyfile"),
+      FTCTL_ARCHIVE_DIR: path.join(base, "archive"),
+    }, bin);
+    expect(inside.status).toBe(3);
+    expect(text(inside)).toContain("سجل");
+    expect(text(inside)).not.toContain("حذف المجلد");
+    expect(existsSync(log)).toBe(false);
+    expect(existsSync(holdsRegistry)).toBe(true);
+    rmSync(base, { recursive: true, force: true });
+    rmSync(bin, { recursive: true, force: true });
+  });
+
+  it("يوقف النسخة دون حذف المجلد ويرفض اختلاف INSTANCE_NAME", () => {
+    const work = mkdtempSync(path.join(tmpdir(), "ftctl-stop-"));
+    const root = path.join(work, "instances");
+    const dir = path.join(root, "fttry");
+    const bin = mkdtempSync(path.join(tmpdir(), "ftctl-bin-"));
+    const log = path.join(bin, "docker.log");
+    writeExe(bin, "docker", `#!/bin/sh\nprintf '%s\\n' "$*" >> ${shQuote(log)}\nexit 0\n`);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(path.join(dir, ".ftctl-managed"), "1\n");
+    writeFileSync(path.join(dir, ".env"), "INSTANCE_NAME=other\nAPP_IMAGE=env-image:old\nPOSTGRES_PASSWORD=supersecretshouldnotprint\n");
+    writeFileSync(path.join(dir, "compose.yaml"), "name: family-tree\n");
+    const reg = path.join(work, "reg.json");
+    writeFileSync(reg, JSON.stringify(registryDoc("fttry", dir)));
+    const env = {
+      FTCTL_REGISTRY: reg,
+      FTCTL_ROOT: root,
+      FTCTL_EDGE_CADDYFILE: path.join(work, "Caddyfile"),
+    };
+    const mismatch = run(["destroy", "fttry", "--dry-run"], env, bin);
+    expect(mismatch.status).toBe(3);
+    expect(text(mismatch)).toContain("INSTANCE_NAME");
+    expect(existsSync(log)).toBe(false);
+    expect(existsSync(dir)).toBe(true);
+
+    writeFileSync(path.join(dir, ".env"), "INSTANCE_NAME=fttry\nAPP_IMAGE=env-image:old\nPOSTGRES_PASSWORD=supersecretshouldnotprint\n");
+    const stopped = run(["destroy", "fttry"], env, bin, "fttry\n");
+    const out = text(stopped);
+    expect(stopped.status).toBe(0);
+    expect(out).not.toContain("supersecretshouldnotprint");
+    expect(out).not.toContain("حذف المجلد");
+    expect(existsSync(dir)).toBe(true);
+    expect(readFileSync(log, "utf8")).toContain(" stop");
+    expect(JSON.parse(readFileSync(reg, "utf8")).instances[0].status).toBe("archived");
+    rmSync(work, { recursive: true, force: true });
+    rmSync(bin, { recursive: true, force: true });
+  });
+
+  it("ينسخ أرشيف الحذف النهائي ويتحقق من البصمة ثم يحذف المجلد فقط", () => {
+    const work = mkdtempSync(path.join(tmpdir(), "ftctl-purge-"));
+    const root = path.join(work, "instances");
+    const dir = path.join(root, "fttry");
+    const backups = path.join(dir, "storage", "backups");
+    const bin = mkdtempSync(path.join(tmpdir(), "ftctl-bin-"));
+    const log = path.join(bin, "docker.log");
+    writeExe(bin, "docker", `#!/bin/sh
+printf '%s\\n' "$*" >> ${shQuote(log)}
+case "$*" in
+  *backup.sh*)
+    printf '%s\\n' "[backup] done: /data/backups/family-tree-fttry-2026.tar.gz"
+    exit 0
+    ;;
+esac
+exit 0
+`);
+    mkdirSync(backups, { recursive: true });
+    writeFileSync(path.join(root, "sentinel"), "keep-root\n");
+    writeFileSync(path.join(dir, ".ftctl-managed"), "1\n");
+    writeFileSync(path.join(dir, ".env"), "INSTANCE_NAME=fttry\nAPP_IMAGE=env-image:old\nPOSTGRES_PASSWORD=supersecretshouldnotprint\n");
+    writeFileSync(path.join(dir, "compose.yaml"), "name: family-tree\n");
+    const body = "archive-bytes\n";
+    const archive = path.join(backups, "family-tree-fttry-2026.tar.gz");
+    const hash = createHash("sha256").update(body).digest("hex");
+    writeFileSync(archive, body);
+    writeFileSync(`${archive}.sha256`, `${hash}  family-tree-fttry-2026.tar.gz\n`);
+    const reg = path.join(work, "reg.json");
+    writeFileSync(reg, JSON.stringify(registryDoc("fttry", dir)));
+    const archiveRoot = path.join(work, "archive");
+    const env = {
+      FTCTL_REGISTRY: reg,
+      FTCTL_ROOT: root,
+      FTCTL_ARCHIVE_DIR: archiveRoot,
+      FTCTL_EDGE_CADDYFILE: path.join(work, "Caddyfile"),
+    };
+    const result = run(["destroy", "fttry", "--purge"], env, bin, "fttry\nfttry\n");
+    const out = text(result);
+    expect(result.status).toBe(0);
+    expect(out).not.toContain("supersecretshouldnotprint");
+    expect(existsSync(dir)).toBe(false);
+    expect(readFileSync(path.join(root, "sentinel"), "utf8")).toBe("keep-root\n");
+    const copied = path.join(archiveRoot, "fttry", "family-tree-fttry-2026.tar.gz");
+    expect(readFileSync(copied, "utf8")).toBe(body);
+    expect(readFileSync(`${copied}.sha256`, "utf8")).toContain(hash);
+    expect(JSON.parse(readFileSync(reg, "utf8")).instances[0].status).toBe("purged");
+    const dockerLog = readFileSync(log, "utf8");
+    expect(dockerLog).toContain("run --rm -T --no-deps --entrypoint bash family-backup /usr/local/bin/backup.sh");
+    expect(dockerLog).not.toContain("exec -T");
+    rmSync(work, { recursive: true, force: true });
+    rmSync(bin, { recursive: true, force: true });
+  });
+
+  it("لا يحذف المجلد إذا خالفت بصمة الأرشيف المنسوخ", () => {
+    const work = mkdtempSync(path.join(tmpdir(), "ftctl-badsha-"));
+    const root = path.join(work, "instances");
+    const dir = path.join(root, "fttry");
+    const backups = path.join(dir, "storage", "backups");
+    const bin = mkdtempSync(path.join(tmpdir(), "ftctl-bin-"));
+    const log = path.join(bin, "docker.log");
+    writeExe(bin, "docker", `#!/bin/sh
+printf '%s\\n' "$*" >> ${shQuote(log)}
+case "$*" in
+  *backup.sh*)
+    printf '%s\\n' "[backup] done: /data/backups/family-tree-fttry-2026.tar.gz"
+    exit 0
+    ;;
+esac
+exit 0
+`);
+    mkdirSync(backups, { recursive: true });
+    writeFileSync(path.join(dir, ".ftctl-managed"), "1\n");
+    writeFileSync(path.join(dir, ".env"), "INSTANCE_NAME=fttry\nAPP_IMAGE=env-image:old\n");
+    const archive = path.join(backups, "family-tree-fttry-2026.tar.gz");
+    writeFileSync(archive, "archive-bytes\n");
+    writeFileSync(`${archive}.sha256`, `${"ab".repeat(32)}  family-tree-fttry-2026.tar.gz\n`);
+    const reg = path.join(work, "reg.json");
+    writeFileSync(reg, JSON.stringify(registryDoc("fttry", dir)));
+    const result = run(["destroy", "fttry", "--purge"], {
+      FTCTL_REGISTRY: reg,
+      FTCTL_ROOT: root,
+      FTCTL_ARCHIVE_DIR: path.join(work, "archive"),
+      FTCTL_EDGE_CADDYFILE: path.join(work, "Caddyfile"),
+    }, bin, "fttry\nfttry\n");
+    expect(result.status).toBe(5);
+    expect(text(result)).toContain("بصمة");
+    expect(existsSync(dir)).toBe(true);
+    expect(readFileSync(log, "utf8")).not.toContain("down -v");
+    rmSync(work, { recursive: true, force: true });
+    rmSync(bin, { recursive: true, force: true });
+  });
+
+  it("يقرأ صورة الترقية والتراجع من .env ويطبع inspect و --no-build", () => {
+    const work = mkdtempSync(path.join(tmpdir(), "ftctl-up-"));
+    const root = path.join(work, "instances");
+    const dir = path.join(root, "fttry");
+    const bin = mkdtempSync(path.join(tmpdir(), "ftctl-bin-"));
+    const log = path.join(bin, "docker.log");
+    writeExe(bin, "docker", `#!/bin/sh\nprintf '%s\\n' "$*" >> ${shQuote(log)}\nexit 99\n`);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(path.join(dir, ".env"), "INSTANCE_NAME=fttry\nAPP_IMAGE=env-image:old\nAPP_IMAGE_PREVIOUS=env-prev:1\n");
+    const reg = path.join(work, "reg.json");
+    writeFileSync(reg, JSON.stringify(registryDoc("fttry", dir)));
+    const env = {
+      FTCTL_REGISTRY: reg,
+      FTCTL_ROOT: root,
+      FTCTL_EDGE_CADDYFILE: path.join(work, "Caddyfile"),
+    };
+    const upgrade = run(["upgrade", "fttry", "--image", "env-image:new", "--dry-run"], env, bin);
+    const up = text(upgrade);
+    expect(upgrade.status).toBe(0);
+    expect(up).toContain("env-image:old → env-image:new");
+    expect(up).not.toContain("registry-image:old →");
+    expect(up).toContain("docker image inspect env-image:new");
+    expect(up).toContain("up -d --no-build family-web family-backup");
+    expect(up).toContain("الهجرات لا تُرجَع");
+    const rollback = run(["rollback", "fttry", "--dry-run"], env, bin);
+    const back = text(rollback);
+    expect(rollback.status).toBe(0);
+    expect(back).toContain("env-prev:1");
+    expect(back).not.toContain("reg-prev:9");
+    expect(back).toContain("up -d --no-build family-web family-backup");
+    expect(back).toContain("الهجرات لا تُرجَع");
+    expect(existsSync(log)).toBe(false);
+    rmSync(work, { recursive: true, force: true });
+    rmSync(bin, { recursive: true, force: true });
+  });
+
+  it("يميز السجل التالف عن النسخة غير المسجّلة", () => {
+    const work = mkdtempSync(path.join(tmpdir(), "ftctl-badreg-"));
+    const reg = path.join(work, "reg.json");
+    writeFileSync(reg, "{");
+    const result = run(["destroy", "fttry", "--dry-run"], {
+      FTCTL_REGISTRY: reg,
+      FTCTL_REGISTRY_TOOL: "node",
+      FTCTL_ROOT: path.join(work, "instances"),
+    });
+    expect(result.status).toBe(5);
+    expect(text(result)).toContain("تالف");
+    expect(text(result)).toContain("ليس");
+    rmSync(work, { recursive: true, force: true });
+  });
+
+  it("يكتب Caddy في المكان نفسه بعد التحقق ويحافظ على كتلة الخيارات", () => {
+    const work = mkdtempSync(path.join(tmpdir(), "ftctl-caddy-"));
+    const bin = mkdtempSync(path.join(tmpdir(), "ftctl-bin-"));
+    const file = path.join(work, "Caddyfile");
+    const log = path.join(bin, "docker.log");
+    const capture = path.join(work, "validated");
+    const original = "# note\n\n{\n\tadmin off\n}\n\nkeep-sentinel\n";
+    writeFileSync(file, original);
+    const before = statSync(file).ino;
+    writeExe(bin, "docker", `#!/bin/sh
+printf '%s\\n' "$*" >> ${shQuote(log)}
+case "$*" in
+  *validate*)
+    cat > ${shQuote(capture)}
+    exit 0
+    ;;
+  *reload*)
+    exit 0
+    ;;
+  *inspect*-f*)
+    printf '%s\\n' ${shQuote(file)}
+    exit 0
+    ;;
+  *inspect*)
+    exit 0
+    ;;
+esac
+exit 0
+`);
+    const added = run(["__test", "caddy-add", "fttry", "fttry.test"], {
+      FTCTL_TEST_HOOK: "1",
+      FTCTL_EDGE_CADDYFILE: file,
+      FTCTL_EDGE_CONTAINER: "family-edge-caddy",
+    }, bin);
+    expect(added.status).toBe(0);
+    const next = readFileSync(file, "utf8");
+    expect(statSync(file).ino).toBe(before);
+    const close = next.indexOf("\n}\n");
+    const site = next.indexOf("(family_site)");
+    const keep = next.indexOf("keep-sentinel");
+    const domain = next.indexOf("fttry.test");
+    expect(site).toBeGreaterThan(close);
+    expect(keep).toBeGreaterThan(site);
+    expect(domain).toBeGreaterThan(keep);
+    expect(readFileSync(capture, "utf8")).toContain("(family_site)");
+    const dockerLog = readFileSync(log, "utf8");
+    expect(dockerLog).toContain("caddy validate --adapter caddyfile --config /dev/stdin");
+    expect(dockerLog).toContain("caddy reload");
+
+    writeFileSync(file, original);
+    writeExe(bin, "docker", `#!/bin/sh
+printf '%s\\n' "$*" >> ${shQuote(log)}
+case "$*" in
+  *validate*) exit 1 ;;
+  *reload*) exit 0 ;;
+  *inspect*-f*) printf '%s\\n' ${shQuote(file)}; exit 0 ;;
+  *inspect*) exit 0 ;;
+esac
+exit 0
+`);
+    const rejected = run(["__test", "caddy-add", "fttry", "fttry.test"], {
+      FTCTL_TEST_HOOK: "1",
+      FTCTL_EDGE_CADDYFILE: file,
+    }, bin);
+    expect(rejected.status).toBe(5);
+    expect(readFileSync(file, "utf8")).toBe(original);
+
+    writeFileSync(file, original);
+    writeExe(bin, "docker", `#!/bin/sh
+printf '%s\\n' "$*" >> ${shQuote(log)}
+case "$*" in
+  *validate*) cat >/dev/null; exit 0 ;;
+  *reload*) exit 1 ;;
+  *inspect*-f*) printf '%s\\n' ${shQuote(file)}; exit 0 ;;
+  *inspect*) exit 0 ;;
+esac
+exit 0
+`);
+    const ino = statSync(file).ino;
+    const reloaded = run(["__test", "caddy-add", "fttry", "fttry.test"], {
+      FTCTL_TEST_HOOK: "1",
+      FTCTL_EDGE_CADDYFILE: file,
+    }, bin);
+    expect(reloaded.status).toBe(5);
+    expect(readFileSync(file, "utf8")).toBe(original);
+    expect(statSync(file).ino).toBe(ino);
+
+    const broken = "# BEGIN ftctl fttry\npartial\nkeep-this-line\n";
+    writeFileSync(file, broken);
+    const removed = run(["__test", "caddy-remove", "fttry"], {
+      FTCTL_TEST_HOOK: "1",
+      FTCTL_EDGE_CADDYFILE: file,
+    }, bin);
+    expect(removed.status).not.toBe(0);
+    expect(readFileSync(file, "utf8")).toBe(broken);
+    expect(text(removed)).toContain("END");
+    rmSync(work, { recursive: true, force: true });
+    rmSync(bin, { recursive: true, force: true });
+  });
 });
 
 describe("backup scripts", () => {
+  it("ينجح النسخ الواضح ويرفض فشل pg_dump ومفاتيح age الفارغة", () => {
+    const bin = mkdtempSync(path.join(tmpdir(), "ft-backup-bin-"));
+    writeExe(bin, "pg_dump", `#!/bin/sh
+prev=""
+out=""
+for a in "$@"; do
+  if [ "$prev" = "-f" ]; then out="$a"; fi
+  prev="$a"
+done
+mkdir -p "$(dirname "$out")"
+printf 'dump\\n' > "$out"
+exit 0
+`);
+    writeExe(bin, "psql", "#!/bin/sh\nprintf '1\\n'\nexit 0\n");
+    const root = mkdtempSync(path.join(tmpdir(), "ft-backup-ok-"));
+    const uploads = path.join(root, "uploads");
+    mkdirSync(uploads, { recursive: true });
+    const ok = spawnSync("bash", [path.join(repo, "scripts", "backup.sh")], {
+      encoding: "utf8",
+      timeout: 20000,
+      env: {
+        ...process.env,
+        PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}`,
+        BACKUP_ROOT: path.join(root, "backups"),
+        UPLOADS_DIR: uploads,
+        INSTANCE_NAME: "fttry",
+        BACKUP_AGE_RECIPIENTS: "",
+        BACKUP_AGE_RECIPIENTS_FILE: "",
+      },
+    });
+    expect(ok.status).toBe(0);
+    expect(`${ok.stdout ?? ""}${ok.stderr ?? ""}`).toContain("[backup] done:");
+    const names = readdirSync(path.join(root, "backups"));
+    expect(names.some((name) => name.endsWith(".tar.gz"))).toBe(true);
+    expect(names.some((name) => name.includes(".tmp"))).toBe(false);
+
+    writeExe(bin, "pg_dump", "#!/bin/sh\nexit 1\n");
+    const badRoot = path.join(root, "bad");
+    const bad = spawnSync("bash", [path.join(repo, "scripts", "backup.sh")], {
+      encoding: "utf8",
+      timeout: 20000,
+      env: {
+        ...process.env,
+        PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}`,
+        BACKUP_ROOT: badRoot,
+        UPLOADS_DIR: uploads,
+        BACKUP_AGE_RECIPIENTS: "",
+        BACKUP_AGE_RECIPIENTS_FILE: "",
+      },
+    });
+    expect(bad.status).not.toBe(0);
+    const leftover = existsSync(badRoot) ? readdirSync(badRoot) : [];
+    expect(leftover.some((name) => name.endsWith(".tar.gz") || name.includes(".tmp"))).toBe(false);
+
+    const emptyRoot = path.join(root, "empty-keys");
+    const empty = spawnSync("bash", [path.join(repo, "scripts", "backup.sh")], {
+      encoding: "utf8",
+      timeout: 20000,
+      env: {
+        ...process.env,
+        PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}`,
+        BACKUP_ROOT: emptyRoot,
+        BACKUP_AGE_RECIPIENTS: " , ",
+        BACKUP_AGE_RECIPIENTS_FILE: "",
+      },
+    });
+    expect(empty.status).toBe(1);
+    expect(`${empty.stdout ?? ""}${empty.stderr ?? ""}`).toContain("age");
+    expect(existsSync(emptyRoot)).toBe(false);
+
+    const comments = path.join(root, "recipients.txt");
+    writeFileSync(comments, "# only a comment\n\n");
+    const commented = spawnSync("bash", [path.join(repo, "scripts", "backup.sh")], {
+      encoding: "utf8",
+      timeout: 20000,
+      env: {
+        ...process.env,
+        PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}`,
+        BACKUP_ROOT: path.join(root, "comment-keys"),
+        BACKUP_AGE_RECIPIENTS: "",
+        BACKUP_AGE_RECIPIENTS_FILE: comments,
+      },
+    });
+    expect(commented.status).toBe(1);
+    expect(existsSync(path.join(root, "comment-keys"))).toBe(false);
+    rmSync(bin, { recursive: true, force: true });
+    rmSync(root, { recursive: true, force: true });
+  });
+
   it("يرفض مستلم age غير صالح قبل إنشاء مجلد النسخ", () => {
     const root = path.join(tmpdir(), `ft-backup-should-not-exist-${process.pid}`);
     const result = spawnSync("bash", [path.join(repo, "scripts", "backup.sh")], {
@@ -109,5 +634,29 @@ describe("backup scripts", () => {
     expect(result.status).not.toBe(0);
     expect(`${result.stdout ?? ""}${result.stderr ?? ""}`).toContain("age");
     expect(existsSync(root)).toBe(false);
+  });
+
+  it("يبقي صورة النسخ الافتراضية postgres ويستثني مجلدات الإدارة من صورة البناء", () => {
+    const compose = readFileSync(path.join(repo, "compose.yaml"), "utf8");
+    const backup = compose.slice(compose.indexOf("\n  family-backup:"));
+    expect(backup).toContain("image: ${BACKUP_IMAGE:-postgres:17-bookworm}");
+    expect(backup).not.toContain("\n    build:");
+    const ignore = readFileSync(path.join(repo, ".dockerignore"), "utf8");
+    expect(ignore).toContain("instances/");
+    expect(ignore).toContain("**/.admin-initial-password");
+    expect(ignore).toContain("**/storage/");
+    expect(ignore).toContain("!.env.example");
+    const lib = readFileSync(path.join(repo, "scripts", "lib-compose.sh"), "utf8");
+    expect(lib).toContain("ensure_age_backup_image");
+    expect(lib).toContain("family-tree-backup:17");
+    expect(lib).toContain("Dockerfile.backup");
+    expect(readFileSync(path.join(repo, "scripts", "install.sh"), "utf8")).toContain("ensure_age_backup_image");
+    expect(readFileSync(path.join(repo, "scripts", "update.sh"), "utf8")).toContain("ensure_age_backup_image");
+    const restore = readFileSync(path.join(repo, "scripts", "restore.sh"), "utf8");
+    expect(restore).toContain('ident="$(realpath "${ident}")"');
+    expect(restore).toContain('-v "${ident}:/run/age/key:ro"');
+    const ops = readFileSync(path.join(repo, "docs", "OPERATIONS.md"), "utf8");
+    expect(ops).toContain("/opt/ftctl/instances");
+    expect(ops).toContain("pull-offsite-backups.sh");
   });
 });

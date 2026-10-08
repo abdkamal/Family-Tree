@@ -21,6 +21,7 @@ function toExportFilters(f: TreeFilters) {
     minAge: f.minAge === "" ? null : Number(f.minAge),
     maxAge: f.maxAge === "" ? null : Number(f.maxAge),
     lifeStatus: f.lifeStatus || null,
+    maritalStatus: f.maritalStatus || null,
     residence: f.residence || null,
     country: f.country,
     districtRegion: f.districtRegion,

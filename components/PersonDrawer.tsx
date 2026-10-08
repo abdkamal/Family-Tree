@@ -19,6 +19,7 @@ import { Avatar } from "@/components/ui/Avatar";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
 import { PersonForm } from "@/components/PersonForm";
+import { maritalStatusLabel } from "@/lib/marital";
 import { DeletePersonDialog } from "@/components/DeletePersonDialog";
 import { useToast } from "@/components/ui/Toast";
 import { api } from "@/lib/client-api";
@@ -352,6 +353,14 @@ export function PersonDrawer({
                   <InfoRow label="رقم الهوية" value={data.nationalId} ltr />
                   <InfoRow label="تاريخ الميلاد" value={data.birthDate} ltr />
                   <InfoRow label="العمر" value={data.ageLabel} />
+                  <InfoRow label="الحالة الاجتماعية" value={maritalStatusLabel(data.maritalStatus, data.gender)} />
+                  <div className="py-1.5 text-sm" title={`الشخص: ${data.household.self}، الأزواج: ${data.household.spouses}، الأبناء: ${data.household.children}`}>
+                    <div className="flex justify-between gap-3">
+                      <span className="text-[var(--text-muted)]">عدد أفراد الأسرة</span>
+                      <span className="num-ltr font-medium">{data.household.total}</span>
+                    </div>
+                    <p className="text-xs text-[var(--text-muted)]">الشخص {data.household.self} · الأزواج {data.household.spouses} · الأبناء {data.household.children}</p>
+                  </div>
                   <InfoRow label="تاريخ الوفاة" value={data.deathDate} ltr />
                   <InfoRow label="الهاتف" value={data.phone} ltr />
                   <InfoRow label="رقم الواتساب" value={data.whatsapp} ltr />
@@ -539,6 +548,7 @@ export function PersonDrawer({
               nationalId: data.nationalId ?? "",
               birthDate: data.birthDateISO ?? "",
               lifeStatus: data.lifeStatus,
+              maritalStatus: data.maritalStatus ?? "",
               deathDate: data.deathDateISO ?? "",
               phone: data.phone ?? "",
               whatsapp: data.whatsapp ?? "",

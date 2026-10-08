@@ -4,6 +4,8 @@ import { getAppToday } from "./settings";
 import { computeAge, formatDateAr, toISODate } from "./age";
 import type { Gender } from "./labels";
 import type { EducationLevelValue } from "./education";
+import type { MaritalStatus } from "@prisma/client";
+import { householdSizesFor, type HouseholdSize } from "./household";
 
 export interface PersonRef {
   id: string;
@@ -23,6 +25,8 @@ export interface PersonDetails {
   legacyFullName: string | null;
   gender: Gender;
   lifeStatus: "ALIVE" | "DECEASED";
+  maritalStatus: MaritalStatus | null;
+  household: HouseholdSize;
   birthDate: string | null;
   deathDate: string | null;
   birthDateISO: string | null;
@@ -165,6 +169,7 @@ export async function getPersonDetails(
   const brothers = siblings.filter((s) => s.gender === "MALE").map(toRef);
   const sisters = siblings.filter((s) => s.gender === "FEMALE").map(toRef);
 
+  const household = (await householdSizesFor(prisma, [id])).get(id) ?? { total: 0, self: 0, spouses: 0, children: 0 };
   const age = computeAge({
     birthDate: p.birthDate,
     lifeStatus: p.lifeStatus,
@@ -185,6 +190,8 @@ export async function getPersonDetails(
     legacyFullName: p.legacyFullName,
     gender: p.gender,
     lifeStatus: p.lifeStatus,
+    maritalStatus: p.maritalStatus,
+    household,
     birthDate: formatDateAr(p.birthDate),
     deathDate: formatDateAr(p.deathDate),
     birthDateISO: isAdmin ? toISODate(p.birthDate) : null,

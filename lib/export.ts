@@ -9,6 +9,8 @@ import { educationLabel, matchingEducationLevels, type EducationLevelValue } fro
 import type { Prisma } from "@prisma/client";
 import { compactArabicSearch } from "./arabic";
 import { csvCell } from "./csv";
+import { maritalStatusLabel } from "./marital";
+import { householdSizesFor } from "./household";
 import { getAppToday } from "./settings";
 
 export interface ExportFilters {
@@ -17,6 +19,7 @@ export interface ExportFilters {
   minAge?: number | null;
   maxAge?: number | null;
   lifeStatus?: "ALIVE" | "DECEASED" | null;
+  maritalStatus?: "SINGLE" | "MARRIED" | "DIVORCED" | "WIDOWED" | null;
   residence?: string | null;
   country?: string[];
   districtRegion?: string[];
@@ -41,6 +44,7 @@ interface Row {
   nationalId: string | null;
   birthDate: Date | null;
   lifeStatus: "ALIVE" | "DECEASED";
+  maritalStatus: "SINGLE" | "MARRIED" | "DIVORCED" | "WIDOWED" | null;
   deathDate: Date | null;
   phone: string | null;
   whatsapp: string | null;
@@ -59,6 +63,7 @@ interface Row {
   ageAtRef: number | null;
   fatherRel: string | null;
   motherRel: string | null;
+  householdSize: number;
 }
 
 // أعمدة تُصدَّر كنص دائمًا (حفاظًا على الأصفار البادئة والأرقام الطويلة)
@@ -77,6 +82,8 @@ const COLUMN_LABELS: Record<string, string> = {
   age: "العمر",
   gender: "الجنس",
   lifeStatus: "الحالة",
+  maritalStatus: "الحالة الاجتماعية",
+  householdSize: "عدد أفراد الأسرة",
   phone: "الهاتف",
   whatsapp: "رقم الواتساب",
   residence: "مكان الإقامة",
@@ -127,7 +134,7 @@ export async function collectMatching(filters: ExportFilters): Promise<Row[]> {
       where: { isArchived: false, id: { notIn: [...inTree] } },
       orderBy: { fullName: "asc" },
       select: {
-        id: true, gender: true, birthDate: true, lifeStatus: true, deathDate: true,
+        id: true, gender: true, birthDate: true, lifeStatus: true, maritalStatus: true, deathDate: true,
         residence: true, country: true, districtRegion: true, governorate: true,
         city: true, neighborhood: true,
       },
@@ -139,6 +146,7 @@ export async function collectMatching(filters: ExportFilters): Promise<Row[]> {
     minAge: filters.minAge ?? null,
     maxAge: filters.maxAge ?? null,
     lifeStatus: filters.lifeStatus ?? null,
+    maritalStatus: filters.maritalStatus ?? null,
     residence: filters.residence ?? null,
     country: filters.country ?? [],
     districtRegion: filters.districtRegion ?? [],
@@ -158,6 +166,7 @@ export async function collectMatching(filters: ExportFilters): Promise<Row[]> {
           gender: n.gender,
           birthDate: n.birthDate,
           lifeStatus: n.lifeStatus,
+          maritalStatus: n.maritalStatus,
           deathDate: n.deathDate,
           residence: n.residence,
           country: n.country,
@@ -202,6 +211,7 @@ export async function collectMatching(filters: ExportFilters): Promise<Row[]> {
   // نحافظ على ترتيب الشجرة
   const order = new Map(matchIds.map((id, i) => [id, i]));
   people.sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0));
+  const households = await householdSizesFor(prisma, people.map((p) => p.id));
 
   return people.map((p) => {
     const father = p.asChildLinks.find((l) => l.parentRole === "FATHER");
@@ -217,6 +227,7 @@ export async function collectMatching(filters: ExportFilters): Promise<Row[]> {
       nationalId: p.nationalId,
       birthDate: p.birthDate,
       lifeStatus: p.lifeStatus,
+      maritalStatus: p.maritalStatus,
       deathDate: p.deathDate,
       phone: p.phone,
       whatsapp: p.whatsapp,
@@ -235,6 +246,7 @@ export async function collectMatching(filters: ExportFilters): Promise<Row[]> {
       ageAtRef: ageAt(p.birthDate, p.lifeStatus, p.deathDate, ref),
       fatherRel: father?.parent.fullName ?? null,
       motherRel: mother?.parent.fullName ?? null,
+      householdSize: households.get(p.id)?.total ?? 0,
     };
   });
 }
@@ -253,6 +265,8 @@ function cellValue(row: Row, key: string): string | number {
     case "age": return row.ageAtRef ?? "";
     case "gender": return genderLabel(row.gender);
     case "lifeStatus": return row.lifeStatus === "ALIVE" ? "حي" : "متوفى";
+    case "maritalStatus": return row.maritalStatus ? maritalStatusLabel(row.maritalStatus, row.gender) : "";
+    case "householdSize": return row.householdSize;
     case "phone": return row.phone ?? "";
     case "whatsapp": return row.whatsapp ?? "";
     case "residence": return row.residence ?? "";
@@ -277,6 +291,7 @@ function filtersSummary(filters: ExportFilters): string[] {
   if (filters.gender) s.push(`الجنس: ${genderLabel(filters.gender)}`);
   if (filters.lifeStatus)
     s.push(`الحالة: ${filters.lifeStatus === "ALIVE" ? "حي" : "متوفى"}`);
+  if (filters.maritalStatus) s.push(`الحالة الاجتماعية: ${maritalStatusLabel(filters.maritalStatus)}`);
   if (filters.minAge != null) s.push(`العمر من: ${filters.minAge}`);
   if (filters.maxAge != null) s.push(`العمر إلى: ${filters.maxAge}`);
   if (filters.residence) s.push(`الإقامة: ${filters.residence}`);

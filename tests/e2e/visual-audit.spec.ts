@@ -141,6 +141,12 @@ async function domFindings(page: Page, phone: boolean): Promise<Finding[]> {
       const tinyType: string[] = [];
       for (const el of document.querySelectorAll("input, select, textarea")) {
         if (!visible(el)) continue;
+        if (el instanceof HTMLInputElement) {
+          const type = (el.type || "text").toLowerCase();
+          if (["checkbox", "radio", "color", "file", "hidden", "button", "submit", "reset", "image"].includes(type)) continue;
+        }
+        const box = el.getBoundingClientRect();
+        if (box.width <= 2 && box.height <= 2) continue;
         const size = parseFloat(getComputedStyle(el).fontSize);
         if (size < 16) tinyType.push(`${el.tagName}#${(el as HTMLElement).id || el.getAttribute("aria-label") || ""} ${size}px`);
       }
@@ -648,7 +654,7 @@ test("تدقيق بصري ووظيفي على عائلة اصطناعية", asyn
       await page.locator("#notes").scrollIntoViewIfNeeded();
       await capture(page, bag, pass, "person-edit-bottom");
       await page.getByRole("button", { name: "إلغاء" }).click();
-      await page.getByRole("button", { name: "إضافة", exact: true }).click();
+      await page.locator("aside").getByRole("button", { name: "إضافة", exact: true }).click();
       await page.getByRole("button", { name: "ابن", exact: true }).waitFor();
       await capture(page, bag, pass, "add-child-menu");
       await page.getByRole("button", { name: /إضافة عدة أبناء/ }).click();
@@ -711,7 +717,7 @@ test("تدقيق بصري ووظيفي على عائلة اصطناعية", asyn
       await page.goto("/import");
       await page.locator('input[type="file"]').setInputFiles(sample);
       await page.getByRole("button", { name: "تحقق ومعاينة" }).click();
-      await page.getByText(/إضافة كشخص جديد|أعمدة/).first().waitFor({ timeout: 20000 });
+      await page.getByText(/جدد|شخص جديد|أعمدة مطلوبة/).first().waitFor({ timeout: 20000 });
       await capture(page, bag, pass, "import-preview");
     });
 

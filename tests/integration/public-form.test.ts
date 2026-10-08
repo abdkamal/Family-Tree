@@ -15,14 +15,17 @@ import { pendingPhotoPath } from "@/lib/photos";
 import { POST as verifyRoute } from "@/app/api/public/form/verify/route";
 import { GET as meRoute } from "@/app/api/public/form/me/route";
 import { POST as submitRoute } from "@/app/api/public/form/submit/route";
+import { POST as registerRoute } from "@/app/api/public/form/register/route";
 import { POST as photoRoute } from "@/app/api/public/form/photo/route";
 import {
   attachPendingPhoto,
+  formAdminSummary,
   getEditRequestDetail,
   loadFormView,
   resetPublicFormLimits,
   reviewEditRequest,
   submitEditRequest,
+  submitNewMember,
   verifyIdentity,
 } from "@/lib/public-form";
 import { dbTestsAllowed } from "./guard";
@@ -393,6 +396,87 @@ describe("نموذج العائلة على قاعدة الاختبار", () => {
       await rm(dir, { recursive: true, force: true });
     }
   });
+
+  it("يسجّل فردًا جديدًا تحت الأب ويخفي نتيجة المطابقة عن المرسِل", async () => {
+    const father = await createPerson(input({
+      firstName: "خالد", fatherName: "علي", familyName: "النجار", nationalId: "111222333", gender: "MALE",
+    }), { isBranchRoot: true });
+    const mother = await createPerson(input({ firstName: "سعاد", gender: "FEMALE", nationalId: "333222111" }));
+    await addSpouse(father.id, mother.id);
+    const matchedBody = {
+      firstName: "وليد", gender: "MALE", birthDate: "2010-04-04", nationalId: "777888999",
+      motherName: "سعاد", fatherNationalId: "111222333", phone: "0591234567", lifeStatus: "ALIVE",
+    };
+    const unmatchedBody = { ...matchedBody, nationalId: "777888998", fatherNationalId: "000111222" };
+    const matchedRes = await registerRoute(postJson("/api/public/form/register", matchedBody));
+    const unmatchedRes = await registerRoute(postJson("/api/public/form/register", unmatchedBody));
+    expect(matchedRes.status).toBe(201);
+    expect(unmatchedRes.status).toBe(201);
+    const matchedJson = await matchedRes.json();
+    const unmatchedJson = await unmatchedRes.json();
+    expect(Object.keys(matchedJson).sort()).toEqual(Object.keys(unmatchedJson).sort());
+    expect(matchedJson).toEqual({ reference: expect.any(String) });
+    expect(JSON.stringify(matchedJson)).not.toContain("خالد");
+    expect(JSON.stringify(unmatchedJson)).not.toContain("خالد");
+
+    const matched = await prisma.editRequest.findFirstOrThrow({ where: { personId: father.id, kind: "NEW_MEMBER" } });
+    expect(matched.status).toBe("PENDING");
+    expect(matched.payload).toMatchObject({ fatherMatched: true });
+    const unmatched = await prisma.editRequest.findFirstOrThrow({ where: { kind: "NEW_MEMBER", personId: null } });
+    expect(unmatched.payload).toMatchObject({ fatherMatched: false });
+    expect((await formAdminSummary()).pending).toBe(2);
+
+    await createPerson(input({ firstName: "موجود", nationalId: "666555444", gender: "FEMALE" }));
+    const duplicate = await registerRoute(postJson("/api/public/form/register", {
+      ...matchedBody,
+      nationalId: "666555444",
+      fatherNationalId: "000111222",
+    }));
+    expect(duplicate.status).toBe(201);
+    const duplicateJson = await duplicate.json();
+    expect(Object.keys(duplicateJson).sort()).toEqual(Object.keys(matchedJson).sort());
+    expect(duplicateJson).toEqual({ reference: expect.any(String) });
+    expect(await prisma.editRequest.count()).toBe(2);
+
+    const detail = await getEditRequestDetail(matched.id);
+    expect(detail.kind).toBe("NEW_MEMBER");
+    expect(detail.newMember?.father?.id).toBe(father.id);
+    expect(detail.newMember?.suggestedMotherId).toBe(mother.id);
+    const admin = await reviewer();
+    await reviewEditRequest(matched.id, admin.id, { action: "approve", motherId: mother.id });
+    const child = await prisma.person.findFirstOrThrow({ where: { nationalId: "777888999" } });
+    expect(child.fatherName).toBe("خالد");
+    expect(child.grandfatherName).toBe("علي");
+    expect(child.familyName).toBe("النجار");
+    expect(child.motherName).toBe("سعاد");
+    const links = await prisma.parentChild.findMany({ where: { childId: child.id } });
+    expect(links.map((l) => l.parentId).sort()).toEqual([father.id, mother.id].sort());
+    expect((await prisma.editRequest.findUniqueOrThrow({ where: { id: matched.id } })).status).toBe("APPROVED");
+  });
+
+  it("يرفض اعتماد التسجيل إذا غاب الأب ولا يحفظ هوية مستخدمة والنموذج المغلق والحد", async () => {
+    const father = await createPerson(input({ firstName: "سالم", nationalId: "555000111", gender: "MALE" }), { isBranchRoot: true });
+    const body = {
+      firstName: "ياسر", gender: "MALE", birthDate: "2011-02-02", nationalId: "444000111",
+      motherName: "هدى", fatherNationalId: "555000111", phone: "0590001111", lifeStatus: "ALIVE",
+    };
+    await submitNewMember(body, "ip-missing-father");
+    const pending = await prisma.editRequest.findFirstOrThrow({ where: { kind: "NEW_MEMBER" } });
+    await prisma.person.update({ where: { id: father.id }, data: { isArchived: true } });
+    const admin = await reviewer();
+    await expect(reviewEditRequest(pending.id, admin.id, { action: "approve" })).rejects.toThrow(/الأب/);
+    expect((await prisma.editRequest.findUniqueOrThrow({ where: { id: pending.id } })).status).toBe("PENDING");
+
+    await prisma.appSettings.update({ where: { id: 1 }, data: { publicFormEnabled: false } });
+    await expect(submitNewMember(body, "ip-closed")).rejects.toThrow(/مغلقة/);
+    await prisma.appSettings.update({ where: { id: 1 }, data: { publicFormEnabled: true } });
+
+    resetPublicFormLimits();
+    for (let i = 0; i < 10; i++) {
+      await submitNewMember({ ...body, nationalId: `80000000${i}`, fatherNationalId: "999000111" }, "ip-new-member-limit");
+    }
+    await expect(submitNewMember({ ...body, nationalId: "800000099", fatherNationalId: "999000111" }, "ip-new-member-limit")).rejects.toMatchObject({ status: 429 });
+  });
 });
 
 function cookieHeader(res: Response) {
@@ -424,6 +508,14 @@ function postVerify(nationalId: string, secure = false, birthDate = "1984-08-08"
 function authedGet(token: string) {
   return new NextRequest("http://127.0.0.1/api/public/form/me", {
     headers: { cookie: `ft_form=${token}`, host: "127.0.0.1" },
+  });
+}
+
+function postJson(pathname: string, body: unknown) {
+  return new NextRequest(`http://127.0.0.1${pathname}`, {
+    method: "POST",
+    headers: { origin: "http://127.0.0.1", host: "127.0.0.1", "content-type": "application/json" },
+    body: JSON.stringify(body),
   });
 }
 

@@ -5,6 +5,7 @@ import {
   maskSensitive,
   motherNameMatches,
   nationalIdsEqual,
+  newMemberSchema,
   newPersonLines,
 } from "@/lib/public-form-match";
 
@@ -60,5 +61,30 @@ describe("تفاصيل الأشخاص الجدد في المراجعة", () => {
   it("تُظهر تاريخ الوفاة للمتوفى فقط", () => {
     expect(newPersonLines({ lifeStatus: "DECEASED", deathDate: "2001-01-01" })).toContainEqual({ label: "تاريخ الوفاة", value: "2001-01-01" });
     expect(newPersonLines({ lifeStatus: "ALIVE", deathDate: "2001-01-01" }).map((l) => l.label)).not.toContain("تاريخ الوفاة");
+  });
+});
+
+describe("تسجيل فرد جديد", () => {
+  const valid = {
+    firstName: "أحمد",
+    gender: "MALE" as const,
+    birthDate: "2000-01-02",
+    nationalId: "123456789",
+    motherName: "فاطمة علي",
+    fatherNationalId: "987654321",
+    phone: "0591111111",
+    lifeStatus: "ALIVE" as const,
+  };
+
+  it("يرفض غياب أي حقل أساسي ويطلب تاريخ الوفاة للمتوفى", () => {
+    expect(newMemberSchema.safeParse(valid).success).toBe(true);
+    for (const key of Object.keys(valid) as (keyof typeof valid)[]) {
+      const missing = { ...valid };
+      delete missing[key];
+      expect(newMemberSchema.safeParse(missing).success, key).toBe(false);
+    }
+    expect(newMemberSchema.safeParse({ ...valid, firstName: "  " }).success).toBe(false);
+    expect(newMemberSchema.safeParse({ ...valid, lifeStatus: "DECEASED" }).success).toBe(false);
+    expect(newMemberSchema.safeParse({ ...valid, lifeStatus: "DECEASED", deathDate: "2020-05-05" }).success).toBe(true);
   });
 });

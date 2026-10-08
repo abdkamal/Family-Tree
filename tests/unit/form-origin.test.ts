@@ -25,5 +25,12 @@ describe("أصل طلبات النموذج", () => {
       body: "{}",
     }));
     expect(accepted.status).toBe(200);
+
+    const register = middleware(new NextRequest("http://127.0.0.1/api/public/form/register", {
+      method: "POST",
+      headers: { origin: "https://evil.example", host: "127.0.0.1", "content-type": "application/json" },
+      body: "{}",
+    }));
+    expect(register.status).toBe(403);
   });
 });

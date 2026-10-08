@@ -1079,6 +1079,9 @@ assert_purge_allowed() {
   if reserved_name "$name"; then
     die "الاسم ${name} محجوز (family أو family2 أو familydemo) ولن يُحذف نهائيًا." 3
   fi
+  if [ "${INST[origin]:-}" = "adopted" ]; then
+    die "النسخة ${name} متبنّاة. detach manually" 3
+  fi
   [ -n "$dir" ] || die "مجلد النسخة فارغ. لن يُحذف شيء." 3
   dir_real="$(realpath -m "$dir")"
   [ -n "$dir_real" ] || die "تعذّر حل مسار المجلد. لن يُحذف شيء." 3
@@ -1107,9 +1110,6 @@ assert_purge_allowed() {
       die "المجلد ${dir_real} يحتوي سجل النسخ ${reg_real}. لن يُحذف شيء." 3
       ;;
   esac
-  if [ "${INST[origin]:-}" = "adopted" ]; then
-    die "النسخة ${name} متبنّاة. detach manually" 3
-  fi
   assert_not_archive_path "$dir_real"
   [ -f "$dir/.ftctl-managed" ] || die "لا توجد علامة ${dir}/.ftctl-managed. النسخ المتبنّاة وغير المُدارة لا تُحذف نهائيًا." 3
   [ -d "$dir_real" ] || die "المجلد ${dir_real} غير موجود. لن يُحذف شيء." 3

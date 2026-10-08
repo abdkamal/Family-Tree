@@ -13,6 +13,7 @@
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
     "test": "vitest run tests/unit",
+    "test:scripts": "vitest run tests/unit/ftctl-scripts.test.ts",
     "test:integration": "vitest run --config vitest.integration.config.ts",
     "test:e2e": "playwright test",
     "prisma:generate": "prisma generate",

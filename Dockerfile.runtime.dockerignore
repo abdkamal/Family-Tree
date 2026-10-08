@@ -17,3 +17,6 @@ tests/e2e
 docs/screenshots
 verify_specific_id.mjs
 .review
+instances/
+**/.admin-initial-password
+**/storage/

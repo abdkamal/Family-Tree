@@ -18,14 +18,14 @@ TS="$(date +%Y-%m-%d-%H%M%S)"
 # النسخة الأصلية (family) بلا اسم في الأرشيف للتوافق؛ غيرها يُدرج اسمه
 if [ "${INSTANCE}" = "family" ]; then PREFIX="family-tree"; else PREFIX="family-tree-${INSTANCE}"; fi
 NAME="${PREFIX}-${TS}"
-WORK="$(mktemp -d)"
-STAGE="${WORK}/${NAME}"
+WORK=""
+STAGE=""
 TMP_FINAL=""
 TMP_SHA=""
 cleanup() {
   # آخر أمر في الفخ كان يُعيد 1 عندما يكون TMP_SHA فارغًا، فيفشل كل نسخ ناجح.
   local rc=$?
-  rm -rf -- "${WORK}" || true
+  if [ -n "${WORK:-}" ]; then rm -rf -- "${WORK}" || true; fi
   if [ -n "${TMP_FINAL}" ]; then rm -f -- "${TMP_FINAL}" || true; fi
   if [ -n "${TMP_SHA}" ]; then rm -f -- "${TMP_SHA}" || true; fi
   exit "${rc}"
@@ -62,6 +62,15 @@ if [ -n "${BACKUP_AGE_RECIPIENTS:-}" ] || [ -n "${BACKUP_AGE_RECIPIENTS_FILE:-}"
   fi
 fi
 
+if [ "${#RECIPIENTS[@]}" -gt 0 ]; then
+  STAGE_ROOT="${BACKUP_STAGE_ROOT:-/tmp}"
+  mkdir -p "${STAGE_ROOT}"
+  find "${STAGE_ROOT}" -mindepth 1 -maxdepth 1 -type d -name 'ftbackup.*' -mtime +0 -exec rm -rf {} +
+  WORK="$(mktemp -d "${STAGE_ROOT}/ftbackup.XXXXXX")"
+else
+  WORK="$(mktemp -d)"
+fi
+STAGE="${WORK}/${NAME}"
 mkdir -p "${STAGE}" "${BACKUP_ROOT}"
 
 echo "[backup] dumping database '${DB}'..."

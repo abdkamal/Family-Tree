@@ -189,7 +189,14 @@ Workflow: نسخة احتياطية (فشلها يلغي التحديث) → و�
 
 صورة `family-backup` الافتراضية هي `postgres:17-bookworm` (`BACKUP_IMAGE` غير مضبوط) حتى تبقى أوامر `--no-build` كما هي للنسخ الحالية، ومن دون وسم بناء داخل `compose.yaml`. عند ضبط `BACKUP_AGE_RECIPIENTS` أو `BACKUP_AGE_RECIPIENTS_FILE` يبني `install.sh` و`update.sh` صورة `family-tree-backup:17` من `Dockerfile.backup` (postgres + حزمة `age`) ويكتبان `BACKUP_IMAGE` في `.env`. لا يُعاد وسم صورة postgres الرسمية. بلا هذه الصورة يفشل النسخ إذا طُلب التشفير بدل كتابة أرشيف واضح.
 
-ضع المفاتيح **العامة** في `.env` (مفصولة بفاصلة) أو في ملف داخل الحاوية عبر `BACKUP_AGE_RECIPIENTS_FILE`:
+فضّل `BACKUP_AGE_RECIPIENTS` داخل `.env` (مفاتيح عامة مفصولة بفاصلة). `BACKUP_AGE_RECIPIENTS_FILE` مسار **داخل** حاوية `family-backup` وليس على المضيف. الملف غير مركّب افتراضيًا؛ أضف حجمًا ثم أشر إليه، مثلاً:
+
+```yaml
+volumes:
+  - ./secrets/age-recipients.txt:/run/age-recipients.txt:ro
+```
+
+و`BACKUP_AGE_RECIPIENTS_FILE=/run/age-recipients.txt`. المفاتيح العامة فقط:
 
 ```bash
 age-keygen -o ~/age-family-key.txt

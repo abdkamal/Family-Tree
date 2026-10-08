@@ -64,7 +64,8 @@ case "${ARCHIVE}" in
     if command -v age >/dev/null 2>&1; then
       age -d -i "${ident}" -- "${ARCHIVE}" | tar xz -C "${WORK}"
     else
-      image="${BACKUP_IMAGE:-family-tree-backup:17}"
+      image="$(getenv BACKUP_IMAGE)"
+      if [ -z "${image}" ]; then image="${BACKUP_IMAGE:-family-tree-backup:17}"; fi
       docker run --rm -i --entrypoint age -v "${ident}:/run/age/key:ro" "${image}" -d -i /run/age/key < "${ARCHIVE}" | tar xz -C "${WORK}"
     fi
     ;;

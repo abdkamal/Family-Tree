@@ -289,11 +289,19 @@ jobs:
             exit 1
           fi
           npx playwright test --project=audit --reporter=list
+      # upload-artifact@v4 يتخطى ما يطابقه .gitignore، و/visual-audit مستثناة حتى لا تُلتزم اللقطات.
+      - name: stage visual audit
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/visual-audit"
+          if [ -d visual-audit ]; then
+            cp -a visual-audit/. "$RUNNER_TEMP/visual-audit/"
+          fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: visual-audit
-          path: visual-audit
+          path: ${{ runner.temp }}/visual-audit
           if-no-files-found: warn
           retention-days: 7
 

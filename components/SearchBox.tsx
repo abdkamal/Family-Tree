@@ -50,7 +50,7 @@ export function SearchBox({ onPick }: { onPick: (id: string) => void }) {
   }, [q]);
 
   return (
-    <div ref={boxRef} className="relative w-full max-w-xs">
+    <div ref={boxRef} className="relative min-w-0 w-full">
       <Search className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]" />
       <input
         value={q}
@@ -63,7 +63,7 @@ export function SearchBox({ onPick }: { onPick: (id: string) => void }) {
         aria-label="ابحث عن شخص"
         type="search"
         enterKeyHint="search"
-        className="w-full rounded-xl border bg-[var(--surface)] py-2.5 pr-9 pl-12 text-base sm:text-sm outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/30"
+        className="h-11 w-full min-w-0 rounded-xl border bg-[var(--surface)] py-0 pr-9 pl-12 text-base outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/30 sm:h-9 sm:text-sm"
       />
       {q && (
         <button
@@ -72,7 +72,7 @@ export function SearchBox({ onPick }: { onPick: (id: string) => void }) {
             setResults([]);
           }}
           aria-label="مسح"
-          className="absolute left-0 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-lg text-[var(--text)] hover:bg-[var(--surface-2)]"
+          className="absolute left-0 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-lg text-[var(--text)] hover:bg-[var(--surface-2)] sm:h-9 sm:w-9"
         >
           <X className="h-4 w-4" />
         </button>

@@ -240,6 +240,8 @@ function InnerTree() {
   const firstFit = useRef(false);
   const pendingFocus = useRef<string | null>(null);
   const urlNavigationDone = useRef(false);
+  const [cameraTick, setCameraTick] = useState(0);
+  const [flowReady, setFlowReady] = useState(false);
 
   useEffect(() => {
     if (localStorage.getItem("family-tree-view") === "simple") setLayoutMode("simple");
@@ -364,33 +366,57 @@ function InnerTree() {
     }
   }, [vis, layoutMode, viewport, positions, familyRoutes]);
 
-  // بعد تحديث المواضع: أول ملاءمة أو التركيز المعلّق
+  // بعد تحديث المواضع: أول ملاءمة أو التركيز المعلّق.
+  // لا نستهلك التركيز قبل أن تُقاس لوحة React Flow، وإلا تبقى العقدة خارج الإطار
+  // (onlyRenderVisibleElements) ويعلق النقر على «ملاءمة العرض» تحت لوحة الشخص.
   useEffect(() => {
-    if (positions.size === 0) return;
-    if (pendingFocus.current && positions.has(pendingFocus.current)) {
-      const p = positions.get(pendingFocus.current)!;
-      rf.setCenter(p.x + NODE_WIDTH / 2, p.y + NODE_HEIGHT / 2, {
-        zoom: 1.1,
-        duration: 600,
-      });
-      pendingFocus.current = null;
-    } else if (!firstFit.current) {
-      firstFit.current = true;
+    if (!flowReady || positions.size === 0) return;
+    let cancelled = false;
+    let tries = 0;
+    const apply = () => {
+      if (cancelled) return;
+      const pane = document.querySelector(".react-flow");
+      if (!(pane instanceof HTMLElement) || pane.clientWidth < 10) {
+        if (tries++ < 20) setTimeout(apply, 50);
+        return;
+      }
       const narrow = window.matchMedia("(pointer: coarse)").matches || window.innerWidth < 768;
+      const cardW = layoutMode === "simple" ? 92 : NODE_WIDTH;
+      const cardH = layoutMode === "simple" ? 32 : NODE_HEIGHT;
+      const focusId = pendingFocus.current;
+      if (focusId && positions.has(focusId)) {
+        const p = positions.get(focusId)!;
+        rf.setCenter(p.x + cardW / 2, p.y + cardH / 2, {
+          zoom: narrow ? 0.85 : 1.1,
+          duration: 0,
+        });
+        pendingFocus.current = null;
+        firstFit.current = true;
+        return;
+      }
+      if (focusId) return;
+      if (firstFit.current) return;
+      firstFit.current = true;
       const rootId = focusRootId && positions.has(focusRootId)
         ? focusRootId
         : data?.roots.find((root) => positions.has(root.id))?.id;
-      const focusId = selectedId && positions.has(selectedId) ? selectedId : rootId;
-      const point = focusId ? positions.get(focusId) : undefined;
+      const initialId = selectedId && positions.has(selectedId) ? selectedId : rootId;
+      const point = initialId ? positions.get(initialId) : undefined;
       if (narrow && point) {
-        const w = layoutMode === "simple" ? 92 : NODE_WIDTH;
-        const h = layoutMode === "simple" ? 32 : NODE_HEIGHT;
-        setTimeout(() => rf.setCenter(point.x + w / 2, point.y + h / 2, { zoom: 0.85, duration: 400 }), 50);
+        rf.setCenter(point.x + cardW / 2, point.y + cardH / 2, { zoom: 0.85, duration: 0 });
       } else {
-        setTimeout(() => rf.fitView({ padding: 0.2, duration: 400 }), 50);
+        void rf.fitView({ padding: 0.2, duration: 0 });
       }
-    }
-  }, [positions, rf, data, selectedId, focusRootId, layoutMode]);
+    };
+    const timer = setTimeout(apply, 50);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+    // لا نعتمد على data وحدها: وصول الحمولة يسبق المواضع، وملاءمة المواضع القديمة
+    // تقفل firstFit قبل رسم العقد الجديدة فتُستبعد خارج الإطار.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [positions, rf, selectedId, focusRootId, layoutMode, flowReady, cameraTick]);
 
   const onSelect = useCb((id: string) => setSelectedId(id), []);
   const onAdd = useCb((id: string) => {
@@ -505,25 +531,19 @@ function InnerTree() {
       return next;
     });
     setFocusRootId(null);
+    // التأثير يعيد الملاءمة بعد أن تُرسم المواضع الجديدة. استدعاؤه قبل تغيّر
+    // المواضع (بحث أو ?person=) يُجدول عبر cameraTick حتى لا يُنسى التركيز.
+    pendingFocus.current = id;
     if (openDrawer) setSelectedId(id);
-    // عند اختيار نتيجة بحث بعد أن يستقر التخطيط، لا تتغير `positions` بالضرورة.
-    // لذلك لا ننتظر effect المواضع في هذه الحالة؛ نحرّك العرض فورًا. أمّا إن كان
-    // الشخص داخل فرع مطوي فسيعاد التخطيط وتبقى قيمة pendingFocus للمحاولة اللاحقة.
-    const position = positions.get(id);
-    if (position) {
-      pendingFocus.current = null;
-      rf.setCenter(position.x + NODE_WIDTH / 2, position.y + NODE_HEIGHT / 2, {
-        zoom: 1.1,
-        duration: 600,
-      });
-    } else {
-      pendingFocus.current = id;
-    }
+    setCameraTick((n) => n + 1);
     flashHighlight(id);
   }
 
   function onChanged() {
     setReloadKey((k) => k + 1);
+    // إعادة التحميل تغيّر مجموعة العقد. لولا إعادة الملاءمة تبقى العقد الجديدة
+    // خارج الإطار ولا تُرسم (onlyRenderVisibleElements).
+    firstFit.current = false;
     reload();
   }
 
@@ -538,6 +558,7 @@ function InnerTree() {
     setFocusRootId(null);
     // نركّز على الجذر الجديد دون فتح التفاصيل (يظهر زر + مباشرة)
     pendingFocus.current = res.id;
+    setCameraTick((n) => n + 1);
     flashHighlight(res.id);
   }
 
@@ -584,11 +605,11 @@ function InnerTree() {
   return (
     <div className="relative h-full w-full">
       {/* شريط الأدوات */}
-      <div className="pointer-events-none absolute inset-x-0 top-0 z-20 flex flex-wrap items-center gap-2 p-3">
-        <div className="pointer-events-auto">
+      <div className="pointer-events-none absolute inset-x-0 top-0 z-20 flex flex-wrap items-center gap-1.5 p-2 sm:gap-2 sm:p-3">
+        <div className="pointer-events-auto min-w-0 flex-1 sm:w-80 sm:flex-none">
           <SearchBox onPick={(id) => focusOn(id, true)} />
         </div>
-        <div className="pointer-events-auto flex flex-wrap items-center gap-1.5">
+        <div className="pointer-events-auto flex max-w-full flex-wrap items-center gap-1.5">
           <Button
             size="sm"
             variant="secondary"
@@ -777,6 +798,7 @@ function InnerTree() {
         // الأشجار الكبيرة: نرسم المرئي فقط، ونعطّله أثناء حفظ الصورة لتظهر كل العقد
         onlyRenderVisibleElements={!exportingImage}
         fitView={false}
+        onInit={() => setFlowReady(true)}
         ariaLabelConfig={{
           "controls.ariaLabel": "تحكم بالتكبير",
           "controls.zoomIn.ariaLabel": "تكبير",

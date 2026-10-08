@@ -70,8 +70,10 @@ docker_env() {
 
 # يطبع الأمر كما سيُنفَّذ. في dry-run لا يستدعي docker.
 run_cmd() {
-  local part line=""
+  local part line="" skip=0
+  [ "${1:-}" = docker_env ] && skip=1
   for part in "$@"; do
+    if [ "$skip" -eq 1 ]; then skip=0; continue; fi
     if [ -n "$line" ]; then line="${line} "; fi
     case "$part" in
       *[[:space:]]*) line="${line}$(printf '%q' "$part")" ;;
@@ -1084,8 +1086,10 @@ cmd_rollback() {
     return 0
   fi
   apply_image "$dir" "$name" "$prev" || die "فشل الإرجاع. الهجرات لا تُرجَع مع الصورة؛ إن تغيّر المخطط فاستعد أرشيف ما قبل الترقية." 5
+  # التبديل يجعل rollback ثانيًا يعيد الصورة التي أُرجعت عنها.
+  if [ -n "$current" ]; then set_env_key "$dir/.env" APP_IMAGE_PREVIOUS "$current"; fi
   registry_lock
-  registry_py merge "$name" image "$prev"
+  registry_py merge "$name" image "$prev" previousImage "${current:-}"
   registry_unlock
   echo "أُرجعت ${name} إلى ${prev}. الهجرات لا تُرجَع مع الصورة؛ إن تغيّر المخطط فاستعد أرشيف ما قبل الترقية."
 }

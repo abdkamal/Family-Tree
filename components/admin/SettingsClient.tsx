@@ -220,7 +220,7 @@ export function SettingsClient({
               <button
                 key={item.id}
                 onClick={() => setTab(item.id)}
-                className={`flex shrink-0 items-center gap-2 rounded-xl px-3 py-2 text-sm transition ${active ? "bg-brand-600 text-white shadow-sm" : "bg-[var(--surface)] text-[var(--text-muted)] hover:bg-brand-50 hover:text-brand-700"}`}
+                className={`flex min-h-11 shrink-0 items-center gap-2 rounded-xl px-3 text-sm transition ${active ? "bg-brand-800 text-white shadow-sm" : "border bg-[var(--surface)] text-[var(--text)] hover:bg-[var(--surface-2)]"}`}
               >
                 <Icon className="h-4 w-4" />
                 {item.label}
@@ -275,7 +275,7 @@ export function SettingsClient({
                     <h2 className="font-semibold">ألوان بطاقات الشجرة</h2>
                     <p className="mt-1 text-sm text-[var(--text-muted)]">الأولوية: متوفى ← أقل من 18 ← أنثى ← داخل فلسطين ← افتراضي.</p>
                   </div>
-                  <button className="text-sm text-brand-700 hover:underline" onClick={() => setS({ ...s, cardColors: { ...DEFAULT_CARD_COLORS } })}>إعادة الألوان الافتراضية</button>
+                  <button className="min-h-11 text-sm font-medium text-brand-800 hover:underline dark:text-brand-200" onClick={() => setS({ ...s, cardColors: { ...DEFAULT_CARD_COLORS } })}>إعادة الألوان الافتراضية</button>
                 </div>
                 <div className="space-y-3">
                   {COLOR_ROWS.map((row) => (
@@ -284,7 +284,7 @@ export function SettingsClient({
                       <span className="w-24 text-sm font-medium">{row.label}</span>
                       <input type="color" value={s.cardColors[row.key]} onChange={(e) => setColor(row.key, e.target.value)} className="h-9 w-12 cursor-pointer rounded border bg-transparent" aria-label={`لون ${row.label}`} />
                       <Input value={s.cardColors[row.key]} onChange={(e) => setColor(row.key, e.target.value)} className="ltr-nums max-w-[130px]" />
-                      <button type="button" onClick={() => setColor(row.key, DEFAULT_CARD_COLORS[row.key])} className="rounded-lg border px-2 py-1.5 text-xs text-brand-700 hover:bg-brand-50">افتراضي</button>
+                      <button type="button" onClick={() => setColor(row.key, DEFAULT_CARD_COLORS[row.key])} className="min-h-11 rounded-lg border px-3 text-sm font-medium text-brand-800 hover:bg-[var(--surface-2)] dark:text-brand-200">افتراضي</button>
                       {row.enableKey && (
                         <label className="mr-auto flex items-center gap-1.5 text-xs text-[var(--text-muted)]">
                           <input type="checkbox" checked={s.cardColors[row.enableKey] !== false} onChange={(e) => setColor(row.enableKey!, e.target.checked)} />

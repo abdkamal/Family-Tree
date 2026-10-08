@@ -197,6 +197,8 @@ export function FamilyUpdateClient({
   const [reference, setReference] = useState("");
 
   useEffect(() => {
+    const hinted = document.cookie.split(";").some((part) => part.trim().startsWith("ft_form_hint="));
+    if (!hinted) return;
     publicJson<FormView>("/api/public/form/me", "GET")
       .then((data) => {
         setView(data);
@@ -434,9 +436,9 @@ export function FamilyUpdateClient({
 
           <section className="space-y-3 rounded-2xl border bg-[var(--surface)] p-4">
             <h2 className="font-semibold">الصورة</h2>
-            <label className="flex min-h-11 cursor-pointer items-center justify-center rounded-xl border border-dashed px-3 py-3 text-sm">
+            <label className="relative flex min-h-11 cursor-pointer items-center justify-center rounded-xl border border-dashed px-3 py-3 text-sm">
               {photoName ? `تم اختيار ${photoName}` : "اختيار صورة"}
-              <input type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" onChange={(e) => void onPhoto(e.target.files?.[0])} />
+              <input type="file" accept="image/jpeg,image/png,image/webp" className="absolute inset-0 h-full w-full cursor-pointer opacity-0" onChange={(e) => void onPhoto(e.target.files?.[0])} />
             </label>
           </section>
 
@@ -450,7 +452,7 @@ export function FamilyUpdateClient({
                   {card.phoneMasked ? ` · ${card.phoneMasked}` : ""}
                   {card.nationalIdMasked ? ` · ${card.nationalIdMasked}` : ""}
                 </p>
-                <button type="button" className="mt-2 min-h-11 text-sm font-medium text-brand-700" onClick={() => {
+                <button type="button" className="mt-2 min-h-11 text-sm font-medium text-brand-800 dark:text-brand-200" onClick={() => {
                   setOpenRelative(openRelative === card.id ? null : card.id);
                   setRelatives((prev) => prev[card.id] ? prev : { ...prev, [card.id]: { ...card.prefill, phone: "", whatsapp: "", nationalId: "", birthDate: "", motherName: "" } });
                 }}>

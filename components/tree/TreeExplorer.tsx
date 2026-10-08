@@ -376,9 +376,21 @@ function InnerTree() {
       pendingFocus.current = null;
     } else if (!firstFit.current) {
       firstFit.current = true;
-      setTimeout(() => rf.fitView({ padding: 0.2, duration: 400 }), 50);
+      const narrow = window.matchMedia("(pointer: coarse)").matches || window.innerWidth < 768;
+      const rootId = focusRootId && positions.has(focusRootId)
+        ? focusRootId
+        : data?.roots.find((root) => positions.has(root.id))?.id;
+      const focusId = selectedId && positions.has(selectedId) ? selectedId : rootId;
+      const point = focusId ? positions.get(focusId) : undefined;
+      if (narrow && point) {
+        const w = layoutMode === "simple" ? 92 : NODE_WIDTH;
+        const h = layoutMode === "simple" ? 32 : NODE_HEIGHT;
+        setTimeout(() => rf.setCenter(point.x + w / 2, point.y + h / 2, { zoom: 0.85, duration: 400 }), 50);
+      } else {
+        setTimeout(() => rf.fitView({ padding: 0.2, duration: 400 }), 50);
+      }
     }
-  }, [positions, rf]);
+  }, [positions, rf, data, selectedId, focusRootId, layoutMode]);
 
   const onSelect = useCb((id: string) => setSelectedId(id), []);
   const onAdd = useCb((id: string) => {
@@ -581,7 +593,7 @@ function InnerTree() {
             size="sm"
             variant="secondary"
             onClick={() => setFiltersOpen(true)}
-            className={filtersActive(filters) ? "ring-2 ring-brand-500" : ""}
+            className={"h-11 sm:h-9" + (filtersActive(filters) ? " ring-2 ring-brand-500" : "")}
           >
             <SlidersHorizontal className="h-4 w-4" />
             الفلاتر
@@ -602,7 +614,7 @@ function InnerTree() {
           <Button
             size="sm"
             variant="secondary"
-            className="sm:hidden"
+            className="h-11 sm:hidden"
             onClick={() => setMoreOpen(true)}
             aria-label="المزيد من الأدوات"
           >
@@ -764,7 +776,13 @@ function InnerTree() {
         proOptions={{ hideAttribution: true }}
         // الأشجار الكبيرة: نرسم المرئي فقط، ونعطّله أثناء حفظ الصورة لتظهر كل العقد
         onlyRenderVisibleElements={!exportingImage}
-        fitView
+        fitView={false}
+        ariaLabelConfig={{
+          "controls.ariaLabel": "تحكم بالتكبير",
+          "controls.zoomIn.ariaLabel": "تكبير",
+          "controls.zoomOut.ariaLabel": "تصغير",
+          "controls.fitView.ariaLabel": "ملاءمة",
+        }}
       >
         <Background gap={20} color="var(--border)" />
         <Controls showInteractive={false} position="bottom-left" />

@@ -170,7 +170,7 @@ export function FormRequestsClient() {
                     <p className="text-sm font-medium num-ltr">{row.reference}</p>
                     <p className="text-xs text-[var(--text-muted)]">{STATUS_LABEL[row.status] ?? row.status}</p>
                   </div>
-                  <button type="button" className="min-h-11 rounded-xl px-3 text-sm font-medium text-brand-700" onClick={() => void open(row.id).catch((e) => toast.show((e as Error).message, "error"))}>
+                  <button type="button" className="min-h-11 rounded-xl px-3 text-sm font-medium text-brand-800 dark:text-brand-200" onClick={() => void open(row.id).catch((e) => toast.show((e as Error).message, "error"))}>
                     عرض
                   </button>
                 </li>
@@ -203,21 +203,24 @@ export function FormRequestsClient() {
               </div>
             ))}
             {detail.newChildren.map((child, i) => (
-              <label key={`c${i}`} className="flex min-h-11 items-center gap-2 text-sm">
-                <input type="checkbox" checked={!!checked[keyOf("child", String(i))]} disabled={detail.status !== "PENDING"} onChange={(e) => setChecked({ ...checked, [keyOf("child", String(i))]: e.target.checked })} />
+              <label key={`c${i}`} className="relative flex min-h-11 items-center gap-2 ps-12 text-sm">
+                <input type="checkbox" className="peer absolute inset-y-0 start-0 w-11 opacity-0" checked={!!checked[keyOf("child", String(i))]} disabled={detail.status !== "PENDING"} onChange={(e) => setChecked({ ...checked, [keyOf("child", String(i))]: e.target.checked })} />
+                <span aria-hidden className="pointer-events-none absolute start-3 h-4 w-4 rounded border border-[var(--border)] bg-[var(--surface)] peer-checked:bg-brand-700" />
                 {child.gender === "FEMALE" ? "ابنة جديدة" : "ابن جديد"}: {child.firstName}
               </label>
             ))}
             {detail.newSpouses.map((spouse, i) => (
-              <label key={`s${i}`} className="flex min-h-11 items-center gap-2 text-sm">
-                <input type="checkbox" checked={!!checked[keyOf("spouse", String(i))]} disabled={detail.status !== "PENDING"} onChange={(e) => setChecked({ ...checked, [keyOf("spouse", String(i))]: e.target.checked })} />
+              <label key={`s${i}`} className="relative flex min-h-11 items-center gap-2 ps-12 text-sm">
+                <input type="checkbox" className="peer absolute inset-y-0 start-0 w-11 opacity-0" checked={!!checked[keyOf("spouse", String(i))]} disabled={detail.status !== "PENDING"} onChange={(e) => setChecked({ ...checked, [keyOf("spouse", String(i))]: e.target.checked })} />
+                <span aria-hidden className="pointer-events-none absolute start-3 h-4 w-4 rounded border border-[var(--border)] bg-[var(--surface)] peer-checked:bg-brand-700" />
                 زوج/زوجة جديدة: {spouse.firstName}
               </label>
             ))}
             {detail.hasPhoto && (
               <div>
-                <label className="flex min-h-11 items-center gap-2 text-sm">
-                  <input type="checkbox" checked={!!checked[keyOf("photo", "photo")]} disabled={detail.status !== "PENDING"} onChange={(e) => setChecked({ ...checked, [keyOf("photo", "photo")]: e.target.checked })} />
+                <label className="relative flex min-h-11 items-center gap-2 ps-12 text-sm">
+                  <input type="checkbox" className="peer absolute inset-y-0 start-0 w-11 opacity-0" checked={!!checked[keyOf("photo", "photo")]} disabled={detail.status !== "PENDING"} onChange={(e) => setChecked({ ...checked, [keyOf("photo", "photo")]: e.target.checked })} />
+                  <span aria-hidden className="pointer-events-none absolute start-3 h-4 w-4 rounded border border-[var(--border)] bg-[var(--surface)] peer-checked:bg-brand-700" />
                   اعتماد الصورة
                 </label>
                 {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -265,8 +268,9 @@ function FieldCheck({
   disabled: boolean;
 }) {
   return (
-    <label className={`flex min-h-11 items-start gap-2 rounded-xl border p-2 text-sm ${field.stale ? "border-amber-400" : ""}`}>
-      <input type="checkbox" className="mt-1" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
+    <label className={`relative flex min-h-11 items-start gap-2 rounded-xl border p-2 ps-12 text-sm ${field.stale ? "border-amber-400" : ""}`}>
+      <input type="checkbox" className="peer absolute inset-y-0 start-0 w-11 opacity-0" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
+      <span aria-hidden className="pointer-events-none absolute start-3 top-3 h-4 w-4 rounded border border-[var(--border)] bg-[var(--surface)] peer-checked:bg-brand-700" />
       <span>
         <span className="font-medium">{field.label}: </span>
         {field.before || "فارغ"} ← {field.after || "فارغ"}

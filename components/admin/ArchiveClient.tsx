@@ -62,7 +62,7 @@ export function ArchiveClient() {
                   {r.gender === "MALE" ? "ذكر" : "أنثى"}
                 </div>
               </div>
-              <Button size="sm" variant="secondary" onClick={() => restore(r.id)}>
+              <Button size="sm" variant="secondary" className="h-11 sm:h-9" onClick={() => restore(r.id)}>
                 <ArchiveRestore className="h-4 w-4" />
                 استعادة
               </Button>

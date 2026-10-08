@@ -13,13 +13,24 @@ export function readFormToken(request: Request): string | undefined {
   return decodeURIComponent(hit.slice(name.length + 1));
 }
 
+/** علم غير سري يقرأه المتصفح ليعرف أن جلسة النموذج محتملة، دون كشف الرمز (يبقى HttpOnly). */
+const FORM_HINT = "ft_form_hint";
+
 export function setFormCookie(res: NextResponse, token: string, secure: boolean) {
+  const maxAge = Math.floor(FORM_SESSION_MS / 1000);
   res.cookies.set(formCookieName(secure), token, {
     httpOnly: true,
     sameSite: "strict",
     path: "/",
     secure,
-    maxAge: Math.floor(FORM_SESSION_MS / 1000),
+    maxAge,
+  });
+  res.cookies.set(FORM_HINT, "1", {
+    httpOnly: false,
+    sameSite: "strict",
+    path: "/",
+    secure,
+    maxAge,
   });
   return res;
 }
@@ -28,5 +39,8 @@ export function clearFormCookie(res: NextResponse) {
   const base = { httpOnly: true, sameSite: "strict" as const, path: "/", maxAge: 0 };
   res.cookies.set(FORM_COOKIE, "", { ...base, secure: false });
   res.cookies.set(FORM_COOKIE_SECURE, "", { ...base, secure: true });
+  const hint = { httpOnly: false, sameSite: "strict" as const, path: "/", maxAge: 0 };
+  res.cookies.set(FORM_HINT, "", { ...hint, secure: false });
+  res.cookies.set(FORM_HINT, "", { ...hint, secure: true });
   return res;
 }

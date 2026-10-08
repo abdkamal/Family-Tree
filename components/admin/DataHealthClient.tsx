@@ -73,7 +73,7 @@ function PersonLinks({ issue }: { issue: IssueView }) {
         <li key={person.id}>
           <Link
             href={direct ? `/?drawer=${person.id}` : `/?person=${person.id}`}
-            className="text-sm text-brand-700 underline-offset-2 hover:underline"
+            className="inline-flex min-h-11 items-center text-sm text-brand-800 underline-offset-2 hover:underline dark:text-brand-200"
           >
             {person.fullName}
           </Link>

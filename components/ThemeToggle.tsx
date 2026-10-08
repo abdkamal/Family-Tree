@@ -25,7 +25,7 @@ export function ThemeToggle() {
     <button
       onClick={toggle}
       aria-label={dark ? "الوضع الفاتح" : "الوضع الداكن"}
-      className="rounded-lg p-2 text-[var(--text-muted)] hover:bg-[var(--surface-2)]"
+      className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-[var(--text)] hover:bg-[var(--surface-2)]"
     >
       {dark ? <Sun className="h-5 w-5" /> : <Moon className="h-5 w-5" />}
     </button>

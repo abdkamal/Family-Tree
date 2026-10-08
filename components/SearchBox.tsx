@@ -63,7 +63,7 @@ export function SearchBox({ onPick }: { onPick: (id: string) => void }) {
         aria-label="ابحث عن شخص"
         type="search"
         enterKeyHint="search"
-        className="w-full rounded-xl border bg-[var(--surface)] py-2.5 pr-9 pl-8 text-base sm:text-sm outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/30"
+        className="w-full rounded-xl border bg-[var(--surface)] py-2.5 pr-9 pl-12 text-base sm:text-sm outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/30"
       />
       {q && (
         <button
@@ -72,7 +72,7 @@ export function SearchBox({ onPick }: { onPick: (id: string) => void }) {
             setResults([]);
           }}
           aria-label="مسح"
-          className="absolute left-2 top-1/2 -translate-y-1/2 rounded p-1 text-[var(--text-muted)] hover:bg-[var(--surface-2)]"
+          className="absolute left-0 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-lg text-[var(--text)] hover:bg-[var(--surface-2)]"
         >
           <X className="h-4 w-4" />
         </button>

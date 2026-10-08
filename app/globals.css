@@ -91,28 +91,31 @@ body {
 .react-flow__attribution {
   display: none;
 }
-.react-flow__controls {
+.react-flow .react-flow__controls {
   direction: ltr;
   box-shadow: var(--shadow, 0 4px 16px rgba(16, 24, 40, 0.08));
   border-radius: 0.6rem;
   overflow: hidden;
+  border: 1px solid var(--border);
 }
-.react-flow__controls-button {
+/* أنماط المكتبة تُحمَّل بعد هذا الملف وتفرض خلفية فاتحة؛ الخصوصية الأعلى تُبقي رموز الثيم. */
+.react-flow .react-flow__controls-button {
   background: var(--surface);
   border-bottom: 1px solid var(--border);
   color: var(--text);
-}
-.react-flow__controls-button:hover {
-  background: var(--surface-2);
-}
-.react-flow__controls-button svg {
   fill: var(--text);
 }
-/* شاشات اللمس: أزرار التكبير بحجم لمس مريح */
+.react-flow .react-flow__controls-button:hover {
+  background: var(--surface-2);
+}
+.react-flow .react-flow__controls-button svg {
+  fill: var(--text);
+}
 @media (pointer: coarse) {
-  .react-flow__controls-button {
-    width: 40px;
-    height: 40px;
+  .react-flow .react-flow__controls-button {
+    width: 44px;
+    height: 44px;
+    box-sizing: border-box;
   }
 }
 

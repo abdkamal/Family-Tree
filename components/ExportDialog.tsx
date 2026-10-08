@@ -167,7 +167,7 @@ export function ExportDialog({ open, onClose, filters, count }: Props) {
             <p className="font-medium">الأعمدة</p>
             <button
               onClick={toggleAll}
-              className="text-xs text-brand-600 hover:underline"
+              className="min-h-11 text-sm font-medium text-brand-800 hover:underline dark:text-brand-200"
             >
               {allSelected ? "إلغاء تحديد الكل" : "تحديد الكل"}
             </button>

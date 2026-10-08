@@ -13,6 +13,7 @@ EDGE_CADDY="${FTCTL_EDGE_CADDYFILE:-${FTCTL_EDGE_DIR:-/opt/edge}/Caddyfile}"
 EDGE_CONTAINER="${FTCTL_EDGE_CONTAINER:-family-edge-caddy}"
 DRY=0
 NO_VALIDATE_CADDY=0
+PURGE_WEB_RESTARTED=0
 
 usage() {
   cat <<'EOF'
@@ -86,6 +87,17 @@ run_cmd() {
 compose() {
   local dir="$1" name="$2"
   shift 2
+  # dry-run يطبع الأمر الحقيقي. docker_env يعزل التنفيذ فقط ولا يظهر في الخطة.
+  if [ "$DRY" -eq 1 ]; then
+    run_cmd docker compose \
+      --project-directory "$dir" \
+      --env-file "$dir/.env" \
+      -p "${name}-tree" \
+      -f "$dir/compose.yaml" \
+      -f "$dir/compose.instance.yaml" \
+      "$@"
+    return 0
+  fi
   run_cmd docker_env docker compose \
     --project-directory "$dir" \
     --env-file "$dir/.env" \
@@ -602,6 +614,7 @@ caddy_render() {
 caddy_commit() {
   local proposed="$1" bak="$2"
   local file="$EDGE_CADDY" existed=0 match=0 src=""
+  rm -f -- "$bak"
   if [ -f "$file" ]; then
     existed=1
     cp -p -- "$file" "$bak"
@@ -785,17 +798,24 @@ rollback_to() {
 }
 
 register_active() {
-  local name="$1" dir="$2" domain="$3" image="$4" now
+  local name="$1" dir="$2" domain="$3" image="$4" origin="${5:-}" now
   now="$(date -Iseconds)"
   if [ "$DRY" -eq 1 ]; then
     echo "dry-run: تسجيل ${name} في ${REGISTRY} (بلا أسرار)"
     return 0
   fi
   registry_lock
-  registry_py merge "$name" \
-    instanceId "ft-${name}" name "$name" dir "$dir" domain "$domain" \
-    project "${name}-tree" image "$image" status active createdAt "$now" \
-    lastBackup "" previousImage ""
+  if [ -n "$origin" ]; then
+    registry_py merge "$name" \
+      instanceId "ft-${name}" name "$name" dir "$dir" domain "$domain" \
+      project "${name}-tree" image "$image" status active createdAt "$now" \
+      lastBackup "" previousImage "" origin "$origin"
+  else
+    registry_py merge "$name" \
+      instanceId "ft-${name}" name "$name" dir "$dir" domain "$domain" \
+      project "${name}-tree" image "$image" status active createdAt "$now" \
+      lastBackup "" previousImage ""
+  fi
   registry_unlock
 }
 
@@ -908,22 +928,33 @@ cmd_adopt() {
   fi
   if load_instance "$name"; then
     if [ "${INST[dir]}" = "$dir" ]; then
+      if [ -z "${INST[origin]:-}" ]; then
+        if [ "$DRY" -eq 1 ]; then
+          echo "dry-run: origin=adopted"
+          return 0
+        fi
+        registry_lock
+        registry_py merge "$name" origin adopted
+        registry_unlock
+        echo "سُجّلت ${name} كمتبنّاة (origin=adopted). لم تُطبع أسرار .env."
+        return 0
+      fi
       echo "النسخة ${name} مسجّلة مسبقًا لهذا المجلد. لن يُغيَّر شيء."
       return 0
     fi
     die "الاسم ${name} مسجّل لمجلد آخر (${INST[dir]})." 3
   fi
-  register_active "$name" "$dir" "$domain" "$image"
-  registry_lock
-  registry_py merge "$name" origin adopted
-  registry_unlock
+  register_active "$name" "$dir" "$domain" "$image" adopted
   echo "سُجّلت ${name} كمتبنّاة (origin=adopted). لم تُطبع أسرار .env."
 }
 
 run_backup() {
-  local dir="$1" name="$2" purge="${3:-0}" out archive cid=""
+  local dir="$1" name="$2" purge="${3:-0}" out archive cid="" web_cid=""
   echo "نسخة احتياطية داخل حاوية ${name}-backup (المشروع ${name}-tree)" >&2
   if [ "$purge" -eq 1 ]; then
+    if [ "$DRY" -eq 0 ]; then
+      web_cid="$(compose "$dir" "$name" ps -q family-web | awk 'NR==1{print; exit}')" || true
+    fi
     echo "إيقاف family-web قبل النسخة الأخيرة حتى لا تُكتب أثناء الأرشفة." >&2
     compose "$dir" "$name" stop family-web
     compose "$dir" "$name" up -d family-db
@@ -933,9 +964,19 @@ run_backup() {
       compose "$dir" "$name" exec -T family-backup bash /usr/local/bin/backup.sh
       return 0
     fi
-    wait_healthy "$dir" "$name" family-db || return 1
-    compose "$dir" "$name" up -d family-backup || return 1
-    out="$(compose "$dir" "$name" exec -T family-backup bash /usr/local/bin/backup.sh)" || return 1
+    if ! wait_healthy "$dir" "$name" family-db \
+      || ! compose "$dir" "$name" up -d family-backup \
+      || ! out="$(compose "$dir" "$name" exec -T family-backup bash /usr/local/bin/backup.sh)"; then
+      if [ -n "$web_cid" ]; then
+        echo "فشلت النسخة الأخيرة. إعادة تشغيل family-web." >&2
+        if compose "$dir" "$name" start family-web; then
+          PURGE_WEB_RESTARTED=1
+        else
+          echo "تعذّر إعادة تشغيل family-web." >&2
+        fi
+      fi
+      return 1
+    fi
   elif [ "$DRY" -eq 1 ]; then
     echo "dry-run: إن وُجدت الحاوية تُستخدم exec، وإلا حاوية مؤقتة:" >&2
     compose "$dir" "$name" run --rm -T --no-deps --entrypoint bash family-backup /usr/local/bin/backup.sh
@@ -1113,6 +1154,24 @@ assert_purge_allowed() {
   assert_not_archive_path "$dir_real"
   [ -f "$dir/.ftctl-managed" ] || die "لا توجد علامة ${dir}/.ftctl-managed. النسخ المتبنّاة وغير المُدارة لا تُحذف نهائيًا." 3
   [ -d "$dir_real" ] || die "المجلد ${dir_real} غير موجود. لن يُحذف شيء." 3
+  assert_purge_caddy "$name"
+}
+
+# قبل أي docker مدمر: الحافة موجودة أو طُلب التجاوز، وكتلة Caddy سليمة إن وُجدت.
+assert_purge_caddy() {
+  local name="$1" file="$EDGE_CADDY"
+  if [ "$DRY" -eq 1 ]; then
+    echo "dry-run: حاوية الحافة ${EDGE_CONTAINER} أو --no-validate-caddy، وكتلة Caddy سليمة إن وُجدت"
+  elif ! docker inspect "$EDGE_CONTAINER" >/dev/null 2>&1; then
+    if [ "$NO_VALIDATE_CADDY" -ne 1 ]; then
+      die "حاوية الحافة ${EDGE_CONTAINER} غير موجودة. مرّر --no-validate-caddy صراحة للحذف دون تحقق من Caddy." 5
+    fi
+  fi
+  if [ -f "$file" ] && grep -q "# BEGIN ftctl ${name}$" "$file"; then
+    if ! caddy_block_ok "$name" "$file"; then
+      die "كتلة ${name} غير سليمة: يلزم BEGIN واحد ثم END واحد بعده بلا BEGIN آخر بينهما. لن يُحذف الحجم." 5
+    fi
+  fi
 }
 
 assert_not_archive_path() {
@@ -1223,7 +1282,12 @@ cmd_destroy() {
   if [ "$purge" -eq 1 ]; then
     local archive_line=""
     if [ "$DRY" -eq 0 ]; then
-      archive_line="$(run_backup "$dir" "$name" 1)" || die "فشلت النسخة الأخيرة. لم يُحذف شيء." 5
+      archive_line="$(run_backup "$dir" "$name" 1)" || {
+        if [ "$PURGE_WEB_RESTARTED" -eq 1 ]; then
+          die "فشلت النسخة الأخيرة. أُعيد تشغيل family-web. لم يُحذف شيء." 5
+        fi
+        die "فشلت النسخة الأخيرة. لم يُحذف شيء." 5
+      }
       [ -n "$archive_line" ] || die "النسخة الأخيرة بلا مسار. لم يُحذف شيء." 5
       stage_final_backup "$name" "$dir" "$archive_line"
     else

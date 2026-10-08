@@ -2,8 +2,8 @@ node_modules
 .next
 .git
 .gitignore
-storage
-**/storage/
+storage/
+.next/standalone/storage/
 instances/
 **/.admin-initial-password
 dist

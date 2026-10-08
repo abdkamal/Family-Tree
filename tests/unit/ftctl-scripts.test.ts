@@ -111,6 +111,7 @@ describe("ftctl", () => {
     const out = text(result);
     expect({ status: result.status, out }).toEqual({ status: 0, out });
     expect(out).toContain("docker image inspect family-tree-web:test");
+    expect(out).not.toContain("docker_env");
     expect(out).toContain(
       `docker compose --project-directory ${dest} --env-file ${dest}/.env -p fttry-tree -f ${dest}/compose.yaml -f ${dest}/compose.instance.yaml up -d --no-build`,
     );
@@ -548,15 +549,17 @@ exit 0
 
   it("يرفض علامات Caddy المقلوبة ويحذف الكتلة السليمة فقط", () => {
     const work = mkdtempSync(path.join(tmpdir(), "ftctl-mark-"));
+    const bin = mkdtempSync(path.join(tmpdir(), "ftctl-mark-bin-"));
     const file = path.join(work, "Caddyfile");
     const reg = path.join(work, "reg.json");
+    writeExe(bin, "docker", "#!/bin/sh\nexit 1\n");
     const reversed = "# END ftctl fttry\n# BEGIN ftctl fttry\nkeep-me\n";
     writeFileSync(file, reversed);
     const bad = run(["--no-validate-caddy", "__test", "caddy-remove", "fttry"], {
       FTCTL_TEST_HOOK: "1",
       FTCTL_REGISTRY: reg,
       FTCTL_EDGE_CADDYFILE: file,
-    });
+    }, bin);
     expect(bad.status).not.toBe(0);
     expect(readFileSync(file, "utf8")).toBe(reversed);
     const full = [
@@ -581,7 +584,7 @@ exit 0
       FTCTL_TEST_HOOK: "1",
       FTCTL_REGISTRY: reg,
       FTCTL_EDGE_CADDYFILE: file,
-    });
+    }, bin);
     expect(removed.status).toBe(0);
     const next = readFileSync(file, "utf8");
     expect(next).not.toContain("# BEGIN ftctl fttry");
@@ -591,6 +594,7 @@ exit 0
     expect(next).toContain("keep-before");
     expect(next).toContain("keep-after");
     rmSync(work, { recursive: true, force: true });
+    rmSync(bin, { recursive: true, force: true });
   });
 
   it("يحذف نسخة مؤرشفة بعد تشغيل القاعدة ويحسب البصمة إن غاب ملفها", () => {
@@ -745,6 +749,15 @@ exit 0
     expect(adopted.status).toBe(0);
     expect(text(adopted)).not.toContain("supersecretshouldnotprint");
     expect(JSON.parse(readFileSync(reg, "utf8")).instances[0].origin).toBe("adopted");
+    const stamped = JSON.parse(readFileSync(reg, "utf8"));
+    delete stamped.instances[0].origin;
+    writeFileSync(reg, JSON.stringify(stamped));
+    const restamp = run(["adopt", "fttry", "--dir", dir, "--domain", "fttry.test"], {
+      FTCTL_REGISTRY: reg,
+      FTCTL_ROOT: path.join(work, "instances"),
+    }, bin);
+    expect(restamp.status).toBe(0);
+    expect(JSON.parse(readFileSync(reg, "utf8")).instances[0].origin).toBe("adopted");
     const purge = run(["destroy", "fttry", "--purge", "--dry-run"], {
       FTCTL_REGISTRY: reg,
       FTCTL_ROOT: path.join(work, "instances"),
@@ -772,23 +785,104 @@ exit 0
     expect(forced.status).toBe(0);
     expect(readFileSync(file, "utf8")).toContain("(family_site)");
     expect(existsSync(path.join(work, "caddy.lock"))).toBe(true);
-    writeFileSync(file, "locked-original\n");
-    chmodSync(file, 0o444);
+    const kept = "locked-original\n";
+    writeFileSync(file, kept);
+    const calls = path.join(bin, "cat-calls");
+    writeExe(bin, "cat", `#!/bin/sh
+n=0
+if [ -f ${shQuote(calls)} ]; then n=$(/bin/cat ${shQuote(calls)}); fi
+n=$((n + 1))
+printf '%s\\n' "$n" > ${shQuote(calls)}
+if [ "$n" -eq 1 ]; then
+  /bin/cat >/dev/null
+  exit 1
+fi
+/bin/cat
+exit 0
+`);
     const unwritable = run(["--no-validate-caddy", "__test", "caddy-add", "fttry", "fttry.test"], {
       FTCTL_TEST_HOOK: "1",
       FTCTL_REGISTRY: reg,
       FTCTL_EDGE_CADDYFILE: file,
     }, bin);
     expect(unwritable.status).toBe(5);
-    expect(readFileSync(file, "utf8")).toBe("locked-original\n");
-    chmodSync(file, 0o644);
+    expect(readFileSync(file, "utf8")).toBe(kept);
+    expect(readFileSync(calls, "utf8").trim()).toBe("2");
     const parsed = run(["__test", "integrity", "{\"status\":\"ok\",\"dataIntegrity\":{\"errors\":2}}"], {
       FTCTL_TEST_HOOK: "1",
       FTCTL_REGISTRY_TOOL: "node",
-    });
+    }, bin);
     expect(parsed.status).toBe(0);
     expect(parsed.stdout).toContain("2");
     expect(parsed.stdout).toContain("ok");
+    rmSync(work, { recursive: true, force: true });
+    rmSync(bin, { recursive: true, force: true });
+  });
+
+  it("يرفض الحذف النهائي إن غابت حاوية الحافة قبل إيقاف الحجم", () => {
+    const work = mkdtempSync(path.join(tmpdir(), "ftctl-edge-"));
+    const root = path.join(work, "instances");
+    const dir = path.join(root, "fttry");
+    const bin = mkdtempSync(path.join(tmpdir(), "ftctl-bin-"));
+    const log = path.join(bin, "docker.log");
+    writeExe(bin, "docker", `#!/bin/sh\nprintf '%s\\n' "$*" >> ${shQuote(log)}\nexit 1\n`);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(path.join(dir, ".ftctl-managed"), "1\n");
+    writeFileSync(path.join(dir, ".env"), "INSTANCE_NAME=fttry\nAPP_IMAGE=env-image:old\n");
+    const reg = path.join(work, "reg.json");
+    writeFileSync(reg, JSON.stringify(registryDoc("fttry", dir)));
+    const result = run(["destroy", "fttry", "--purge"], {
+      FTCTL_REGISTRY: reg,
+      FTCTL_ROOT: root,
+      FTCTL_ARCHIVE_DIR: path.join(work, "archive"),
+      FTCTL_EDGE_CADDYFILE: path.join(work, "Caddyfile"),
+    }, bin, "fttry\nfttry\n");
+    expect(result.status).toBe(5);
+    expect(text(result)).toContain("--no-validate-caddy");
+    expect(existsSync(dir)).toBe(true);
+    expect(readFileSync(log, "utf8")).not.toContain("down -v");
+    rmSync(work, { recursive: true, force: true });
+    rmSync(bin, { recursive: true, force: true });
+  });
+
+  it("يعيد تشغيل family-web إذا فشلت النسخة الأخيرة بعد إيقافها", () => {
+    const work = mkdtempSync(path.join(tmpdir(), "ftctl-webrestart-"));
+    const root = path.join(work, "instances");
+    const dir = path.join(root, "fttry");
+    const bin = mkdtempSync(path.join(tmpdir(), "ftctl-bin-"));
+    const log = path.join(bin, "docker.log");
+    writeExe(bin, "docker", `#!/bin/sh
+printf '%s\\n' "$*" >> ${shQuote(log)}
+case "$*" in
+  *backup.sh*) exit 1 ;;
+  *ps\\ -q\\ family-web*) printf '%s\\n' cid-web; exit 0 ;;
+  *ps\\ -q\\ family-db*) printf '%s\\n' cid-db; exit 0 ;;
+  *inspect*) printf '%s\\n' healthy; exit 0 ;;
+esac
+exit 0
+`);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(path.join(dir, ".ftctl-managed"), "1\n");
+    writeFileSync(path.join(dir, ".env"), "INSTANCE_NAME=fttry\nAPP_IMAGE=env-image:old\n");
+    const reg = path.join(work, "reg.json");
+    writeFileSync(reg, JSON.stringify(registryDoc("fttry", dir)));
+    const result = run(["destroy", "fttry", "--purge"], {
+      FTCTL_REGISTRY: reg,
+      FTCTL_ROOT: root,
+      FTCTL_ARCHIVE_DIR: path.join(work, "archive"),
+      FTCTL_EDGE_CADDYFILE: path.join(work, "Caddyfile"),
+    }, bin, "fttry\nfttry\n");
+    expect(result.status).toBe(5);
+    expect(text(result)).toContain("أُعيد تشغيل family-web");
+    expect(existsSync(dir)).toBe(true);
+    const dockerLog = readFileSync(log, "utf8");
+    const stopAt = dockerLog.indexOf("stop family-web");
+    const backupAt = dockerLog.indexOf("backup.sh");
+    const startAt = dockerLog.indexOf("start family-web");
+    expect(stopAt).toBeGreaterThanOrEqual(0);
+    expect(backupAt).toBeGreaterThan(stopAt);
+    expect(startAt).toBeGreaterThan(backupAt);
+    expect(dockerLog).not.toContain("down -v");
     rmSync(work, { recursive: true, force: true });
     rmSync(bin, { recursive: true, force: true });
   });
@@ -903,7 +997,9 @@ exit 0
     const ignore = readFileSync(path.join(repo, ".dockerignore"), "utf8");
     expect(ignore).toContain("instances/");
     expect(ignore).toContain("**/.admin-initial-password");
-    expect(ignore).toContain("**/storage/");
+    expect(ignore).toContain("\nstorage/\n");
+    expect(ignore).toContain(".next/standalone/storage/");
+    expect(ignore).not.toContain("**/storage/");
     expect(ignore).toContain("!.env.example");
     const lib = readFileSync(path.join(repo, "scripts", "lib-compose.sh"), "utf8");
     expect(lib).toContain("ensure_age_backup_image");
@@ -920,8 +1016,11 @@ exit 0
     expect(fallbackAt).toBeGreaterThan(getenvAt);
     const runtimeIgnore = readFileSync(path.join(repo, "Dockerfile.runtime.dockerignore"), "utf8");
     expect(runtimeIgnore).toContain("instances/");
-    expect(runtimeIgnore).toContain("**/.admin-initial-password");
-    expect(runtimeIgnore).toContain("**/storage/");
+    expect(runtimeIgnore).toContain("\n.admin-initial-password\n");
+    expect(runtimeIgnore).not.toContain("**/.admin-initial-password");
+    expect(runtimeIgnore).toContain("\nstorage/\n");
+    expect(runtimeIgnore).toContain(".next/standalone/storage/");
+    expect(runtimeIgnore).not.toContain("**/storage/");
     const ops = readFileSync(path.join(repo, "docs", "OPERATIONS.md"), "utf8");
     expect(ops).toContain("/opt/ftctl/instances");
     expect(ops).toContain("pull-offsite-backups.sh");

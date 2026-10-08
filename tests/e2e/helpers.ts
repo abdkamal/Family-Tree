@@ -66,7 +66,8 @@ async function fitIfHidden(page: Page, target: ReturnType<typeof node>) {
   if (await target.isVisible().catch(() => false)) return;
   await closeOverlays(page);
   const fit = page.getByRole("button", { name: "ملاءمة العرض" });
-  if (await fit.isVisible().catch(() => false)) await fit.click();
+  // نقرة بلا مهلة تنتظر مهلة الاختبار كلها إن اعترضتها خلفية لوحة لم تُغلق.
+  if (await fit.isVisible().catch(() => false)) await fit.click({ timeout: 5000 }).catch(() => fit.click({ force: true, timeout: 5000 }));
   await expect(target).toBeVisible({ timeout: 15000 });
 }
 
@@ -121,10 +122,19 @@ export async function openPerson(page: Page, displayName: string) {
 export async function openAddNew(page: Page, parentName: string, kind: string) {
   await closeOverlays(page);
   // ملاءمة العرض أولًا حتى تكون العقدة المستهدفة داخل الإطار (المكوّن يرسم المرئي فقط)
+  // الشجرة تعيد الملاءمة عند تغيّر البيانات (اختبارات متوازية على القاعدة نفسها)، فقد تتحرك
+  // العقدة لحظة النقر فلا تُفتح القائمة. نعيد المحاولة بدل انتظار مهلة الاختبار كلها.
   const target = node(page, parentName);
-  await fitIfHidden(page, target);
-  await target.getByTestId("node-add").click({ force: true });
-  await page.getByRole("button", { name: kind, exact: true }).click();
+  const kindButton = page.getByRole("button", { name: kind, exact: true });
+  for (let attempt = 1; ; attempt++) {
+    await closeOverlays(page);
+    await fitIfHidden(page, target);
+    await target.getByTestId("node-add").click({ force: true });
+    const opened = await kindButton.waitFor({ state: "visible", timeout: 5000 }).then(() => true, () => false);
+    if (opened) break;
+    if (attempt >= 4) await expect(kindButton).toBeVisible({ timeout: 1000 });
+  }
+  await kindButton.click();
   await page.getByRole("button", { name: "شخص جديد" }).click();
   await expect(page.locator("#firstName")).toBeVisible({ timeout: 10000 });
 }

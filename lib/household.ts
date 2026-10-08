@@ -45,34 +45,54 @@ export function householdSize(input: {
 }
 
 const empty: HouseholdSize = { total: 0, self: 0, spouses: 0, children: 0 };
+const ID_CHUNK = 5000;
 
-/** يحسب الحجم لعدة أشخاص بثلاثة استعلامات، بلا استعلام لكل شخص. */
+function chunkIds(ids: string[]) {
+  const parts: string[][] = [];
+  for (let i = 0; i < ids.length; i += ID_CHUNK) parts.push(ids.slice(i, i + ID_CHUNK));
+  return parts;
+}
+
+/** يحسب الحجم لعدة أشخاص بثلاثة استعلامات لكل دفعة، بلا استعلام لكل شخص. */
 export async function householdSizesFor(db: Db, personIds: string[]): Promise<Map<string, HouseholdSize>> {
   const ids = [...new Set(personIds.filter(Boolean))];
   const out = new Map<string, HouseholdSize>();
   if (!ids.length) return out;
-  const [people, spouseLinks, childLinks] = await Promise.all([
-    db.person.findMany({
-      where: { id: { in: ids } },
-      select: { id: true, lifeStatus: true },
-    }),
-    db.spouseRelation.findMany({
-      where: { OR: [{ personAId: { in: ids } }, { personBId: { in: ids } }] },
-      select: {
-        personAId: true,
-        personBId: true,
-        personA: { select: { id: true, lifeStatus: true, isArchived: true } },
-        personB: { select: { id: true, lifeStatus: true, isArchived: true } },
-      },
-    }),
-    db.parentChild.findMany({
-      where: { parentId: { in: ids } },
-      select: {
-        parentId: true,
-        child: { select: { id: true, lifeStatus: true, isArchived: true } },
-      },
-    }),
-  ]);
+  const people: { id: string; lifeStatus: Life }[] = [];
+  const spouseLinks: {
+    personAId: string;
+    personBId: string;
+    personA: HouseholdPerson & { isArchived: boolean };
+    personB: HouseholdPerson & { isArchived: boolean };
+  }[] = [];
+  const childLinks: { parentId: string; child: HouseholdPerson & { isArchived: boolean } }[] = [];
+  for (const part of chunkIds(ids)) {
+    const [peoplePart, spousePart, childPart] = await Promise.all([
+      db.person.findMany({
+        where: { id: { in: part } },
+        select: { id: true, lifeStatus: true },
+      }),
+      db.spouseRelation.findMany({
+        where: { OR: [{ personAId: { in: part } }, { personBId: { in: part } }] },
+        select: {
+          personAId: true,
+          personBId: true,
+          personA: { select: { id: true, lifeStatus: true, isArchived: true } },
+          personB: { select: { id: true, lifeStatus: true, isArchived: true } },
+        },
+      }),
+      db.parentChild.findMany({
+        where: { parentId: { in: part } },
+        select: {
+          parentId: true,
+          child: { select: { id: true, lifeStatus: true, isArchived: true } },
+        },
+      }),
+    ]);
+    people.push(...peoplePart);
+    spouseLinks.push(...spousePart);
+    childLinks.push(...childPart);
+  }
   const spouses = new Map<string, HouseholdPerson[]>();
   const children = new Map<string, HouseholdPerson[]>();
   for (const id of ids) {

@@ -223,6 +223,7 @@ export async function templateBuffer() {
     ["الحقول المطلوبة", "الاسم، الجنس"],
     ["الجنس", "ذكر / أنثى"],
     ["الحالة", "حي / متوفى (تُقبل متوفي ومتوفاة)"],
+    ["الحالة الاجتماعية", "أعزب/عزباء أو متزوج/متزوجة أو مطلق/مطلقة أو أرمل/أرملة. القيمة المكتوبة تُثبَّت يدويًا. الخانة الفارغة تُترك للقاعدة التلقائية ولا تُثبَّت."],
     ["التاريخ", "YYYY-MM-DD، أو خلية تاريخ من Excel. التاريخ الملتبس (مثل 03/04/1990) يُرفض مع توضيح"],
     ["رقم الهوية والجوال", "نص — تُحفظ الأصفار البادئة مثل 00970"],
     ["خانة فارغة", "اتركها فارغة أو ضع «-»"],
@@ -446,6 +447,8 @@ export type ImportError = { row: number | null; message: string };
 /** يبدأ من بيانات الشخص الحالية ويطبّق فقط الحقول المعتمدة غير الفارغة (لا يمحو بيانات غير واردة). */
 function mergeApproved(old: Person, incoming: PersonInput, row: Record<string, string>, approved: Record<string, boolean>): PersonInput {
   const base = personToInput(old) as Record<string, unknown>;
+  // خانة الحالة الاجتماعية الفارغة لا تُرسل، فلا تُثبَّت يدويًا.
+  delete base.maritalStatus;
   for (const column of IMPORT_COLUMNS) {
     const field = FIELD_BY_COLUMN[column];
     if (!approved[field] || !row[column]) continue;

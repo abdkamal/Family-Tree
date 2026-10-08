@@ -83,6 +83,7 @@ async function main() {
 
           // أبناء المكرّرة (كأب) → الأصل
           const childLinks = await tx.parentChild.findMany({ where: { parentId: dup.id } });
+          let gainedChild = false;
           for (const l of childLinks) {
             // الأصل ابن للمكرّرة: نقل الرابط يجعله أبًا لنفسه — نحذف الرابط
             if (l.childId === keeper.id) {
@@ -98,8 +99,12 @@ async function main() {
               },
             });
             if (clash) await tx.parentChild.delete({ where: { id: l.id } });
-            else await tx.parentChild.update({ where: { id: l.id }, data: { parentId: keeper.id } });
+            else {
+              await tx.parentChild.update({ where: { id: l.id }, data: { parentId: keeper.id } });
+              gainedChild = true;
+            }
           }
+          if (gainedChild) await autoMarkMarried(tx, [keeper.id]);
           // الأصل نفسه تحت المكرّرة شجريًا: يرث موضعها بدل أن يشير إلى نفسه
           const keeperNow = await tx.person.findUnique({ where: { id: keeper.id } });
           if (keeperNow?.treeParentId === dup.id) {

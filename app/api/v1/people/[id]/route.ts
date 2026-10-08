@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
 import { AppError, handle, ok, requireAdmin, requireUser } from "@/lib/api";
 import { getPersonDetails } from "@/lib/person-details";
-import { updatePerson, personToInput } from "@/lib/people";
+import { updatePerson, personPatchInput } from "@/lib/people";
 import { archivePerson } from "@/lib/archive";
 import { personUpdateSchema } from "@/lib/validation";
 import { personAuditChanges, recordAudit } from "@/lib/audit";
@@ -28,9 +28,7 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     let body = raw;
     if (raw && raw.partial === true) {
       if (!before) throw new AppError("الشخص غير موجود", 404);
-      const patch = { ...raw };
-      delete patch.partial;
-      body = { ...personToInput(before), ...patch };
+      body = personPatchInput(before, raw);
     }
     const input = personUpdateSchema.parse(body);
     const updated = await updatePerson(id, input);

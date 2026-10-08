@@ -29,8 +29,8 @@ import {
   RELATIVE_FIELDS,
   SELF_FIELDS,
   VERIFY_ERROR,
-  canonValue,
   diffFields,
+  valuesStale,
   maskSensitive,
   motherNameMatches,
   nationalIdsEqual,
@@ -697,10 +697,17 @@ export async function listEditRequests(opts: { status?: string; q?: string }) {
   });
 }
 
-function showField(field: string, value: string | null | undefined) {
+function showField(
+  field: string,
+  value: string | null | undefined,
+  gender?: "MALE" | "FEMALE" | null,
+) {
   if (!value) return null;
   if (field === "lifeStatus") return value === "DECEASED" ? "متوفى" : "حي";
-  if (field === "maritalStatus") return maritalStatusLabel(value as "SINGLE" | "MARRIED" | "DIVORCED" | "WIDOWED");
+  if (field === "maritalStatus") {
+    if (value !== "SINGLE" && value !== "MARRIED" && value !== "DIVORCED" && value !== "WIDOWED") return value;
+    return maritalStatusLabel(value, gender);
+  }
   if (field === "educationLevel") return EDUCATION_LABELS[value as keyof typeof EDUCATION_LABELS] ?? value;
   return value;
 }
@@ -709,14 +716,15 @@ function fieldRows(
   changes: Record<string, string | null>,
   before: Record<string, string | null>,
   current: Record<string, unknown>,
+  gender?: "MALE" | "FEMALE" | null,
 ) {
   return Object.keys(changes).map((field) => ({
     field,
     label: FIELD_LABELS[field] ?? field,
-    before: showField(field, before[field]),
-    after: showField(field, changes[field]),
-    current: showField(field, current[field] == null || current[field] === "" ? null : String(current[field])),
-    stale: canonValue(before[field]) !== canonValue(current[field]),
+    before: showField(field, before[field], gender),
+    after: showField(field, changes[field], gender),
+    current: showField(field, current[field] == null || current[field] === "" ? null : String(current[field]), gender),
+    stale: valuesStale({ [field]: before[field] }, current),
   }));
 }
 
@@ -788,7 +796,7 @@ export async function getEditRequestDetail(id: string) {
   if (!row) throw new AppError("الطلب غير موجود", 404);
   const payload = asPayload(row.payload);
   const selfRows = payload.self && row.person
-    ? fieldRows(payload.self.changes, payload.self.before, currentMap(row.person))
+    ? fieldRows(payload.self.changes, payload.self.before, currentMap(row.person), row.person.gender)
     : [];
   const relatives = [];
   for (const edit of payload.relativesEdits ?? []) {
@@ -797,7 +805,7 @@ export async function getEditRequestDetail(id: string) {
       personId: edit.personId,
       fullName: relative?.fullName ?? "شخص محذوف",
       missing: !relative,
-      fields: relative ? fieldRows(edit.changes, edit.before, currentMap(relative)) : [],
+      fields: relative ? fieldRows(edit.changes, edit.before, currentMap(relative), relative.gender) : [],
     });
   }
   const stale = selfRows.some((f) => f.stale) || relatives.some((r) => r.fields.some((f) => f.stale));
@@ -1038,6 +1046,7 @@ export async function reviewEditRequest(id: string, reviewerUserId: string, raw:
         const subject = await tx.person.findUnique({ where: { id: subjectId } });
         if (!subject) throw new AppError("الشخص غير موجود", 404);
         const merged = { ...personToInput(subject) } as Record<string, unknown>;
+        delete merged.maritalStatus;
         for (const key of selfKeys) merged[key] = payload.self.changes[key];
         await updatePerson(subject.id, personCreateSchema.parse(merged), tx);
       }
@@ -1051,6 +1060,7 @@ export async function reviewEditRequest(id: string, reviewerUserId: string, raw:
         const relative = await tx.person.findUnique({ where: { id: item.edit.personId } });
         if (!relative) throw new AppError("القريب غير موجود", 404);
         const merged = { ...personToInput(relative) } as Record<string, unknown>;
+        delete merged.maritalStatus;
         for (const key of item.fields) {
           if (key === "nationalId" && relative.nationalId) continue;
           merged[key] = item.edit.changes[key];

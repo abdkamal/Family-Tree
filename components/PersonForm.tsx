@@ -74,7 +74,7 @@ export interface PersonPayload {
   nationalId: string | null;
   birthDate: string | null;
   lifeStatus: "ALIVE" | "DECEASED";
-  maritalStatus: "SINGLE" | "MARRIED" | "DIVORCED" | "WIDOWED" | null;
+  maritalStatus?: "SINGLE" | "MARRIED" | "DIVORCED" | "WIDOWED" | null;
   deathDate: string | null;
   phone: string | null;
   whatsapp: string | null;
@@ -93,7 +93,7 @@ export interface PersonPayload {
   notes: string | null;
 }
 
-export function toPayload(v: PersonFormValues): PersonPayload {
+export function toPayload(v: PersonFormValues, opts?: { includeMarital?: boolean }): PersonPayload {
   const t = (s: string) => s.replace(/\s+/g, " ").trim();
   const orNull = (s: string) => (t(s).length > 0 ? t(s) : null);
   return {
@@ -106,7 +106,7 @@ export function toPayload(v: PersonFormValues): PersonPayload {
     nationalId: orNull(v.nationalId),
     birthDate: v.birthDate || null,
     lifeStatus: v.lifeStatus,
-    maritalStatus: v.maritalStatus || null,
+    ...(opts?.includeMarital ? { maritalStatus: v.maritalStatus || null } : {}),
     deathDate: v.lifeStatus === "DECEASED" ? v.deathDate || null : null,
     phone: orNull(v.phone),
     whatsapp: orNull(v.whatsapp),
@@ -194,6 +194,7 @@ export function PersonForm({
   onCancel,
 }: Props) {
   const [v, setV] = useState<PersonFormValues>({ ...empty, ...initial });
+  const [maritalDirty, setMaritalDirty] = useState(false);
   const [auto, setAuto] = useState<Set<string>>(new Set(autofilledKeys as string[]));
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -227,7 +228,7 @@ export function PersonForm({
     }
     setLoading(true);
     try {
-      await onSubmit(toPayload(v));
+      await onSubmit(toPayload(v, { includeMarital: maritalDirty }));
     } catch (err) {
       setError((err as Error).message || "تعذّر الحفظ");
     } finally {
@@ -378,7 +379,10 @@ export function PersonForm({
           id="maritalStatus"
           className="min-h-11 text-base"
           value={v.maritalStatus}
-          onChange={(e) => set("maritalStatus", e.target.value as PersonFormValues["maritalStatus"])}
+          onChange={(e) => {
+            setMaritalDirty(true);
+            set("maritalStatus", e.target.value as PersonFormValues["maritalStatus"]);
+          }}
         >
           <option value="">غير محدد</option>
           {(["SINGLE", "MARRIED", "DIVORCED", "WIDOWED"] as const).map((status) => (

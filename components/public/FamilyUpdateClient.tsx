@@ -172,10 +172,13 @@ function DateParts({
   );
 }
 
-function display(field: string, value: string | null | undefined) {
+function display(field: string, value: string | null | undefined, gender?: "MALE" | "FEMALE" | null) {
   if (!value) return "فارغ";
   if (field === "lifeStatus") return value === "DECEASED" ? "متوفى" : "حي";
-  if (field === "maritalStatus") return maritalStatusLabel(value as "SINGLE");
+  if (field === "maritalStatus") {
+    if (value !== "SINGLE" && value !== "MARRIED" && value !== "DIVORCED" && value !== "WIDOWED") return value;
+    return maritalStatusLabel(value, gender);
+  }
   if (field === "educationLevel") return EDUCATION_LABELS[value as keyof typeof EDUCATION_LABELS] ?? value;
   if (field === "gender") return value === "FEMALE" ? "أنثى" : "ذكر";
   return value;
@@ -337,8 +340,8 @@ export function FamilyUpdateClient({
     const rows: { title: string; lines: { label: string; from: string; to: string }[] }[] = [];
     const selfLines = Object.entries(selfDiff.changes).map(([field, value]) => ({
       label: FIELD_LABELS[field] ?? field,
-      from: display(field, selfDiff.before[field]),
-      to: display(field, value),
+      from: display(field, selfDiff.before[field], view.self.gender),
+      to: display(field, value, view.self.gender),
     }));
     if (selfLines.length) rows.push({ title: "بياناتي", lines: selfLines });
     if (photoName) rows.push({ title: "الصورة", lines: [{ label: "صورة جديدة", from: "الحالية", to: photoName }] });
@@ -346,8 +349,8 @@ export function FamilyUpdateClient({
       const diff = relativeDiff(card);
       const lines = Object.entries(diff.changes).map(([field, value]) => ({
         label: FIELD_LABELS[field] ?? field,
-        from: display(field, diff.before[field]),
-        to: display(field, value),
+        from: display(field, diff.before[field], card.gender),
+        to: display(field, value, card.gender),
       }));
       if (lines.length) rows.push({ title: card.fullName, lines });
     }

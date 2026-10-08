@@ -55,7 +55,7 @@ export function maritalFieldsForCreate(input: PersonInput) {
   return { maritalStatus: input.maritalStatus, maritalStatusManual: true };
 }
 
-/** تعديل: لا تُقفل الحالة إلا إذا تغيّرت القيمة المرسلة عن المحفوظة. */
+/** تعديل: غياب الحقل يُبقي القيمة والعلم. وجوده — ولو مطابقًا أو «غير محدد» — تثبيت يدوي. */
 export function maritalFieldsForUpdate(
   input: PersonInput,
   existing: { maritalStatus: MaritalStatus | null; maritalStatusManual: boolean },
@@ -66,9 +66,8 @@ export function maritalFieldsForUpdate(
       maritalStatusManual: existing.maritalStatusManual,
     };
   }
-  const changed = input.maritalStatus !== existing.maritalStatus;
   return {
     maritalStatus: input.maritalStatus,
-    maritalStatusManual: changed ? true : existing.maritalStatusManual,
+    maritalStatusManual: true,
   };
 }

@@ -128,6 +128,23 @@ export async function importDatabase(bytes: Buffer, expectedHash: string, actor:
         }
         const links = people.filter((row) => row.treeParentId !== null).map((row) => ({id: row.id, treeParentId: row.treeParentId}));
         if (links.length) await tx.$executeRaw`UPDATE "Person" AS p SET "treeParentId" = r."treeParentId"::uuid FROM json_to_recordset(${JSON.stringify(links)}::json) AS r(id text, "treeParentId" text) WHERE p.id = r.id::uuid`;
+        // نفس تعبئة ترحيل 9d بعد إدراج الصفوف: زوج أو والد بلا حالة مثبّتة يصبح متزوجًا.
+        await tx.$executeRaw`
+          UPDATE "Person" AS p
+          SET "maritalStatus" = 'MARRIED'
+          WHERE p."maritalStatusManual" = false
+            AND p."maritalStatus" IS NULL
+            AND (
+              EXISTS (
+                SELECT 1 FROM "SpouseRelation" AS s
+                WHERE s."personAId" = p.id OR s."personBId" = p.id
+              )
+              OR EXISTS (
+                SELECT 1 FROM "ParentChild" AS c
+                WHERE c."parentId" = p.id
+              )
+            )
+        `;
         await tx.auditLog.create({data: {action: "استيراد قاعدة البيانات", entityType: "database", summary: `تمت استعادة نسخة كاملة بواسطة ${actor.username}؛ عدد الأشخاص: ${people.length}.`, metadata: {safetyBackup: safety.name, backupCreatedAt: snapshot.createdAt}}});
       }, {timeout: 120_000, maxWait: 10_000, isolationLevel: Prisma.TransactionIsolationLevel.Serializable});
       committed = true;

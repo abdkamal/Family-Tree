@@ -20,6 +20,18 @@ export function parseDateOnly(s: string | null | undefined): Date | null {
   return new Date(s + "T00:00:00.000Z");
 }
 
+/**
+ * دمج تعديل الشبكة: الحقول المرسلة فوق الحالية.
+ * الحالة الاجتماعية تُرسل فقط إذا عدّلها المدير، وإلا تُحذف ليبقى العلم كما هو.
+ */
+export function personPatchInput(existing: Person, raw: Record<string, unknown>): Record<string, unknown> {
+  const patch = { ...raw };
+  delete patch.partial;
+  const body: Record<string, unknown> = { ...personToInput(existing), ...patch };
+  if (!Object.prototype.hasOwnProperty.call(patch, "maritalStatus")) delete body.maritalStatus;
+  return body;
+}
+
 /** يحوّل شخصًا محفوظًا إلى مدخلات (لدمج تعديل جزئي فوق بياناته الحالية). */
 export function personToInput(p: Person): PersonInput {
   return {

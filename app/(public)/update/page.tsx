@@ -1,6 +1,6 @@
 import { TreePine } from "lucide-react";
 import { FamilyUpdateClient } from "@/components/public/FamilyUpdateClient";
-import { getSettings } from "@/lib/settings";
+import { effectiveFamilyName, getSettings } from "@/lib/settings";
 
 export const dynamic = "force-dynamic";
 
@@ -29,7 +29,7 @@ export default async function PublicUpdatePage() {
   return (
     <FamilyUpdateClient
       title={title}
-      familyName={settings.familyName}
+      familyName={await effectiveFamilyName(settings.familyName)}
       message={settings.publicFormMessage}
       maxUploadMb={Number(process.env.MAX_UPLOAD_MB || 5)}
     />

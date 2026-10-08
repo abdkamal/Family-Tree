@@ -17,6 +17,23 @@ export async function getSettings() {
   });
 }
 
+/**
+ * اسم العائلة للنموذج العام: من الإعدادات، وإن كان فارغًا فأكثر اسم عائلة تكرارًا
+ * بين الأشخاص غير المؤرشفين (أغلب النسخ لم تضبط الإعداد).
+ */
+export async function effectiveFamilyName(configured: string | null | undefined): Promise<string | null> {
+  const set = configured?.trim();
+  if (set) return set;
+  const top = await prisma.person.groupBy({
+    by: ["familyName"],
+    where: { isArchived: false, familyName: { not: null } },
+    _count: { _all: true },
+    orderBy: { _count: { familyName: "desc" } },
+    take: 1,
+  });
+  return top[0]?.familyName?.trim() || null;
+}
+
 /** تاريخ اليوم (Date-only) بتوقيت إعدادات التطبيق لا بتوقيت UTC. */
 export async function getAppToday(): Promise<Date> {
   const s = await getSettings();

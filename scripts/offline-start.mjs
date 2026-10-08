@@ -111,7 +111,7 @@ const env = {
   PORT: "8090",
   STORAGE_DIR: join(appRoot, "storage"),
   DATABASE_URL: databaseUrl,
-  APP_VERSION: "1.4.0-local",
+  APP_VERSION: "1.5.0-local",
   APP_MODE: "offline",
   NEXT_PUBLIC_APP_MODE: "offline",
   APP_BUILD_COMMIT: "local-package",

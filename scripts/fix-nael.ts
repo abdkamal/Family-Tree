@@ -1,5 +1,6 @@
 /** تصحيح اسم أب نائل (علدربة → عبدربه) وربطه بجدّه عبدربه حسين. */
 import { prisma } from "../lib/db";
+import { autoMarkMarried } from "../lib/marital";
 import { buildPersonDisplayName } from "../lib/names";
 import { compactArabicSearch, normalizeArabicName } from "../lib/arabic";
 
@@ -34,6 +35,7 @@ async function main() {
     const exists = await tx.parentChild.findFirst({ where: { parentId: father.id, childId: nael.id } });
     if (!exists) {
       await tx.parentChild.create({ data: { parentId: father.id, childId: nael.id, parentRole: "FATHER" } });
+      await autoMarkMarried(tx, [father.id]);
     }
   });
   console.log("تم التصحيح والربط: نائل عبدربه حسين أبوعون تحت عبدربه");

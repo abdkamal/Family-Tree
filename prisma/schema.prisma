@@ -56,6 +56,13 @@ enum EditRequestKind {
   NEW_MEMBER
 }
 
+enum MaritalStatus {
+  SINGLE
+  MARRIED
+  DIVORCED
+  WIDOWED
+}
+
 model Person {
   id             String     @id @default(uuid()) @db.Uuid
   nationalId     String?    @unique
@@ -78,6 +85,9 @@ model Person {
   birthDate      DateTime?  @db.Date
   lifeStatus     LifeStatus @default(ALIVE)
   deathDate      DateTime?  @db.Date
+  // null = غير محدد. manual يمنع القاعدة التلقائية من إعادة الضبط إلى متزوج.
+  maritalStatus       MaritalStatus?
+  maritalStatusManual Boolean       @default(false)
   phone          String?
   // أرقام الهاتف مُطبَّعة (أرقام فقط) للبحث
   phoneSearch    String?
@@ -138,6 +148,7 @@ model Person {
   @@index([residence])
   @@index([gender])
   @@index([lifeStatus])
+  @@index([maritalStatus])
   @@index([isArchived])
   @@index([treeParentId])
   @@index([isBranchRoot])

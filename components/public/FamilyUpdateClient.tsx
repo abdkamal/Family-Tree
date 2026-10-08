@@ -13,6 +13,7 @@ import {
   diffFields,
   newPersonLines,
 } from "@/lib/public-form-match";
+import { maritalStatusLabel } from "@/lib/marital";
 
 type Prefill = Record<string, string | null>;
 
@@ -39,6 +40,7 @@ interface SelfView {
   motherName: string | null;
   birthDate: string | null;
   lifeStatus: string | null;
+  maritalStatus: string | null;
   deathDate: string | null;
   phone: string | null;
   whatsapp: string | null;
@@ -173,6 +175,7 @@ function DateParts({
 function display(field: string, value: string | null | undefined) {
   if (!value) return "فارغ";
   if (field === "lifeStatus") return value === "DECEASED" ? "متوفى" : "حي";
+  if (field === "maritalStatus") return maritalStatusLabel(value as "SINGLE");
   if (field === "educationLevel") return EDUCATION_LABELS[value as keyof typeof EDUCATION_LABELS] ?? value;
   if (field === "gender") return value === "FEMALE" ? "أنثى" : "ذكر";
   return value;
@@ -212,6 +215,7 @@ export function FamilyUpdateClient({
     fatherNationalId: "",
     phone: "",
     lifeStatus: "ALIVE" as "ALIVE" | "DECEASED",
+    maritalStatus: "",
     deathDate: "",
     whatsapp: "",
     country: "",
@@ -400,6 +404,7 @@ export function FamilyUpdateClient({
         fatherNationalId: member.fatherNationalId.trim(),
         phone: member.phone.trim(),
         lifeStatus: member.lifeStatus,
+        maritalStatus: member.maritalStatus || null,
         deathDate: member.lifeStatus === "DECEASED" ? member.deathDate : null,
         whatsapp: member.whatsapp.trim() || null,
         country: member.country.trim() || null,
@@ -501,6 +506,15 @@ export function FamilyUpdateClient({
             onLife={(v) => setMember({ ...member, lifeStatus: v as "ALIVE" | "DECEASED" })}
             onDeath={(v) => setMember({ ...member, deathDate: v })}
           />
+          <div>
+            <Label htmlFor="memberMarital">الحالة الاجتماعية</Label>
+            <Select id="memberMarital" className="min-h-11 text-base" value={member.maritalStatus} onChange={(e) => setMember({ ...member, maritalStatus: e.target.value })}>
+              <option value="">غير محدد</option>
+              {(["SINGLE", "MARRIED", "DIVORCED", "WIDOWED"] as const).map((status) => (
+                <option key={status} value={status}>{maritalStatusLabel(status, member.gender)}</option>
+              ))}
+            </Select>
+          </div>
           <Field label="واتساب" value={member.whatsapp} onChange={(v) => setMember({ ...member, whatsapp: v })} ltr />
           <Field label="الدولة" value={member.country} onChange={(v) => setMember({ ...member, country: v })} />
           <Field label="المنطقة" value={member.districtRegion} onChange={(v) => setMember({ ...member, districtRegion: v })} />
@@ -536,6 +550,15 @@ export function FamilyUpdateClient({
             <Field label="اسم الأم" value={self.motherName ?? ""} onChange={(v) => setSelf({ ...self, motherName: v })} />
             <DateParts id="self-birth" legend="تاريخ الميلاد" value={self.birthDate ?? ""} onChange={(v) => setSelf({ ...self, birthDate: v })} />
             <StatusFields id="self" life={self.lifeStatus ?? "ALIVE"} death={self.deathDate ?? ""} onLife={(v) => setSelf({ ...self, lifeStatus: v })} onDeath={(v) => setSelf({ ...self, deathDate: v })} />
+            <div>
+              <Label htmlFor="selfMarital">الحالة الاجتماعية</Label>
+              <Select id="selfMarital" className="min-h-11 text-base" value={self.maritalStatus ?? ""} onChange={(e) => setSelf({ ...self, maritalStatus: e.target.value || null })}>
+                <option value="">غير محدد</option>
+                {(["SINGLE", "MARRIED", "DIVORCED", "WIDOWED"] as const).map((status) => (
+                  <option key={status} value={status}>{maritalStatusLabel(status, view?.self.gender)}</option>
+                ))}
+              </Select>
+            </div>
           </section>
 
           <section className="space-y-3 rounded-2xl border bg-[var(--surface)] p-4">

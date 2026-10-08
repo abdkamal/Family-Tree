@@ -10,6 +10,7 @@ import {
 } from "./arabic";
 import { buildPersonDisplayName, normalizeNamePart } from "./names";
 import type { PersonInput } from "./validation";
+import { maritalFieldsForCreate, maritalFieldsForUpdate } from "./marital";
 
 export type Db = Prisma.TransactionClient | typeof prisma;
 
@@ -25,7 +26,7 @@ export function personToInput(p: Person): PersonInput {
     firstName: p.firstName ?? p.fullName, fatherName: p.fatherName, grandfatherName: p.grandfatherName,
     motherName: p.motherName, familyName: p.familyName, gender: p.gender, nationalId: p.nationalId,
     birthDate: toISODate(p.birthDate), lifeStatus: p.lifeStatus,
-    deathDate: toISODate(p.deathDate), phone: p.phone, whatsapp: p.whatsapp,
+    deathDate: toISODate(p.deathDate), maritalStatus: p.maritalStatus, phone: p.phone, whatsapp: p.whatsapp,
     residence: p.residence, country: p.country, districtRegion: p.districtRegion, governorate: p.governorate,
     city: p.city, neighborhood: p.neighborhood, kunya: p.kunya, kunyaMode: p.kunyaMode,
     educationLevel: p.educationLevel, universitySpecialization: p.universitySpecialization,
@@ -123,6 +124,7 @@ export async function createPerson(
   return db.person.create({
     data: {
       ...data,
+      ...maritalFieldsForCreate(input),
       treeParentId: opts.treeParentId ?? null,
       isBranchRoot: opts.isBranchRoot ?? false,
     },
@@ -145,7 +147,10 @@ export async function updatePerson(id: string, input: PersonInput, db: Db = pris
       );
     }
   }
-  const result = await db.person.update({ where: { id }, data });
+  const result = await db.person.update({
+    where: { id },
+    data: { ...data, ...maritalFieldsForUpdate(input, existing) },
+  });
   // إن كانت الكنية تلقائية أعد حسابها؛ وأعد حساب كنية الوالدين (قد يتغيّر الابن الأكبر)
   if (result.kunyaMode === "AUTO") await recomputeKunyaFor(id, db);
   const parents = await db.parentChild.findMany({

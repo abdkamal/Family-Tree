@@ -6,6 +6,7 @@
  */
 import fs from "fs";
 import { prisma } from "../lib/db";
+import { autoMarkMarried } from "../lib/marital";
 import { buildPersonDisplayName } from "../lib/names";
 import { compactArabicSearch, normalizeArabicName, normalizePhone, normalizeNationalId } from "../lib/arabic";
 
@@ -92,7 +93,7 @@ async function main() {
       if (!c.father) { s.rootsLeft++; continue; }
       const cands = (fatherIndex.get(key2(c.father, c.grand)) ?? []).filter((id) => id !== c.id);
       if (cands.length === 1) {
-        await tx.parentChild.create({ data: { parentId: cands[0]!, childId: c.id, parentRole: "FATHER" } }).catch(() => {});
+        await tx.parentChild.create({ data: { parentId: cands[0]!, childId: c.id, parentRole: "FATHER" } }).then(() => autoMarkMarried(tx, [cands[0]!])).catch(() => {});
         await tx.person.update({ where: { id: c.id }, data: { treeParentId: cands[0]!, isBranchRoot: false } });
         s.linked++;
       } else s.rootsLeft++;

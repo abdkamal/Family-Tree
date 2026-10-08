@@ -9,6 +9,7 @@ export interface TreeFilters {
   minAge: string;
   maxAge: string;
   lifeStatus: "" | "ALIVE" | "DECEASED";
+  maritalStatus: "" | "SINGLE" | "MARRIED" | "DIVORCED" | "WIDOWED";
   residence: string;
   country: string[];
   districtRegion: string[];
@@ -28,6 +29,7 @@ export const emptyFilters: TreeFilters = {
   minAge: "",
   maxAge: "",
   lifeStatus: "",
+  maritalStatus: "",
   residence: "",
   country: [], districtRegion: [], governorate: [], city: [], neighborhood: [],
   countryScope: "all",
@@ -43,6 +45,7 @@ export function filtersActive(f: TreeFilters): boolean {
     f.minAge !== "" ||
     f.maxAge !== "" ||
     f.lifeStatus !== "" ||
+    f.maritalStatus !== "" ||
     f.residence !== "" || f.country.length > 0 || f.districtRegion.length > 0 ||
     f.governorate.length > 0 || f.city.length > 0 || f.neighborhood.length > 0 || f.countryScope !== "all"
   );
@@ -216,6 +219,22 @@ export function FiltersPanel({
             <span className="pointer-events-none absolute start-3.5 top-1/2 h-4 w-4 -translate-y-1/2 rounded border border-[var(--border)] bg-[var(--surface)] peer-checked:border-brand-700 peer-checked:bg-brand-700" />
             إخفاء المتوفين
           </label>
+        </div>
+
+        <div>
+          <Label htmlFor="maritalStatus">الحالة الاجتماعية</Label>
+          <Select
+            id="maritalStatus"
+            className="min-h-11"
+            value={value.maritalStatus}
+            onChange={(e) => set("maritalStatus", e.target.value as TreeFilters["maritalStatus"])}
+          >
+            <option value="">الجميع</option>
+            <option value="SINGLE">أعزب / عزباء</option>
+            <option value="MARRIED">متزوج / متزوجة</option>
+            <option value="DIVORCED">مطلق / مطلقة</option>
+            <option value="WIDOWED">أرمل / أرملة</option>
+          </Select>
         </div>
 
         <div>

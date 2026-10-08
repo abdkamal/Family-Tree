@@ -7,6 +7,7 @@ export interface FilterablePerson {
   gender: "MALE" | "FEMALE";
   birthDate: Date | string | null;
   lifeStatus: "ALIVE" | "DECEASED";
+  maritalStatus?: "SINGLE" | "MARRIED" | "DIVORCED" | "WIDOWED" | null;
   deathDate: Date | string | null;
   residence: string | null;
   country?: string | null;
@@ -21,6 +22,7 @@ export interface FilterCriteria {
   minAge?: number | null;
   maxAge?: number | null;
   lifeStatus?: "ALIVE" | "DECEASED" | null;
+  maritalStatus?: "SINGLE" | "MARRIED" | "DIVORCED" | "WIDOWED" | null;
   residence?: string | null;
   country?: string | string[] | null;
   districtRegion?: string | string[] | null;
@@ -59,6 +61,7 @@ export function matchesFilters(
 
   if (c.gender && p.gender !== c.gender) return false;
   if (c.lifeStatus && p.lifeStatus !== c.lifeStatus) return false;
+  if (c.maritalStatus && p.maritalStatus !== c.maritalStatus) return false;
 
   if (c.residence && c.residence.trim() !== "") {
     const needle = c.residence.trim();

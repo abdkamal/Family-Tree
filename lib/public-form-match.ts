@@ -2,7 +2,7 @@
 // دوال نقية بلا قاعدة بيانات حتى تُختبر وحديًا.
 import { z } from "zod";
 import { normalizeArabicName, normalizeNationalId } from "./arabic";
-import { educationLevelSchema, genderSchema, lifeStatusSchema } from "./validation";
+import { educationLevelSchema, genderSchema, lifeStatusSchema, maritalStatusSchema } from "./validation";
 
 export const VERIFY_ERROR = "تعذّر التحقق من البيانات. تأكد منها أو تواصل مع مسؤول العائلة.";
 
@@ -15,6 +15,7 @@ export const SELF_FIELDS = [
   "motherName",
   "birthDate",
   "lifeStatus",
+  "maritalStatus",
   "deathDate",
   "phone",
   "whatsapp",
@@ -43,6 +44,7 @@ export const FIELD_LABELS: Record<string, string> = {
   motherName: "اسم الأم",
   birthDate: "تاريخ الميلاد",
   lifeStatus: "الحالة",
+  maritalStatus: "الحالة الاجتماعية",
   deathDate: "تاريخ الوفاة",
   phone: "الهاتف",
   whatsapp: "واتساب",
@@ -176,6 +178,7 @@ export const newMemberSchema = z
     phone: z.string().trim().min(1, "رقم الهاتف مطلوب").max(40),
     lifeStatus: lifeStatusSchema,
     deathDate: memberDate.optional().nullable(),
+    maritalStatus: maritalStatusSchema.optional().nullable(),
     whatsapp: optionalMemberText(40),
     country: optionalMemberText(120),
     districtRegion: optionalMemberText(120),

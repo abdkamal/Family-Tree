@@ -76,6 +76,7 @@ function effectiveAgeAt(n: TreeNode, asOf: string): number | null {
 function matchesNode(n: TreeNode, f: TreeFilters): boolean {
   if (f.gender && n.gender !== f.gender) return false;
   if (f.lifeStatus && n.lifeStatus !== f.lifeStatus) return false;
+  if (f.maritalStatus && n.maritalStatus !== f.maritalStatus) return false;
   if (f.residence && n.residence !== f.residence) return false;
   if (f.country.length && !f.country.includes(n.country ?? "")) return false;
   if (f.districtRegion.length && !f.districtRegion.includes(n.districtRegion ?? "")) return false;

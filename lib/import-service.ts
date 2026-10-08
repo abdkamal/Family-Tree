@@ -5,6 +5,7 @@ import { prisma } from "./db";
 import { createPerson, updatePerson, personToInput } from "./people";
 import { AppError } from "./api";
 import { personCreateSchema, type PersonInput } from "./validation";
+import type { MaritalStatus } from "@prisma/client";
 import { buildPersonDisplayName } from "./names";
 import { normalizeArabicName } from "./arabic";
 import { recomputeKunyaFor } from "./kunya-service";
@@ -13,11 +14,11 @@ import { attachUnderTreeParent, treeChainReaches } from "./tree-attach";
 import { nameKey, suggestFathers, type FatherSuggestion, type LineagePerson } from "./import-lineage";
 
 /** يُرفع عند تغيير أعمدة القالب؛ القوالب الأقدم تُقبل مع تنبيه. */
-export const TEMPLATE_VERSION = "1.3";
+export const TEMPLATE_VERSION = "1.4";
 
 export const IMPORT_COLUMNS = [
   "الاسم", "الأب", "الجد", "اسم الأم", "العائلة", "الكنية", "الجنس", "رقم الهوية",
-  "تاريخ الميلاد", "الحالة", "تاريخ الوفاة", "رقم الجوال", "رقم الواتساب",
+  "تاريخ الميلاد", "الحالة", "الحالة الاجتماعية", "تاريخ الوفاة", "رقم الجوال", "رقم الواتساب",
   "الدولة", "المقاطعة", "المحافظة", "المدينة", "الحي", "ملاحظات",
 ] as const;
 type ImportColumn = (typeof IMPORT_COLUMNS)[number];
@@ -52,7 +53,7 @@ const HEADER_LOOKUP = new Map<string, ImportColumn>([
 const FIELD_BY_COLUMN: Record<ImportColumn, keyof PersonInput> = {
   "الاسم": "firstName", "الأب": "fatherName", "الجد": "grandfatherName", "اسم الأم": "motherName",
   "العائلة": "familyName", "الكنية": "kunya", "الجنس": "gender", "رقم الهوية": "nationalId",
-  "تاريخ الميلاد": "birthDate", "الحالة": "lifeStatus", "تاريخ الوفاة": "deathDate",
+  "تاريخ الميلاد": "birthDate", "الحالة": "lifeStatus", "الحالة الاجتماعية": "maritalStatus", "تاريخ الوفاة": "deathDate",
   "رقم الجوال": "phone", "رقم الواتساب": "whatsapp", "الدولة": "country", "المقاطعة": "districtRegion",
   "المحافظة": "governorate", "المدينة": "city", "الحي": "neighborhood", "ملاحظات": "notes",
 };
@@ -64,6 +65,12 @@ const LIFE_VALUES = new Map<string, PersonInput["lifeStatus"]>([
   ...["حي", "حية", "على قيد الحياة"].map((v) => [nameKey(v), "ALIVE"] as const),
   ...["متوفى", "متوفاة", "متوفية", "ميت", "ميتة", "مرحوم", "مرحومة"].map((v) => [nameKey(v), "DECEASED"] as const),
   ["alive", "ALIVE"], ["deceased", "DECEASED"],
+]);
+const MARITAL_VALUES = new Map<string, MaritalStatus>([
+  [nameKey("أعزب"), "SINGLE"], [nameKey("عزباء"), "SINGLE"], ["single", "SINGLE"],
+  [nameKey("متزوج"), "MARRIED"], [nameKey("متزوجة"), "MARRIED"], ["married", "MARRIED"],
+  [nameKey("مطلق"), "DIVORCED"], [nameKey("مطلقة"), "DIVORCED"], ["divorced", "DIVORCED"],
+  [nameKey("أرمل"), "WIDOWED"], [nameKey("أرملة"), "WIDOWED"], ["widowed", "WIDOWED"],
 ]);
 
 export type Candidate = { id: string; fullName: string; birthDate: string | null; nationalId: string | null };
@@ -155,6 +162,10 @@ export function buildRowInput(values: Record<string, string>): { input: PersonIn
   const lifeStatus = lifeRaw ? LIFE_VALUES.get(nameKey(lifeRaw).toLowerCase()) : "ALIVE";
   if (lifeRaw && !lifeStatus) errors.push(`قيمة الحالة غير معروفة: «${lifeRaw}» (استخدم حي/متوفى)`);
 
+  const maritalRaw = values["الحالة الاجتماعية"] ?? "";
+  const maritalStatus = maritalRaw ? MARITAL_VALUES.get(nameKey(maritalRaw).toLowerCase()) : undefined;
+  if (maritalRaw && !maritalStatus) errors.push(`قيمة الحالة الاجتماعية غير معروفة: «${maritalRaw}»`);
+
   const birth = normalizeImportDate(values["تاريخ الميلاد"] ?? "");
   if (birth.error) errors.push(`تاريخ الميلاد: ${birth.error}`);
   const death = normalizeImportDate(values["تاريخ الوفاة"] ?? "");
@@ -175,6 +186,7 @@ export function buildRowInput(values: Record<string, string>): { input: PersonIn
     nationalId: text("رقم الهوية"),
     birthDate: birth.value,
     lifeStatus: lifeStatus ?? "ALIVE",
+    ...(maritalStatus ? { maritalStatus } : {}),
     deathDate: death.value,
     phone: text("رقم الجوال"),
     whatsapp: text("رقم الواتساب"),

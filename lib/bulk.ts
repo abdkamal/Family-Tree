@@ -6,6 +6,7 @@ import { normalizeNationalId } from "./arabic";
 import { parentRoleFromGender } from "./labels";
 import { attachUnderTreeParent } from "./tree-attach";
 import type { PersonInput } from "./validation";
+import { autoMarkMarried } from "./marital";
 
 export interface BulkChildrenInput {
   parentId: string;
@@ -93,6 +94,7 @@ export async function bulkCreateChildren(
       await attachUnderTreeParent(tx, child.id, input.parentId);
     }
 
+    await autoMarkMarried(tx, [input.parentId, ...(secondary ? [secondary.id] : [])]);
     // إعادة حساب كنية الوالدين بعد إضافة الدفعة
     await recomputeKunyaFor(input.parentId, tx);
     if (secondary) await recomputeKunyaFor(secondary.id, tx);

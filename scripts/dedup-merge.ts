@@ -10,6 +10,7 @@
  * الناتج، وخذ نسخة احتياطية قبل أي تشغيل فعلي.
  */
 import { prisma } from "../lib/db";
+import { autoMarkMarried } from "../lib/marital";
 
 if (!process.argv.includes("--i-understand")) {
   console.error(
@@ -144,6 +145,7 @@ async function main() {
             await tx.parentChild.create({
               data: { parentId: fatherId, childId: p.id, parentRole: "FATHER" },
             });
+            await autoMarkMarried(tx, [fatherId]);
           }
           await tx.person.update({
             where: { id: p.id },

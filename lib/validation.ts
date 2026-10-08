@@ -11,6 +11,7 @@ export const genderSchema = z.enum(["MALE", "FEMALE"], {
   message: "الجنس مطلوب",
 });
 export const lifeStatusSchema = z.enum(["ALIVE", "DECEASED"]);
+export const maritalStatusSchema = z.enum(["SINGLE", "MARRIED", "DIVORCED", "WIDOWED"]);
 export const educationLevelSchema = z.enum([
   "PREPARATORY",
   "SECONDARY",
@@ -58,6 +59,7 @@ export const personFieldsSchema = z
     birthDate: dateOnly.optional().nullable(),
     lifeStatus: lifeStatusSchema.default("ALIVE"),
     deathDate: dateOnly.optional().nullable(),
+    maritalStatus: maritalStatusSchema.optional().nullable(),
     phone: z
       .string()
       .trim()
@@ -234,6 +236,7 @@ export const exportFiltersSchema = z.object({
   minAge: z.number().int().min(0).max(200).nullable().optional(),
   maxAge: z.number().int().min(0).max(200).nullable().optional(),
   lifeStatus: z.enum(["ALIVE", "DECEASED"]).nullable().optional(),
+  maritalStatus: maritalStatusSchema.nullable().optional(),
   residence: z.string().max(120).nullable().optional(),
   country: z.array(z.string().max(120)).optional(),
   districtRegion: z.array(z.string().max(120)).optional(),

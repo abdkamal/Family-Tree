@@ -7,6 +7,7 @@ export interface TreeNode {
   fullName: string;
   gender: Gender;
   lifeStatus: "ALIVE" | "DECEASED";
+  maritalStatus: "SINGLE" | "MARRIED" | "DIVORCED" | "WIDOWED" | null;
   ageLabel: string;
   /** العمر الفعّال للفلترة (عمر الوفاة للمتوفى)، أو null إن كان مجهولًا. */
   age: number | null;
@@ -67,6 +68,7 @@ export async function buildTree(): Promise<TreePayload> {
       fullName: true,
       gender: true,
       lifeStatus: true,
+      maritalStatus: true,
       birthDate: true,
       deathDate: true,
       residence: true,
@@ -147,6 +149,7 @@ export async function buildTree(): Promise<TreePayload> {
       fullName: p.fullName,
       gender: p.gender,
       lifeStatus: p.lifeStatus,
+      maritalStatus: p.maritalStatus,
       ageLabel: computeAge({
         birthDate: p.birthDate,
         lifeStatus: p.lifeStatus,

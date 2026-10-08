@@ -25,7 +25,7 @@ type Filter = "all" | "errors" | "father-suggested" | "father-ambiguous" | "fath
 
 const fieldMap: Record<string, string> = {
   "الاسم": "firstName", "الأب": "fatherName", "الجد": "grandfatherName", "اسم الأم": "motherName", "العائلة": "familyName",
-  "الكنية": "kunya", "الجنس": "gender", "رقم الهوية": "nationalId", "تاريخ الميلاد": "birthDate", "الحالة": "lifeStatus",
+  "الكنية": "kunya", "الجنس": "gender", "رقم الهوية": "nationalId", "تاريخ الميلاد": "birthDate", "الحالة": "lifeStatus", "الحالة الاجتماعية": "maritalStatus",
   "تاريخ الوفاة": "deathDate", "رقم الجوال": "phone", "رقم الواتساب": "whatsapp", "الدولة": "country",
   "المقاطعة": "districtRegion", "المحافظة": "governorate", "المدينة": "city", "الحي": "neighborhood", "ملاحظات": "notes",
 };

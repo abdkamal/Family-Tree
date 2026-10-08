@@ -44,15 +44,29 @@ function toFingerprint(models: { name: string; fields: FingerprintField[] }[]): 
 export const BACKUP_SCHEMA = fingerprint(toFingerprint(backupModels));
 
 const FORM_SETTINGS_FIELDS = new Set(["publicFormEnabled", "publicFormMessage"]);
-/** مخطط النسخ الصادرة قبل ترحيل نموذج العائلة: بلا EditRequest وبلا حقلي النموذج في الإعدادات. */
-export const previousBackupModels = backupModels
+const MARITAL_PERSON_FIELDS = new Set(["maritalStatus", "maritalStatusManual"]);
+
+function withoutMarital<T extends { name: string; fields: { name: string }[] }>(models: T[]): T[] {
+  return models.map((model) => model.name === "Person"
+    ? { ...model, fields: model.fields.filter((field) => !MARITAL_PERSON_FIELDS.has(field.name)) }
+    : model);
+}
+
+/** مخطط النسخ الصادرة قبل ترحيل نموذج العائلة: بلا EditRequest وبلا حقلي النموذج في الإعدادات وبلا الحالة الاجتماعية. */
+export const previousBackupModels = withoutMarital(backupModels)
   .filter((m) => m.name !== "EditRequest")
   .map((m) => m.name === "AppSettings"
     ? { ...m, fields: m.fields.filter((f) => !FORM_SETTINGS_FIELDS.has(f.name)) }
     : m);
 
+/** نسخ ما بعد نموذج العائلة وقبل الحالة الاجتماعية. */
+const preMaritalBackupModels = withoutMarital(backupModels);
+
 /** بصمات معروفة لنسخ أقدم ما زالت تُستعاد. */
-export const ACCEPTED_PREVIOUS_SCHEMAS = [fingerprint(toFingerprint(previousBackupModels))];
+export const ACCEPTED_PREVIOUS_SCHEMAS = [
+  fingerprint(toFingerprint(previousBackupModels)),
+  fingerprint(toFingerprint(preMaritalBackupModels)),
+];
 
 function tablesFor(models: { name: string; fields: FingerprintField[] }[]) {
   return Object.fromEntries(models.map((model) => {
@@ -76,6 +90,7 @@ function tablesFor(models: { name: string; fields: FingerprintField[] }[]) {
 }
 const tableSchemas = tablesFor(backupModels);
 const legacyTableSchemas = tablesFor(previousBackupModels);
+const preMaritalTableSchemas = tablesFor(preMaritalBackupModels);
 const photoSchema = z.array(z.object({ name: z.string().regex(PHOTO_NAME), base64: z.string() }).strict()).max(100_000);
 const looseEnvelope = z.object({
   format: z.literal("family-tree-backup"),
@@ -100,10 +115,19 @@ export function backupHash(bytes: Buffer) { return createHash("sha256").update(b
 
 const SNAPSHOT_ERROR = "ملف النسخة غير صالح أو لا يطابق بنية هذا الإصدار. استخدم ملف .ftbackup صادرًا من نفس إصدار النظام.";
 
+function withMaritalDefaults(people: Record<string, unknown>[]) {
+  return people.map((row) => ({
+    ...row,
+    maritalStatus: "maritalStatus" in row ? row.maritalStatus : null,
+    maritalStatusManual: "maritalStatusManual" in row ? row.maritalStatusManual : false,
+  }));
+}
+
 function upgradeLegacyData(data: Record<string, Record<string, unknown>[]>): BackupRows {
   const rows = data as unknown as BackupRows;
   return {
     ...rows,
+    Person: withMaritalDefaults(rows.Person),
     AppSettings: rows.AppSettings.map((row) => ({
       ...row,
       publicFormEnabled: false,
@@ -111,6 +135,11 @@ function upgradeLegacyData(data: Record<string, Record<string, unknown>[]>): Bac
     })),
     EditRequest: [],
   };
+}
+
+function upgradePreMaritalData(data: Record<string, Record<string, unknown>[]>): BackupRows {
+  const rows = data as unknown as BackupRows;
+  return { ...rows, Person: withMaritalDefaults(rows.Person) };
 }
 
 export function validateSnapshot(input: unknown): DatabaseSnapshot {
@@ -121,10 +150,14 @@ export function validateSnapshot(input: unknown): DatabaseSnapshot {
     const parsed = z.object(tableSchemas).strict().safeParse(loose.data.data);
     if (!parsed.success) throw new DatabaseBackupError(SNAPSHOT_ERROR, 422);
     data = parsed.data as BackupRows;
-  } else if ((ACCEPTED_PREVIOUS_SCHEMAS as readonly string[]).includes(loose.data.schema)) {
+  } else if (loose.data.schema === ACCEPTED_PREVIOUS_SCHEMAS[0]) {
     const parsed = z.object(legacyTableSchemas).strict().safeParse(loose.data.data);
     if (!parsed.success) throw new DatabaseBackupError(SNAPSHOT_ERROR, 422);
     data = upgradeLegacyData(parsed.data as Record<string, Record<string, unknown>[]>);
+  } else if (loose.data.schema === ACCEPTED_PREVIOUS_SCHEMAS[1]) {
+    const parsed = z.object(preMaritalTableSchemas).strict().safeParse(loose.data.data);
+    if (!parsed.success) throw new DatabaseBackupError(SNAPSHOT_ERROR, 422);
+    data = upgradePreMaritalData(parsed.data as Record<string, Record<string, unknown>[]>);
   } else {
     throw new DatabaseBackupError(SNAPSHOT_ERROR, 422);
   }

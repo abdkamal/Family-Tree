@@ -79,6 +79,10 @@ export async function searchPeople(
   if (["متوفى", "متوفي", "متوفون", "الأموات"].includes(q)) or.push({ lifeStatus: "DECEASED" });
   if (["ذكر", "رجل", "رجال"].includes(q)) or.push({ gender: "MALE" });
   if (["أنثى", "انثى", "امرأة", "نساء"].includes(q)) or.push({ gender: "FEMALE" });
+  if (["أعزب", "عزباء"].includes(q)) or.push({ maritalStatus: "SINGLE" });
+  if (["متزوج", "متزوجة"].includes(q)) or.push({ maritalStatus: "MARRIED" });
+  if (["مطلق", "مطلقة"].includes(q)) or.push({ maritalStatus: "DIVORCED" });
+  if (["أرمل", "أرملة"].includes(q)) or.push({ maritalStatus: "WIDOWED" });
 
   if (/^\d{4}-\d{2}-\d{2}$/.test(q)) {
     const date = new Date(`${q}T00:00:00.000Z`);

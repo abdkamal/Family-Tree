@@ -23,6 +23,7 @@ import {
 } from "./photos";
 import { deriveChildNameDefaults, normalizeNamePart } from "./names";
 import { genderSchema, lifeStatusSchema, personCreateSchema, personFieldsSchema } from "./validation";
+import { maritalStatusLabel } from "./marital";
 import {
   FIELD_LABELS,
   RELATIVE_FIELDS,
@@ -55,6 +56,7 @@ const selfPatchSchema = personFieldsSchema.pick({
   motherName: true,
   birthDate: true,
   lifeStatus: true,
+  maritalStatus: true,
   deathDate: true,
   phone: true,
   whatsapp: true,
@@ -77,6 +79,7 @@ const relativePatchSchema = personFieldsSchema.pick({
   motherName: true,
   birthDate: true,
   lifeStatus: true,
+  maritalStatus: true,
   deathDate: true,
   phone: true,
   whatsapp: true,
@@ -381,6 +384,7 @@ export async function loadFormView(personId: string) {
       motherName: input.motherName,
       birthDate: input.birthDate,
       lifeStatus: input.lifeStatus,
+      maritalStatus: input.maritalStatus ?? null,
       deathDate: input.deathDate,
       phone: input.phone,
       whatsapp: input.whatsapp,
@@ -665,6 +669,7 @@ export async function listEditRequests(opts: { status?: string; q?: string }) {
 function showField(field: string, value: string | null | undefined) {
   if (!value) return null;
   if (field === "lifeStatus") return value === "DECEASED" ? "متوفى" : "حي";
+  if (field === "maritalStatus") return maritalStatusLabel(value as "SINGLE" | "MARRIED" | "DIVORCED" | "WIDOWED");
   if (field === "educationLevel") return EDUCATION_LABELS[value as keyof typeof EDUCATION_LABELS] ?? value;
   return value;
 }
@@ -711,6 +716,7 @@ async function newMemberDetail(payload: StoredPayload, fatherId: string | null) 
     { label: "الحالة", value: member.lifeStatus === "DECEASED" ? "متوفى" : "حي" },
   ];
   if (member.lifeStatus === "DECEASED" && member.deathDate) lines.push({ label: "تاريخ الوفاة", value: member.deathDate });
+  if (member.maritalStatus) lines.push({ label: "الحالة الاجتماعية", value: maritalStatusLabel(member.maritalStatus, member.gender) });
   if (member.educationLevel) {
     lines.push({ label: FIELD_LABELS.educationLevel ?? "آخر شهادة", value: EDUCATION_LABELS[member.educationLevel] ?? member.educationLevel });
   }
@@ -861,6 +867,7 @@ async function approveNewMember(
         grandfatherName: names.grandfatherName ?? null,
         familyName: names.familyName ?? null,
         motherName: names.motherName ?? member.motherName,
+        maritalStatus: member.maritalStatus ?? null,
       }),
       tx,
     );

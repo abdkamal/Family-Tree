@@ -8,6 +8,7 @@
  */
 import fs from "fs";
 import { prisma } from "../lib/db";
+import { autoMarkMarried } from "../lib/marital";
 import { buildPersonDisplayName } from "../lib/names";
 import {
   compactArabicSearch,
@@ -170,6 +171,7 @@ async function main() {
           await tx.parentChild.create({
             data: { parentId: fatherId, childId: c.id, parentRole: "FATHER" },
           });
+          await autoMarkMarried(tx, [fatherId]);
           await tx.person.update({
             where: { id: c.id },
             data: { treeParentId: fatherId, isBranchRoot: false },

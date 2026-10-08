@@ -12,6 +12,7 @@ import {
 } from "./tree-attach";
 import type { PersonInput } from "./validation";
 import type { ParentRole, Person } from "@prisma/client";
+import { autoMarkMarried } from "./marital";
 
 export { treeChainReaches, isReachableInTree };
 
@@ -88,7 +89,9 @@ export async function linkParentChild(
     );
   }
 
-  return db.parentChild.create({ data: { parentId, childId, parentRole } });
+  const link = await db.parentChild.create({ data: { parentId, childId, parentRole } });
+  await autoMarkMarried(db, [parentId]);
+  return link;
 }
 
 /**
@@ -310,6 +313,7 @@ export async function addSpouse(aId: string, bId: string) {
     });
     if (dup) throw new AppError("هذه العلاقة موجودة مسبقًا", 409);
     const relation = await tx.spouseRelation.create({ data: { personAId, personBId } });
+    await autoMarkMarried(tx, [aId, bId]);
     const motherAssignment = await assignSpouseAsMother(tx, a, b);
     return { ...relation, motherAssignment };
   });
@@ -321,6 +325,7 @@ export async function createSpouseOf(personId: string, input: PersonInput, db?: 
     const spouse = await createPerson(input, {}, tx);
     const [personAId, personBId] = orderedPair(personId, spouse.id);
     await tx.spouseRelation.create({ data: { personAId, personBId } });
+    await autoMarkMarried(tx, [personId, spouse.id]);
     const motherAssignment = await assignSpouseAsMother(tx, person, spouse);
     return { id: spouse.id, motherAssignment };
   };

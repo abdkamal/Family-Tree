@@ -2,8 +2,9 @@
 
 import { useState } from "react";
 import { Button } from "@/components/ui/Button";
-import { Input, Label, Textarea, FieldError } from "@/components/ui/Field";
+import { Input, Label, Select, Textarea, FieldError } from "@/components/ui/Field";
 import { EDUCATION_LABELS, EDUCATION_LEVELS, type EducationLevelValue } from "@/lib/education";
+import { maritalStatusLabel } from "@/lib/marital";
 
 export interface PersonFormValues {
   firstName: string;
@@ -15,6 +16,7 @@ export interface PersonFormValues {
   nationalId: string;
   birthDate: string;
   lifeStatus: "ALIVE" | "DECEASED";
+  maritalStatus: "" | "SINGLE" | "MARRIED" | "DIVORCED" | "WIDOWED";
   deathDate: string;
   phone: string;
   whatsapp: string;
@@ -43,6 +45,7 @@ const empty: PersonFormValues = {
   nationalId: "",
   birthDate: "",
   lifeStatus: "ALIVE",
+  maritalStatus: "",
   deathDate: "",
   phone: "",
   whatsapp: "",
@@ -71,6 +74,7 @@ export interface PersonPayload {
   nationalId: string | null;
   birthDate: string | null;
   lifeStatus: "ALIVE" | "DECEASED";
+  maritalStatus: "SINGLE" | "MARRIED" | "DIVORCED" | "WIDOWED" | null;
   deathDate: string | null;
   phone: string | null;
   whatsapp: string | null;
@@ -102,6 +106,7 @@ export function toPayload(v: PersonFormValues): PersonPayload {
     nationalId: orNull(v.nationalId),
     birthDate: v.birthDate || null,
     lifeStatus: v.lifeStatus,
+    maritalStatus: v.maritalStatus || null,
     deathDate: v.lifeStatus === "DECEASED" ? v.deathDate || null : null,
     phone: orNull(v.phone),
     whatsapp: orNull(v.whatsapp),
@@ -365,6 +370,21 @@ export function PersonForm({
             </button>
           ))}
         </div>
+      </div>
+
+      <div>
+        <Label htmlFor="maritalStatus">الحالة الاجتماعية</Label>
+        <Select
+          id="maritalStatus"
+          className="min-h-11 text-base"
+          value={v.maritalStatus}
+          onChange={(e) => set("maritalStatus", e.target.value as PersonFormValues["maritalStatus"])}
+        >
+          <option value="">غير محدد</option>
+          {(["SINGLE", "MARRIED", "DIVORCED", "WIDOWED"] as const).map((status) => (
+            <option key={status} value={status}>{maritalStatusLabel(status, v.gender)}</option>
+          ))}
+        </Select>
       </div>
 
       {v.lifeStatus === "DECEASED" && (

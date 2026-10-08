@@ -62,10 +62,47 @@ export const previousBackupModels = withoutMarital(backupModels)
 /** نسخ ما بعد نموذج العائلة وقبل الحالة الاجتماعية. */
 const preMaritalBackupModels = withoutMarital(backupModels);
 
+/**
+ * حقول EditRequest في v1.5.0 (ca8cc37): بلا kind، وpersonId مطلوب.
+ * الترتيب هو ترتيب المخطط آنذاك حتى تطابق البصمة النسخ الصادرة من الإنتاج.
+ */
+const V15_EDIT_REQUEST_FIELDS: { name: string; isRequired: boolean }[] = [
+  { name: "id", isRequired: true },
+  { name: "personId", isRequired: true },
+  { name: "status", isRequired: true },
+  { name: "payload", isRequired: true },
+  { name: "photoUploadId", isRequired: false },
+  { name: "submittedAt", isRequired: true },
+  { name: "reviewedAt", isRequired: false },
+  { name: "reviewerUserId", isRequired: false },
+  { name: "reviewNote", isRequired: false },
+  { name: "ipHash", isRequired: false },
+];
+
+/** مخطط النسخ الصادرة من الإصدار المنشور v1.5.0: بلا الحالة الاجتماعية وبلا kind. */
+export const v15BackupModels = backupModels.map((model) => {
+  if (model.name === "Person") {
+    return { ...model, fields: model.fields.filter((field) => !MARITAL_PERSON_FIELDS.has(field.name)) };
+  }
+  if (model.name === "EditRequest") {
+    const byName = new Map(model.fields.map((field) => [field.name, field]));
+    return {
+      ...model,
+      fields: V15_EDIT_REQUEST_FIELDS.map((spec) => {
+        const field = byName.get(spec.name);
+        if (!field) throw new Error(`حقل نسخة v1.5.0 ناقص: ${spec.name}`);
+        return { ...field, isRequired: spec.isRequired };
+      }),
+    };
+  }
+  return model;
+});
+
 /** بصمات معروفة لنسخ أقدم ما زالت تُستعاد. */
 export const ACCEPTED_PREVIOUS_SCHEMAS = [
   fingerprint(toFingerprint(previousBackupModels)),
   fingerprint(toFingerprint(preMaritalBackupModels)),
+  fingerprint(toFingerprint(v15BackupModels)),
 ];
 
 function tablesFor(models: { name: string; fields: FingerprintField[] }[]) {
@@ -91,6 +128,7 @@ function tablesFor(models: { name: string; fields: FingerprintField[] }[]) {
 const tableSchemas = tablesFor(backupModels);
 const legacyTableSchemas = tablesFor(previousBackupModels);
 const preMaritalTableSchemas = tablesFor(preMaritalBackupModels);
+const v15TableSchemas = tablesFor(v15BackupModels);
 const photoSchema = z.array(z.object({ name: z.string().regex(PHOTO_NAME), base64: z.string() }).strict()).max(100_000);
 const looseEnvelope = z.object({
   format: z.literal("family-tree-backup"),
@@ -115,7 +153,7 @@ export function backupHash(bytes: Buffer) { return createHash("sha256").update(b
 
 const SNAPSHOT_ERROR = "ملف النسخة غير صالح أو لا يطابق بنية هذا الإصدار. استخدم ملف .ftbackup صادرًا من نفس إصدار النظام.";
 
-function withMaritalDefaults(people: Record<string, unknown>[]) {
+function withMaritalDefaults(people: Record<string, unknown>[]): Record<string, unknown>[] {
   return people.map((row) => ({
     ...row,
     maritalStatus: "maritalStatus" in row ? row.maritalStatus : null,
@@ -123,11 +161,26 @@ function withMaritalDefaults(people: Record<string, unknown>[]) {
   }));
 }
 
+/** نفس قاعدة تعبئة الترحيل: زوج أو والد بلا حالة مثبّتة يصبح متزوجًا. */
+function withMarriedBackfill(rows: BackupRows) {
+  const linked = new Set<unknown>();
+  for (const link of rows.ParentChild) linked.add(link.parentId);
+  for (const link of rows.SpouseRelation) {
+    linked.add(link.personAId);
+    linked.add(link.personBId);
+  }
+  return withMaritalDefaults(rows.Person).map((row) =>
+    row.maritalStatusManual === true || row.maritalStatus != null || !linked.has(row.id)
+      ? row
+      : { ...row, maritalStatus: "MARRIED" },
+  );
+}
+
 function upgradeLegacyData(data: Record<string, Record<string, unknown>[]>): BackupRows {
-  const rows = data as unknown as BackupRows;
+  const rows = { ...(data as unknown as BackupRows), EditRequest: [] as BackupRows["EditRequest"] };
   return {
     ...rows,
-    Person: withMaritalDefaults(rows.Person),
+    Person: withMarriedBackfill(rows),
     AppSettings: rows.AppSettings.map((row) => ({
       ...row,
       publicFormEnabled: false,
@@ -139,7 +192,16 @@ function upgradeLegacyData(data: Record<string, Record<string, unknown>[]>): Bac
 
 function upgradePreMaritalData(data: Record<string, Record<string, unknown>[]>): BackupRows {
   const rows = data as unknown as BackupRows;
-  return { ...rows, Person: withMaritalDefaults(rows.Person) };
+  return { ...rows, Person: withMarriedBackfill(rows) };
+}
+
+function upgradeV15Data(data: Record<string, Record<string, unknown>[]>): BackupRows {
+  const rows = data as unknown as BackupRows;
+  return {
+    ...rows,
+    Person: withMarriedBackfill(rows),
+    EditRequest: rows.EditRequest.map((row) => ({ ...row, kind: "UPDATE" })),
+  };
 }
 
 export function validateSnapshot(input: unknown): DatabaseSnapshot {
@@ -158,6 +220,10 @@ export function validateSnapshot(input: unknown): DatabaseSnapshot {
     const parsed = z.object(preMaritalTableSchemas).strict().safeParse(loose.data.data);
     if (!parsed.success) throw new DatabaseBackupError(SNAPSHOT_ERROR, 422);
     data = upgradePreMaritalData(parsed.data as Record<string, Record<string, unknown>[]>);
+  } else if (loose.data.schema === ACCEPTED_PREVIOUS_SCHEMAS[2]) {
+    const parsed = z.object(v15TableSchemas).strict().safeParse(loose.data.data);
+    if (!parsed.success) throw new DatabaseBackupError(SNAPSHOT_ERROR, 422);
+    data = upgradeV15Data(parsed.data as Record<string, Record<string, unknown>[]>);
   } else {
     throw new DatabaseBackupError(SNAPSHOT_ERROR, 422);
   }

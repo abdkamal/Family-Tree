@@ -89,7 +89,7 @@ describe.skipIf(!dbTestsAllowed)("portable database backup on an isolated Postgr
     });
     await importDatabase(bytes, backupHash(bytes), { username: "admin" });
     const legacy = await prisma.person.findUniqueOrThrow({ where: { id: rootId } });
-    expect(legacy.maritalStatus).toBeNull();
+    expect(legacy.maritalStatus).toBe("MARRIED");
     expect(legacy.maritalStatusManual).toBe(false);
   });
 

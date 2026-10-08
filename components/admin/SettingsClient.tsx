@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { Palette, Settings2, ShieldCheck, KeyRound, Info, Database, ClipboardList } from "lucide-react";
 import { Button } from "@/components/ui/Button";
@@ -13,6 +13,7 @@ import { AuditLogClient } from "@/components/admin/AuditLogClient";
 import { DatabaseBackupClient } from "@/components/admin/DatabaseBackupClient";
 import { useToast } from "@/components/ui/Toast";
 import { api } from "@/lib/client-api";
+import { copyText } from "@/lib/copy-text";
 import {
   DEFAULT_CARD_COLORS,
   resolveCardColors,
@@ -74,6 +75,7 @@ export function SettingsClient({
   const [formSummary, setFormSummary] = useState<FormSummary | null>(null);
   const [formMessage, setFormMessage] = useState("");
   const [formLink, setFormLink] = useState("/update");
+  const formLinkRef = useRef<HTMLInputElement>(null);
 
   const tabs: { id: TabId; label: string; icon: typeof Settings2 }[] = [
     ...(isAdmin
@@ -158,12 +160,14 @@ export function SettingsClient({
 
   async function copyFormLink() {
     const link = formLink.startsWith("http") ? formLink : `${window.location.origin}/update`;
-    try {
-      await navigator.clipboard.writeText(link);
+    const result = await copyText(link);
+    if (result === "copied") {
       toast.show("تم نسخ الرابط", "success");
-    } catch {
-      toast.show("تعذّر النسخ. انسخ الرابط يدويًا.", "error");
+      return;
     }
+    formLinkRef.current?.focus();
+    formLinkRef.current?.select();
+    toast.show("حدّد الرابط وانسخه يدويًا", "error");
   }
 
   async function save() {
@@ -315,11 +319,13 @@ export function SettingsClient({
                   <Input id="formMessage" className="min-h-11" value={formMessage} onChange={(e) => setFormMessage(e.target.value)} />
                 </div>
                 <Button variant="secondary" className="min-h-11" loading={busy} onClick={() => void saveFormMessage()}>حفظ الرسالة</Button>
-                <div>
-                  <Label htmlFor="formLink">رابط النموذج</Label>
-                  <Input id="formLink" className="min-h-11 ltr-nums" readOnly value={formLink} />
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+                  <div className="min-w-0 flex-1">
+                    <Label htmlFor="formLink">رابط النموذج</Label>
+                    <Input ref={formLinkRef} id="formLink" className="min-h-11 ltr-nums" readOnly value={formLink} dir="ltr" />
+                  </div>
+                  <Button variant="secondary" className="min-h-11" onClick={() => void copyFormLink()}>نسخ الرابط</Button>
                 </div>
-                <Button variant="secondary" className="min-h-11" onClick={() => void copyFormLink()}>نسخ الرابط</Button>
                 <p className="text-sm text-[var(--text-muted)]">
                   طلبات قيد المراجعة: {formSummary?.pending ?? "…"}
                 </p>

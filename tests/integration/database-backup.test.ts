@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 import sharp from "sharp";
 import { prisma } from "@/lib/db";
 import { exportDatabase, importDatabase, listDatabaseBackups, readDatabaseBackup } from "@/lib/database-backup";
-import { backupHash, decodeSnapshot, encodeSnapshot } from "@/lib/database-backup-format";
+import { ACCEPTED_PREVIOUS_SCHEMAS, backupHash, decodeSnapshot, encodeSnapshot } from "@/lib/database-backup-format";
 import { dbTestsAllowed } from "./guard";
 
 let storage = "";
@@ -63,6 +63,36 @@ describe.skipIf(!dbTestsAllowed)("portable database backup on an isolated Postgr
     expect(safety.data.Person.find((p)=>p.id===rootId)?.firstName).toBe("اسم بعد التصدير");
     expect(await fs.readFile(path.join(storage,"uploads",photoId+".webp"))).toEqual(originalPhoto);
   });
+  it("round-trips marital status and restores an older backup without the columns", async () => {
+    await prisma.person.update({ where: { id: rootId }, data: { maritalStatus: "WIDOWED", maritalStatusManual: true } });
+    const exported = await exportDatabase();
+    const snapshot = decodeSnapshot(exported.bytes);
+    const stored = snapshot.data.Person.find((person) => person.id === rootId);
+    expect(stored?.maritalStatus).toBe("WIDOWED");
+    expect(stored?.maritalStatusManual).toBe(true);
+    await prisma.person.update({ where: { id: rootId }, data: { maritalStatus: "SINGLE", maritalStatusManual: false } });
+    await importDatabase(exported.bytes, backupHash(exported.bytes), { username: "admin" });
+    const restored = await prisma.person.findUniqueOrThrow({ where: { id: rootId } });
+    expect(restored.maritalStatus).toBe("WIDOWED");
+    expect(restored.maritalStatusManual).toBe(true);
+
+    const people = snapshot.data.Person.map((person) => {
+      const copy = { ...person };
+      delete copy.maritalStatus;
+      delete copy.maritalStatusManual;
+      return copy;
+    });
+    const bytes = encodeSnapshot({
+      ...snapshot,
+      schema: ACCEPTED_PREVIOUS_SCHEMAS[1]!,
+      data: { ...snapshot.data, Person: people },
+    });
+    await importDatabase(bytes, backupHash(bytes), { username: "admin" });
+    const legacy = await prisma.person.findUniqueOrThrow({ where: { id: rootId } });
+    expect(legacy.maritalStatus).toBeNull();
+    expect(legacy.maritalStatusManual).toBe(false);
+  });
+
   it("preserves existing image bytes when an imported image reuses the same identifier", async () => {
     const exported=await exportDatabase();
     const currentPhoto=await sharp({create:{width:2,height:2,channels:3,background:"blue"}}).webp().toBuffer();

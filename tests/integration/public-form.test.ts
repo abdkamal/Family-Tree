@@ -397,6 +397,18 @@ describe("نموذج العائلة على قاعدة الاختبار", () => {
     }
   });
 
+  it("اعتماد الحالة الاجتماعية يثبّتها يدويًا", async () => {
+    const person = await createPerson(input({
+      nationalId: "121212121", birthDate: "1979-01-09", motherName: "فاطمة",
+    }), { isBranchRoot: true });
+    const pending = await submitEditRequest(person.id, { self: { maritalStatus: "WIDOWED" } }, "ip-marital", null);
+    const admin = await reviewer();
+    await reviewEditRequest(pending.id, admin.id, { action: "approve" });
+    const saved = await prisma.person.findUniqueOrThrow({ where: { id: person.id } });
+    expect(saved.maritalStatus).toBe("WIDOWED");
+    expect(saved.maritalStatusManual).toBe(true);
+  });
+
   it("يسجّل فردًا جديدًا تحت الأب ويخفي نتيجة المطابقة عن المرسِل", async () => {
     const father = await createPerson(input({
       firstName: "خالد", fatherName: "علي", familyName: "النجار", nationalId: "111222333", gender: "MALE",

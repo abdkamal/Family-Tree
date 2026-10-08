@@ -1,0 +1,825 @@
+#!/usr/bin/env bash
+# إدارة نسخ عائلات معزولة على مضيف واحد.
+# السجل بلا أسرار. كلمات المرور تُكتب في ملفات صلاحيتها 600 ولا تُطبع.
+# الاعتماد: python3 (السجل)، docker compose، flock. age ليس مطلوبًا هنا.
+set -euo pipefail
+umask 077
+
+REGISTRY="${FTCTL_REGISTRY:-/opt/family-tree/instances.json}"
+ROOT="${FTCTL_ROOT:-/opt/family-tree/instances}"
+EDGE_CADDY="${FTCTL_EDGE_CADDYFILE:-${FTCTL_EDGE_DIR:-/opt/edge}/Caddyfile}"
+EDGE_CONTAINER="${FTCTL_EDGE_CONTAINER:-family-edge-caddy}"
+DRY=0
+
+usage() {
+  cat <<'EOF'
+الاستخدام:
+  ftctl list
+  ftctl create NAME --domain DOMAIN --image IMAGE --from DIR|TARBALL [--admin-user USER]
+  ftctl adopt NAME --dir DIR [--domain DOMAIN] [--image IMAGE]
+  ftctl upgrade NAME --image IMAGE
+  ftctl rollback NAME
+  ftctl backup NAME
+  ftctl restore NAME ARCHIVE
+  ftctl destroy NAME [--purge]
+  --dry-run مع أي أمر: يطبع ما سيحدث ولا ينفّذ docker ولا يكتب ملفات.
+الأسماء family و family2 و familydemo تُضاف بـ adopt فقط.
+EOF
+}
+
+die() {
+  local code=2
+  if [ "$#" -ge 2 ]; then code="$2"; fi
+  echo "ftctl: $1" >&2
+  exit "$code"
+}
+
+need_py() {
+  command -v python3 >/dev/null 2>&1 || die "يلزم python3 لإدارة السجل ${REGISTRY}" 2
+}
+
+valid_name() {
+  [[ "$1" =~ ^[a-z][a-z0-9-]{1,30}$ ]]
+}
+
+reserved_name() {
+  case "$1" in
+    family|family2|familydemo) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+valid_domain() {
+  [[ "$1" =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,62}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,62}[A-Za-z0-9])?)+$ ]]
+}
+
+valid_image() {
+  [ -n "$1" ] && [[ "$1" != *" "* ]] && [[ "$1" != *"'"* ]] && [[ "$1" != *'"'* ]]
+}
+
+# يطبع الأمر كما سيُنفَّذ. في dry-run لا يستدعي docker.
+run_cmd() {
+  local part line=""
+  for part in "$@"; do
+    if [ -n "$line" ]; then line="${line} "; fi
+    case "$part" in
+      *[[:space:]]*) line="${line}$(printf '%q' "$part")" ;;
+      *) line="${line}${part}" ;;
+    esac
+  done
+  printf '%s\n' "$line" >&2
+  if [ "$DRY" -eq 1 ]; then return 0; fi
+  "$@"
+}
+
+compose() {
+  local dir="$1" name="$2"
+  shift 2
+  run_cmd docker compose \
+    --project-directory "$dir" \
+    --env-file "$dir/.env" \
+    -p "${name}-tree" \
+    -f "$dir/compose.yaml" \
+    -f "$dir/compose.instance.yaml" \
+    "$@"
+}
+
+env_get() {
+  local file="$1" key="$2"
+  awk -F= -v k="$key" '$0 ~ "^" k "=" { sub(/^[^=]*=/, ""); gsub(/^"|"$/, ""); print; exit }' "$file"
+}
+
+confirm_name() {
+  local times="$1" name="$2" i ans
+  if [ "$DRY" -eq 1 ]; then
+    echo "dry-run: تخطي طلب كتابة الاسم ${times} مرة"
+    return 0
+  fi
+  for i in $(seq 1 "$times"); do
+    if ! read -r -p "اكتب '${name}' للتأكيد (${i}/${times}): " ans; then
+      die "أُلغيت: لا تأكيد" 4
+    fi
+    if [ "$ans" != "$name" ]; then die "أُلغيت: الاسم غير مطابق" 4; fi
+  done
+}
+
+registry_lock() {
+  mkdir -p "$(dirname "$REGISTRY")"
+  exec 9>>"${REGISTRY}.lock"
+  flock 9
+}
+
+registry_unlock() {
+  flock -u 9 || true
+}
+
+# python: list | get NAME | merge NAME k v [k v ...]
+registry_py() {
+  need_py
+  python3 - "$REGISTRY" "$@" <<'PY'
+import json, os, sys, tempfile
+path, op = sys.argv[1], sys.argv[2]
+rest = sys.argv[3:]
+
+def load():
+    if not os.path.exists(path):
+        return {"instances": []}
+    with open(path, encoding="utf-8") as fh:
+        data = json.load(fh)
+    if not isinstance(data, dict) or not isinstance(data.get("instances"), list):
+        raise SystemExit("سجل غير صالح")
+    return data
+
+def save(data):
+    directory = os.path.dirname(path) or "."
+    os.makedirs(directory, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=directory, prefix=".instances.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(data, fh, ensure_ascii=False, indent=2)
+            fh.write("\n")
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, path)
+    except Exception:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+def find(data, name):
+    for item in data["instances"]:
+        if item.get("name") == name:
+            return item
+    return None
+
+if op == "list":
+    for item in load()["instances"]:
+        fields = ["name", "domain", "image", "status", "dir", "project", "lastBackup", "previousImage", "instanceId", "createdAt"]
+        print("\t".join("" if item.get(k) is None else str(item.get(k, "")) for k in fields))
+elif op == "get":
+    item = find(load(), rest[0])
+    if item is None:
+        sys.exit(3)
+    for k in ("instanceId", "name", "dir", "domain", "project", "image", "status", "createdAt", "lastBackup", "previousImage"):
+        v = item.get(k)
+        print(f"{k}={'' if v is None else v}")
+elif op == "merge":
+    name, pairs = rest[0], rest[1:]
+    if len(pairs) % 2:
+        raise SystemExit("حقول ناقصة")
+    data = load()
+    item = find(data, name)
+    if item is None:
+        item = {"name": name, "instanceId": f"ft-{name}", "createdAt": "", "lastBackup": None, "previousImage": None}
+        data["instances"].append(item)
+    for i in range(0, len(pairs), 2):
+        key, val = pairs[i], pairs[i + 1]
+        if key in ("createdAt", "instanceId") and item.get(key):
+            continue
+        if val == "" and item.get(key):
+            continue
+        item[key] = None if val == "" else val
+    save(data)
+else:
+    raise SystemExit(f"أمر سجل غير معروف: {op}")
+PY
+}
+
+# يملأ INST من السجل. يعيد 3 إن غابت النسخة.
+load_instance() {
+  local name="$1" line key val out
+  declare -gA INST=()
+  if [ ! -f "$REGISTRY" ]; then return 3; fi
+  out="$(registry_py get "$name")" || return 3
+  while IFS= read -r line; do
+    key="${line%%=*}"
+    val="${line#*=}"
+    INST["$key"]="$val"
+  done <<<"$out"
+  [ -n "${INST[name]:-}" ]
+}
+
+require_instance() {
+  load_instance "$1" || die "النسخة '$1' غير مسجّلة. لن يُمس شيء خارج السجل (استخدم adopt)." 3
+  if [ "${INST[status]}" = "purged" ]; then
+    die "النسخة '$1' محذوفة من قبل." 3
+  fi
+}
+
+health_of() {
+  local dir="$1" name="$2" svc="$3" cid=""
+  if [ "$DRY" -eq 1 ]; then echo "dry-run"; return 0; fi
+  if [ ! -f "$dir/.env" ]; then echo "no-env"; return 0; fi
+  cid="$(docker compose --project-directory "$dir" --env-file "$dir/.env" -p "${name}-tree" -f "$dir/compose.yaml" -f "$dir/compose.instance.yaml" ps -q "$svc" 2>/dev/null | awk 'NR==1{print; exit}')" || true
+  if [ -z "$cid" ]; then echo "missing"; return 0; fi
+  docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$cid" 2>/dev/null || echo "unknown"
+}
+
+wait_healthy() {
+  local dir="$1" name="$2" svc="$3" i status
+  if [ "$DRY" -eq 1 ]; then
+    echo "dry-run: انتظار صحة ${svc}"
+    return 0
+  fi
+  for i in $(seq 1 40); do
+    status="$(health_of "$dir" "$name" "$svc")"
+    if [ "$status" = "healthy" ]; then return 0; fi
+    sleep 3
+  done
+  echo "ftctl: ${svc} لم تصل إلى healthy (آخر حالة: ${status:-unknown})" >&2
+  return 1
+}
+
+backup_age_text() {
+  local dir="$1" stamp="$2" newest="" epoch now
+  if [ -d "$dir/storage/backups" ]; then
+    newest="$(find "$dir/storage/backups" -maxdepth 1 -type f \( -name 'family-tree-*.tar.gz' -o -name 'family-tree-*.tar.gz.age' \) -printf '%T@\n' 2>/dev/null | awk 'BEGIN{m=0} {if ($1>m) m=$1} END{if (m>0) printf "%d", m}')" || true
+  fi
+  if [ -n "$newest" ]; then epoch="$newest"
+  elif [ -n "$stamp" ]; then epoch="$(date -d "$stamp" +%s 2>/dev/null || true)"
+  else echo "never"; return 0
+  fi
+  [ -n "$epoch" ] || { echo "unknown"; return 0; }
+  now="$(date +%s)"
+  local delta=$((now - epoch))
+  if [ "$delta" -lt 3600 ]; then echo "$((delta / 60))m"
+  elif [ "$delta" -lt 86400 ]; then echo "$((delta / 3600))h"
+  else echo "$((delta / 86400))d"
+  fi
+}
+
+disk_of() {
+  local dir="$1"
+  if [ -d "$dir/storage" ]; then
+    du -sh "$dir/storage" 2>/dev/null | awk '{print $1}'
+  else
+    echo "-"
+  fi
+}
+
+cmd_list() {
+  printf '%s\n' "NAME DOMAIN IMAGE WEB DB BACKUP_AGE DISK STATUS"
+  if [ ! -f "$REGISTRY" ]; then
+    echo "(لا نسخ مسجّلة)"
+    return 0
+  fi
+  local line name domain image status dir project last prev iid created web db age disk
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    IFS=$'\t' read -r name domain image status dir project last prev iid created <<<"$line"
+    web="$(health_of "$dir" "$name" family-web)"
+    db="$(health_of "$dir" "$name" family-db)"
+    age="$(backup_age_text "$dir" "$last")"
+    disk="$(disk_of "$dir")"
+    printf '%s %s %s %s %s %s %s %s\n' "$name" "${domain:-"-"}" "${image:-"-"}" "$web" "$db" "$age" "$disk" "${status:-"-"}"
+  done < <(registry_py list)
+}
+
+copy_tree() {
+  local from="$1" dest="$2"
+  mkdir -p "$dest"
+  if [ -d "$from" ]; then
+    tar -C "$from" -cf - \
+      --exclude .git --exclude node_modules --exclude storage --exclude .env \
+      --exclude dist --exclude .next --exclude .review --exclude offline \
+      --exclude coverage --exclude visual-audit \
+      . | tar -C "$dest" -xf -
+  else
+    tar -xzf "$from" -C "$dest" --exclude storage --exclude .env
+  fi
+  rm -f -- "$dest/.env"
+  rm -rf -- "$dest/storage"
+}
+
+write_env() {
+  local dest="$1" name="$2" domain="$3" image="$4" admin="$5"
+  local db_pass session admin_pass
+  db_pass="$(openssl rand -base64 48 | tr -d '\n/+=' | cut -c1-40)"
+  session="$(openssl rand -base64 64 | tr -d '\n/+=' | cut -c1-64)"
+  admin_pass="$(openssl rand -base64 32 | tr -d '\n/+=' | cut -c1-24)"
+  cat > "$dest/.env" <<EOF
+APP_TITLE=شجرة العائلة
+APP_TIMEZONE=Asia/Gaza
+APP_BIND_IP=127.0.0.1
+APP_PORT=8090
+APP_VERSION=1.4.0
+MAX_UPLOAD_MB=5
+POSTGRES_DB=familytree
+POSTGRES_USER=familytree
+POSTGRES_PASSWORD=${db_pass}
+DATABASE_URL=postgresql://familytree:${db_pass}@family-db:5432/familytree?schema=public
+SESSION_SECRET=${session}
+TRUST_PROXY=1
+ADMIN_USERNAME=${admin}
+ADMIN_INITIAL_PASSWORD=${admin_pass}
+INSTANCE_NAME=${name}
+APP_DOMAIN=${domain}
+APP_IMAGE=${image}
+COMPOSE_FILE=compose.yaml:compose.instance.yaml
+BACKUP_RETENTION_DAYS=30
+BACKUP_TIME=02:00
+BACKUP_KEEP_MIN=10
+EOF
+  chmod 600 "$dest/.env"
+  printf 'ADMIN_USERNAME=%s\nADMIN_INITIAL_PASSWORD=%s\n' "$admin" "$admin_pass" > "$dest/.admin-initial-password"
+  chmod 600 "$dest/.admin-initial-password"
+  # لا نطبع الأسرار. كلمة المدير الأولية في الملفين بصلاحية 600 لأن compose يقرأ .env.
+}
+
+set_env_key() {
+  local file="$1" key="$2" val="$3"
+  if awk -F= -v k="$key" '$0 ~ "^" k "=" { found=1 } END { exit found ? 0 : 1 }' "$file"; then
+    awk -F= -v k="$key" -v v="$val" 'BEGIN{OFS="="} $0 ~ "^" k "=" { print k, v; next } { print }' "$file" > "$file.tmp"
+    mv -- "$file.tmp" "$file"
+  else
+    printf '%s=%s\n' "$key" "$val" >> "$file"
+  fi
+  chmod 600 "$file"
+}
+
+caddy_snippets() {
+  cat <<'EOF'
+(family_site) {
+	encode zstd gzip
+	header Strict-Transport-Security "max-age=31536000"
+}
+
+(family_proxy) {
+	handle /api/v1/database/* {
+		request_body {
+			max_size 110MB
+		}
+		reverse_proxy {args[0]}
+	}
+	handle {
+		request_body {
+			max_size 10MB
+		}
+		reverse_proxy {args[0]}
+	}
+}
+
+EOF
+}
+
+caddy_add() {
+  local name="$1" domain="$2" file="$EDGE_CADDY" bak="${EDGE_CADDY}.ftctl-bak"
+  echo "سيُضاف موقع ${domain} → ${name}-app:3000 في ${file}"
+  if [ "$DRY" -eq 1 ]; then
+    echo "dry-run: ثم validate/reload لحاوية ${EDGE_CONTAINER} فقط إذا كان الملف المركّب هو نفسه"
+    return 0
+  fi
+  mkdir -p "$(dirname "$file")"
+  rm -f -- "$bak"
+  if [ ! -f "$file" ]; then
+    caddy_snippets > "$file"
+  elif ! grep -q '(family_site)' "$file"; then
+    local body
+    body="$(cat "$file")"
+    { caddy_snippets; printf '%s\n' "$body"; } > "$file"
+  fi
+  if grep -q "# BEGIN ftctl ${name}$" "$file"; then
+    echo "كتلة Caddy للنسخة ${name} موجودة مسبقًا"
+  else
+    cp -- "$file" "$bak"
+    cat >> "$file" <<EOF
+# BEGIN ftctl ${name}
+${domain} {
+	import family_site
+	import family_proxy ${name}-app:3000
+}
+# END ftctl ${name}
+EOF
+  fi
+  chmod 644 "$file" || true
+  caddy_reload "$bak" || return 1
+}
+
+caddy_remove() {
+  local name="$1" file="$EDGE_CADDY" bak="${EDGE_CADDY}.ftctl-bak"
+  echo "سيُحذف موقع النسخة ${name} من ${file}"
+  if [ "$DRY" -eq 1 ]; then return 0; fi
+  if [ ! -f "$file" ] || ! grep -q "# BEGIN ftctl ${name}$" "$file"; then
+    echo "لا كتلة Caddy للنسخة ${name}"
+    return 0
+  fi
+  rm -f -- "$bak"
+  cp -- "$file" "$bak"
+  awk -v n="$name" '
+    $0 == "# BEGIN ftctl " n { skip=1; next }
+    $0 == "# END ftctl " n { skip=0; next }
+    !skip { print }
+  ' "$file" > "$file.tmp"
+  mv -- "$file.tmp" "$file"
+  chmod 644 "$file" || true
+  caddy_reload "$bak" || return 1
+}
+
+caddy_reload() {
+  local bak="$1" src=""
+  if ! docker inspect "$EDGE_CONTAINER" >/dev/null 2>&1; then
+    echo "تحذير: حاوية الحافة ${EDGE_CONTAINER} غير موجودة. تُرك الملف على القرص ولم يُعاد تحميل وكيل حي."
+    rm -f -- "$bak"
+    return 0
+  fi
+  src="$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/etc/caddy/Caddyfile"}}{{.Source}}{{end}}{{end}}' "$EDGE_CONTAINER" 2>/dev/null || true)"
+  if [ -z "$src" ] || [ "$(realpath "$src")" != "$(realpath "$EDGE_CADDY")" ]; then
+    echo "تحذير: وكيل الحافة يركّب ملفًا آخر (${src:-غير معروف}) غير ${EDGE_CADDY}. لن يُعاد تحميله."
+    rm -f -- "$bak"
+    return 0
+  fi
+  echo "التحقق من إعداد Caddy ثم إعادة تحميل ${EDGE_CONTAINER}"
+  if ! run_cmd docker exec "$EDGE_CONTAINER" caddy validate --config /etc/caddy/Caddyfile; then
+    if [ -f "$bak" ]; then mv -- "$bak" "$EDGE_CADDY"; fi
+    die "فشل التحقق من Caddy. أُعيد الملف السابق." 5
+  fi
+  if ! run_cmd docker exec "$EDGE_CONTAINER" caddy reload --config /etc/caddy/Caddyfile; then
+    if [ -f "$bak" ]; then mv -- "$bak" "$EDGE_CADDY"; fi
+    die "فشل إعادة تحميل Caddy. أُعيد الملف السابق." 5
+  fi
+  rm -f -- "$bak"
+}
+
+fetch_health_json() {
+  local dir="$1" name="$2"
+  if [ "$DRY" -eq 1 ]; then echo '{"status":"ok","dataIntegrity":{"errors":0}}'; return 0; fi
+  compose "$dir" "$name" exec -T family-web \
+    node -e "fetch('http://127.0.0.1:3000/api/health').then(r=>r.text().then(t=>{process.stdout.write(t); process.exit(r.ok?0:1)})).catch(()=>process.exit(1))"
+}
+
+integrity_errors() {
+  python3 -c 'import json,sys
+try:
+    data=json.loads(sys.stdin.read() or "{}")
+except Exception:
+    sys.exit(2)
+di=data.get("dataIntegrity")
+if not isinstance(di, dict) or "errors" not in di:
+    print("skip")
+else:
+    print(di.get("errors"))
+print(data.get("status",""))' <<<"$1"
+}
+
+apply_image() {
+  local dir="$1" name="$2" image="$3"
+  echo "تعيين APP_IMAGE=${image} في ${dir}/.env ثم تشغيل family-web و family-backup"
+  if [ "$DRY" -eq 1 ]; then
+    compose "$dir" "$name" up -d family-web family-backup
+    return 0
+  fi
+  set_env_key "$dir/.env" APP_IMAGE "$image"
+  compose "$dir" "$name" up -d family-web family-backup || return 1
+  wait_healthy "$dir" "$name" family-web
+}
+
+rollback_to() {
+  local dir="$1" name="$2" image="$3"
+  echo "تراجع تلقائي إلى الصورة ${image}" >&2
+  set_env_key "$dir/.env" APP_IMAGE "$image" || return 1
+  compose "$dir" "$name" up -d family-web family-backup || return 1
+  wait_healthy "$dir" "$name" family-web
+}
+
+register_active() {
+  local name="$1" dir="$2" domain="$3" image="$4" now
+  now="$(date -Iseconds)"
+  if [ "$DRY" -eq 1 ]; then
+    echo "dry-run: تسجيل ${name} في ${REGISTRY} (بلا أسرار)"
+    return 0
+  fi
+  registry_lock
+  registry_py merge "$name" \
+    instanceId "ft-${name}" name "$name" dir "$dir" domain "$domain" \
+    project "${name}-tree" image "$image" status active createdAt "$now" \
+    lastBackup "" previousImage ""
+  registry_unlock
+}
+
+cmd_create() {
+  local name="${1:-}"
+  shift || true
+  local domain="" image="" admin="admin" from=""
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --domain) domain="${2:-}"; shift 2 ;;
+      --image) image="${2:-}"; shift 2 ;;
+      --admin-user) admin="${2:-}"; shift 2 ;;
+      --from) from="${2:-}"; shift 2 ;;
+      *) die "خيار غير معروف: $1" ;;
+    esac
+  done
+  valid_name "$name" || die "اسم النسخة غير صالح (^[a-z][a-z0-9-]{1,30}$): ${name}"
+  if reserved_name "$name"; then
+    die "الاسم ${name} محجوز لنسخة قائمة. استخدم: ftctl adopt ${name} --dir <المجلد> --domain <النطاق>"
+  fi
+  valid_domain "$domain" || die "النطاق غير صالح: ${domain}"
+  valid_image "$image" || die "الصورة مطلوبة وبلا مسافات"
+  [ -n "$from" ] || die "حدد المصدر: --from DIR أو أرشيف .tar.gz"
+  [[ "$admin" =~ ^[A-Za-z][A-Za-z0-9_-]{0,31}$ ]] || die "اسم المدير غير صالح"
+  local dest="${ROOT}/${name}"
+  if [ -d "$from" ]; then
+    local from_real dest_parent
+    from_real="$(realpath "$from")"
+    if [ -d "$ROOT" ]; then
+      dest_parent="$(realpath "$ROOT")"
+      case "${dest_parent}/${name}" in
+        "$from_real"|"$from_real"/*) die "مجلد الوجهة داخل المصدر" ;;
+      esac
+    fi
+  elif [[ "$from" != *.tar.gz && "$from" != *.tgz ]] || [ ! -f "$from" ]; then
+    die "المصدر غير موجود: ${from}"
+  fi
+  if load_instance "$name"; then
+    if [ "${INST[status]}" = "active" ] && [ "$(health_of "${INST[dir]}" "$name" family-web)" = "healthy" ]; then
+      echo "النسخة ${name} مسجّلة وصحية. لن تُعاد الأسرار ولن يُعاد الإنشاء."
+      return 0
+    fi
+    echo "النسخة ${name} موجودة. لن تُولَّد أسرار جديدة."
+    dest="${INST[dir]}"
+  elif [ -e "$dest" ] && [ ! -f "$dest/.ftctl-managed" ]; then
+    die "المجلد ${dest} موجود وليس نسخة يديرها ftctl. لن يُمس." 3
+  fi
+  echo "ستُنشأ النسخة ${name} في ${dest} بالمشروع ${name}-tree والصورة ${image} والنطاق ${domain}"
+  echo "الحجم: ${name}_db_data — الحاويات: ${name}-web ${name}-db ${name}-backup"
+  echo "كلمة المدير تُكتب في ${dest}/.admin-initial-password و.env بصلاحية 600 ولا تُطبع"
+  if [ "$DRY" -eq 1 ]; then
+    echo "dry-run: نسخ المصدر، chown 1001:1001 لـ storage/uploads و storage/backups، ثم:"
+    compose "$dest" "$name" up -d
+    caddy_add "$name" "$domain"
+    register_active "$name" "$dest" "$domain" "$image"
+    return 0
+  fi
+  if [ ! -f "$dest/.env" ]; then
+    copy_tree "$from" "$dest"
+    write_env "$dest" "$name" "$domain" "$image" "$admin"
+    touch "$dest/.ftctl-managed"
+    chmod 600 "$dest/.ftctl-managed" || true
+  else
+    set_env_key "$dest/.env" APP_IMAGE "$image"
+    set_env_key "$dest/.env" APP_DOMAIN "$domain"
+    set_env_key "$dest/.env" INSTANCE_NAME "$name"
+  fi
+  mkdir -p "$dest/storage/uploads" "$dest/storage/backups"
+  chown 1001:1001 "$dest/storage/uploads" "$dest/storage/backups"
+  compose "$dest" "$name" up -d
+  wait_healthy "$dest" "$name" family-web || die "الإقلاع لم يصبح صحيًا. لم يُسجَّل شيء جديد إن كانت هذه أول مرة؛ الأسرار لم تُطبع." 5
+  wait_healthy "$dest" "$name" family-db || die "قاعدة البيانات لم تصبح صحية" 5
+  caddy_add "$name" "$domain" || die "أُضيفت الحاويات لكن تسجيل Caddy فشل. أعد الأمر نفسه ولن تُبدَّل الأسرار." 5
+  register_active "$name" "$dest" "$domain" "$image"
+  echo "تم إنشاء ${name}. اقرأ كلمة المدير من ${dest}/.admin-initial-password ثم احذف السطر من الأماكن التي لا تحتاجها."
+}
+
+cmd_adopt() {
+  local name="${1:-}"
+  shift || true
+  local dir="" domain="" image=""
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --dir) dir="${2:-}"; shift 2 ;;
+      --domain) domain="${2:-}"; shift 2 ;;
+      --image) image="${2:-}"; shift 2 ;;
+      *) die "خيار غير معروف: $1" ;;
+    esac
+  done
+  valid_name "$name" || die "اسم غير صالح: ${name}"
+  [ -d "$dir" ] || die "المجلد غير موجود: ${dir}"
+  [ -f "$dir/compose.yaml" ] && [ -f "$dir/compose.instance.yaml" ] && [ -f "$dir/.env" ] || die "المجلد ينقصه compose.yaml أو compose.instance.yaml أو .env"
+  local got
+  got="$(env_get "$dir/.env" INSTANCE_NAME)"
+  [ "$got" = "$name" ] || die "INSTANCE_NAME في .env هو '${got:-فارغ}' وليس '${name}'. لن يُمس المجلد."
+  if [ -z "$domain" ]; then domain="$(env_get "$dir/.env" APP_DOMAIN)"; fi
+  if [ -z "$image" ]; then image="$(env_get "$dir/.env" APP_IMAGE)"; fi
+  image="${image:-family-tree-web:latest}"
+  valid_domain "$domain" || die "النطاق غير معروف. مرّر --domain"
+  valid_image "$image" || die "الصورة غير صالحة"
+  echo "سيُضاف ${name} إلى السجل فقط. المجلد ${dir} والحجم ${name}_db_data لن يُعدَّلا."
+  echo "التحقق من الحجم ${name}_db_data"
+  if [ "$DRY" -eq 1 ]; then
+    run_cmd docker volume inspect "${name}_db_data"
+    register_active "$name" "$dir" "$domain" "$image"
+    return 0
+  fi
+  if ! run_cmd docker volume inspect "${name}_db_data"; then
+    die "الحجم ${name}_db_data غير موجود. لن يُسجَّل شيء." 5
+  fi
+  if load_instance "$name"; then
+    if [ "${INST[dir]}" = "$dir" ]; then
+      echo "النسخة ${name} مسجّلة مسبقًا لهذا المجلد. لن يُغيَّر شيء."
+      return 0
+    fi
+    die "الاسم ${name} مسجّل لمجلد آخر (${INST[dir]})." 3
+  fi
+  register_active "$name" "$dir" "$domain" "$image"
+  echo "سُجّلت ${name}. لم تُطبع أسرار .env."
+}
+
+run_backup() {
+  local dir="$1" name="$2" out archive
+  echo "نسخة احتياطية داخل حاوية ${name}-backup (المشروع ${name}-tree)"
+  if [ "$DRY" -eq 1 ]; then
+    compose "$dir" "$name" exec -T family-backup bash /usr/local/bin/backup.sh
+    echo "dry-run: اسم الأرشيف يطبعه backup.sh في سطر done"
+    return 0
+  fi
+  out="$(compose "$dir" "$name" exec -T family-backup bash /usr/local/bin/backup.sh)" || return 1
+  printf '%s\n' "$out"
+  archive="$(printf '%s\n' "$out" | awk -F': ' '/\[backup\] done:/{print $2}' | awk 'END{print}')"
+  [ -n "$archive" ] || return 1
+  printf '%s\n' "$archive"
+  local now
+  now="$(date -Iseconds)"
+  registry_lock
+  registry_py merge "$name" lastBackup "$now" || true
+  registry_unlock
+}
+
+cmd_upgrade() {
+  local name="${1:-}" image=""
+  shift || true
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --image) image="${2:-}"; shift 2 ;;
+      *) die "خيار غير معروف: $1" ;;
+    esac
+  done
+  valid_image "$image" || die "حدد --image"
+  require_instance "$name"
+  local dir="${INST[dir]}" prev="${INST[image]}"
+  [ "${INST[status]}" = "active" ] || die "النسخة ${name} ليست نشطة (${INST[status]})" 3
+  echo "ترقية ${name} في ${dir}: ${prev} → ${image}"
+  echo "سيُؤخذ نسخ احتياطي إلزامي أولًا. فشله يلغي الترقية ولا يغيّر APP_IMAGE."
+  if [ "$DRY" -eq 1 ]; then
+    run_backup "$dir" "$name"
+    apply_image "$dir" "$name" "$image"
+    echo "dry-run: فحص /api/health و dataIntegrity، والتراجع إلى ${prev} عند الفشل"
+    return 0
+  fi
+  local lock="${dir}/.ftctl.lock"
+  exec 8>>"$lock"
+  flock 8
+  run_backup "$dir" "$name" || die "فشلت النسخة الاحتياطية. أُلغيت الترقية." 5
+  local before_json before_err before_status after_json parsed after_err after_status
+  before_json="$(fetch_health_json "$dir" "$name" || true)"
+  parsed="$(integrity_errors "$before_json" || true)"
+  before_err="$(printf '%s\n' "$parsed" | awk 'NR==1{print}')"
+  before_status="$(printf '%s\n' "$parsed" | awk 'NR==2{print}')"
+  registry_lock
+  registry_py merge "$name" previousImage "$prev" image "$image"
+  registry_unlock
+  if ! apply_image "$dir" "$name" "$image"; then
+    rollback_to "$dir" "$name" "$prev" || die "فشلت الترقية وفشل التراجع إلى ${prev}" 5
+    registry_lock
+    registry_py merge "$name" image "$prev"
+    registry_unlock
+    die "لم تصبح النسخة صحية. أُعيدت الصورة ${prev}" 5
+  fi
+  after_json="$(fetch_health_json "$dir" "$name" || true)"
+  parsed="$(integrity_errors "$after_json" || true)"
+  after_err="$(printf '%s\n' "$parsed" | awk 'NR==1{print}')"
+  after_status="$(printf '%s\n' "$parsed" | awk 'NR==2{print}')"
+  local bad=0
+  if [ "$after_status" != "ok" ]; then bad=1; fi
+  if [ "$before_err" != "skip" ] && [ "$after_err" != "skip" ] && [[ "$before_err" =~ ^[0-9]+$ ]] && [[ "$after_err" =~ ^[0-9]+$ ]]; then
+    if [ "$after_err" -gt "$before_err" ]; then bad=1; fi
+  fi
+  if [ "$bad" -eq 1 ]; then
+    echo "فحص الصحة أو dataIntegrity فشل (قبل: ${before_status}/${before_err} بعد: ${after_status}/${after_err})" >&2
+    rollback_to "$dir" "$name" "$prev" || die "فشل التراجع إلى ${prev}" 5
+    registry_lock
+    registry_py merge "$name" image "$prev"
+    registry_unlock
+    die "أُلغيت الترقية وأُعيدت الصورة ${prev}" 5
+  fi
+  flock -u 8 || true
+  echo "ترقية ${name} إلى ${image} تمت. dataIntegrity.errors=${after_err:-skip} (الفحص الكامل من واجهة المدير؛ هذه القراءة من /api/health فقط)."
+}
+
+cmd_rollback() {
+  local name="${1:-}"
+  require_instance "$name"
+  local prev="${INST[previousImage]:-}" dir="${INST[dir]}"
+  [ -n "$prev" ] || die "لا صورة سابقة مسجّلة لـ ${name}" 3
+  echo "إرجاع ${name} في ${dir} إلى ${prev} (الحالية ${INST[image]})"
+  if [ "$DRY" -eq 1 ]; then
+    apply_image "$dir" "$name" "$prev"
+    return 0
+  fi
+  apply_image "$dir" "$name" "$prev" || die "فشل الإرجاع" 5
+  registry_lock
+  registry_py merge "$name" image "$prev"
+  registry_unlock
+  echo "أُرجعت ${name} إلى ${prev}"
+}
+
+cmd_backup() {
+  local name="${1:-}"
+  require_instance "$name"
+  [ "${INST[status]}" = "active" ] || die "النسخة ليست نشطة" 3
+  run_backup "${INST[dir]}" "$name" || die "فشلت النسخة" 5
+}
+
+cmd_restore() {
+  local name="${1:-}" archive="${2:-}"
+  require_instance "$name"
+  [ -n "$archive" ] || die "حدد مسار الأرشيف"
+  [ -f "$archive" ] || die "الأرشيف غير موجود: ${archive}"
+  local dir="${INST[dir]}"
+  archive="$(realpath "$archive")"
+  echo "استعادة ${archive} فوق النسخة ${name} في ${dir} عبر scripts/restore.sh"
+  echo "restore.sh يطلب كتابة اسم النسخة ${name} ويأخذ نسخة أمان إلزامية قبل الاستبدال."
+  if [ "$DRY" -eq 1 ]; then
+    echo "dry-run: (cd ${dir} && bash scripts/restore.sh ${archive})"
+    return 0
+  fi
+  (cd "$dir" && bash scripts/restore.sh "$archive")
+}
+
+cmd_destroy() {
+  local name="${1:-}" purge=0
+  shift || true
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --purge) purge=1; shift ;;
+      *) die "خيار غير معروف: $1" ;;
+    esac
+  done
+  valid_name "$name" || die "اسم غير صالح: ${name}"
+  require_instance "$name"
+  local dir="${INST[dir]}"
+  echo "النسخة: ${name}"
+  echo "المشروع: ${name}-tree"
+  echo "المجلد: ${dir}"
+  echo "ملف Caddy: ${EDGE_CADDY} (كتلة ${name})"
+  echo "السجل: ${REGISTRY}"
+  if [ "$purge" -eq 1 ]; then
+    echo "الحذف النهائي سيلمس: حاويات المشروع، الحجم ${name}_db_data، والمجلد ${dir} بعد نسخة احتياطية أخيرة."
+    echo "لن يُمس أي اسم آخر."
+    confirm_name 2 "$name"
+  else
+    echo "الإيقاف يبقي المجلد والحجم ${name}_db_data. لن يُحذف شيء من البيانات."
+    confirm_name 1 "$name"
+  fi
+  if [ "$purge" -eq 1 ]; then
+    if [ "$DRY" -eq 0 ]; then
+      run_backup "$dir" "$name" || die "فشلت النسخة الأخيرة. لم يُحذف شيء." 5
+    else
+      run_backup "$dir" "$name"
+    fi
+    echo "إيقاف وحذف حاويات المشروع والحجم ${name}_db_data"
+    compose "$dir" "$name" down -v --remove-orphans
+    caddy_remove "$name" || die "حُذفت الحاويات لكن Caddy لم يُحدَّث" 5
+    echo "حذف المجلد ${dir}"
+    if [ "$DRY" -eq 0 ]; then
+      rm -rf -- "$dir"
+    fi
+    if [ "$DRY" -eq 0 ]; then
+      registry_lock
+      registry_py merge "$name" status purged
+      registry_unlock
+    else
+      echo "dry-run: وسم status=purged في السجل"
+    fi
+    echo "حُذفت النسخة ${name}."
+  else
+    echo "إيقاف حاويات ${name}-tree"
+    compose "$dir" "$name" stop
+    caddy_remove "$name" || die "أُوقفت الحاويات لكن Caddy لم يُحدَّث" 5
+    if [ "$DRY" -eq 0 ]; then
+      registry_lock
+      registry_py merge "$name" status archived
+      registry_unlock
+    else
+      echo "dry-run: وسم status=archived في السجل"
+    fi
+    echo "أُرشفت ${name}. البيانات ما زالت في ${dir} والحجم ${name}_db_data."
+  fi
+}
+
+main() {
+  local cmd=""
+  local -a args=()
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --dry-run) DRY=1; shift ;;
+      -h|--help|help) usage; exit 0 ;;
+      *) args+=("$1"); shift ;;
+    esac
+  done
+  cmd="${args[0]:-}"
+  if [ -z "$cmd" ]; then usage >&2; exit 2; fi
+  case "$cmd" in
+    list) cmd_list ;;
+    create) cmd_create "${args[@]:1}" ;;
+    adopt) cmd_adopt "${args[@]:1}" ;;
+    upgrade) cmd_upgrade "${args[@]:1}" ;;
+    rollback) cmd_rollback "${args[@]:1}" ;;
+    backup) cmd_backup "${args[@]:1}" ;;
+    restore) cmd_restore "${args[@]:1}" ;;
+    destroy) cmd_destroy "${args[@]:1}" ;;
+    *) die "أمر غير معروف: ${cmd}" ;;
+  esac
+}
+
+main "$@"

@@ -107,6 +107,46 @@ docker compose -p "${INSTANCE_NAME}-tree" --env-file .env -f compose.yaml -f com
 - عند فك أرشيف الكود كـ root استخدم `--exclude=storage` ثم
   `chown -R 1001:1001 storage/uploads storage/backups`، وإلا فشل التصدير ورفع الصور (EACCES).
 
+## أداة النسخ `ftctl`
+
+`bash scripts/ftctl` تدير عدة نسخ على مضيف واحد. تحتاج `python3` و`docker compose` و`flock`.
+السجل الافتراضي `/opt/family-tree/instances.json` (أو `FTCTL_REGISTRY`) يحفظ الاسم والمجلد والنطاق والمشروع والصورة والحالة ووقت الإنشاء وآخر نسخة، بلا أسرار ولا أسماء أشخاص.
+الكتابة ذرّية تحت `flock`. كل استدعاء لـ Docker Compose صريح:
+
+```bash
+docker compose --project-directory <dir> --env-file <dir>/.env -p <name>-tree -f <dir>/compose.yaml -f <dir>/compose.instance.yaml
+```
+
+`--dry-run` يطبع ما سيُلمس ولا يشغّل docker ولا يكتب ملفات. الأوامر الهدّامة تطبع الهدف قبل التنفيذ. `destroy` يطلب كتابة الاسم مرة، و`destroy --purge` مرتين (يمكن تمريرهما عبر stdin). رموز الخروج: 0 نجاح، 2 استعمال أو اسم غير صالح، 3 النسخة غير مسجّلة أو لن تُمس، 4 رُفض التأكيد، 5 فشل العملية.
+
+| أمر | الأثر |
+|---|---|
+| `list` | اسم، نطاق، صورة، صحة الويب، صحة القاعدة، عمر آخر نسخة، حجم `storage` |
+| `create NAME --domain D --image IMG --from DIR\|tar.gz [--admin-user U]` | مجلد جديد تحت `FTCTL_ROOT` (افتراضي `/opt/family-tree/instances`)، أسرار عشوائية، `up -d`، كتلة Caddy، تسجيل. إعادة الأمر على نسخة صحية لا تُبدّل الأسرار |
+| `upgrade NAME --image IMG` | قفل، نسخة إلزامية (فشلها يلغي الترقية)، حفظ الصورة السابقة، `up -d family-web family-backup`، فحص `/api/health` و`dataIntegrity`. الفشل يعيد الصورة السابقة |
+| `rollback NAME` | الرجوع إلى الصورة المحفوظة |
+| `backup NAME` | نسخة داخل حاوية backup وطباعة اسم الأرشيف |
+| `restore NAME ARCHIVE` | `scripts/restore.sh` من مجلد النسخة (يطلب كتابة الاسم) |
+| `destroy NAME` | إيقاف، حذف كتلة Caddy، وسم `archived`، الإبقاء على المجلد والحجم |
+| `destroy NAME --purge` | نسخة أخيرة ثم حذف الحاويات والحجم والمجلد ووسم `purged` |
+| `adopt NAME --dir DIR [--domain D] [--image IMG]` | تسجيل مجلد قائم بعد مطابقة `INSTANCE_NAME` ووجود الحجم `<name>_db_data`، بلا تعديل للبيانات |
+
+`create` يرفض الأسماء `family` و`family2` و`familydemo` حتى لا تُستبدل نسخة قائمة بأسرار جديدة. لتسجيلها:
+
+```bash
+bash scripts/ftctl adopt family --dir /opt/family-tree --domain family.example.sslip.io
+bash scripts/ftctl adopt family2 --dir /opt/family-tree-2 --domain family2.example.sslip.io
+bash scripts/ftctl adopt familydemo --dir /opt/family-tree-demo --domain familydemo.example.sslip.io
+```
+
+غيّر المجلد والنطاق ليطابقا ما على الخادم. `adopt` لا يشغّل ولا يوقف الحاويات.
+
+كلمة المدير الأولية تُكتب في `<dir>/.env` و`<dir>/.admin-initial-password` بصلاحية 600 ولا تُطبع في الطرفية. مجلدات `storage/uploads` و`storage/backups` تُملَّك لـ `1001:1001`.
+
+وكيل Caddy: `FTCTL_EDGE_CADDYFILE` (افتراضي `/opt/edge/Caddyfile`) و`FTCTL_EDGE_CONTAINER` (افتراضي `family-edge-caddy`). تُضاف كتلة النطاق إلى `${INSTANCE}-app:3000`. لا تُعاد تحميل الحاوية إلا إذا كان الملف المركّب داخلها هو نفس الملف الذي عُدّل، وبعد `caddy validate`. إن فشل التحقق يُعاد الملف السابق.
+
+لا تشغّل `create` على خادم الإنتاج. لتجربة آمنة على خادم الاختبار `192.168.1.3` استخدم سجلًا ومجلدًا وملف Caddy منفصلين عن نسخة QA (المنفذ 8095) وعن `/opt/edge`، واسمًا جديدًا مثل `fttry`، ثم احذفها بـ `--purge`. التفاصيل في تقرير المهمة.
+
 ## الاستعادة
 
 ```bash

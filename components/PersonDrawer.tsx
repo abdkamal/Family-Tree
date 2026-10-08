@@ -81,7 +81,7 @@ function RelChips({
           <button
             key={p.id}
             onClick={() => onNavigate(p.id)}
-            className="rounded-full bg-[var(--surface-2)] px-3 py-1 text-sm hover:bg-brand-100 hover:text-brand-700"
+            className="inline-flex min-h-7 items-center rounded-full bg-[var(--surface-2)] px-3 py-1 text-sm hover:bg-brand-100 hover:text-brand-700 [@media(pointer:coarse)]:min-h-11"
           >
             {p.fullName}
           </button>
@@ -305,7 +305,7 @@ export function PersonDrawer({
                         <button
                           onClick={() => fileRef.current?.click()}
                           aria-label="تغيير الصورة"
-                          className="absolute -bottom-1.5 -left-1.5 rounded-full bg-brand-600 p-2 text-white"
+                          className="absolute -bottom-1.5 -left-1.5 flex h-8 w-8 items-center justify-center rounded-full bg-brand-600 text-white [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
                         >
                           <Camera className="h-4 w-4" />
                         </button>

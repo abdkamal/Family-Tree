@@ -50,7 +50,7 @@ export function SearchBox({ onPick }: { onPick: (id: string) => void }) {
   }, [q]);
 
   return (
-    <div ref={boxRef} className="relative min-w-0 w-full">
+    <div ref={boxRef} data-testid="tree-search" className="relative min-w-0 w-full">
       <Search className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]" />
       <input
         value={q}

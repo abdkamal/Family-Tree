@@ -108,6 +108,28 @@ async function domFindings(page: Page, phone: boolean): Promise<Finding[]> {
       return style.visibility !== "hidden" && style.display !== "none";
     }
 
+    // أزرار «طي» و«إضافة» على العقد مظهرها صغير وامتداد ::before الشفاف هو هدف اللمس.
+    function hitBox(el: Element): { width: number; height: number } {
+      const box = el.getBoundingClientRect();
+      let top = box.top;
+      let right = box.right;
+      let bottom = box.bottom;
+      let left = box.left;
+      const before = getComputedStyle(el, "::before");
+      if (before.content !== "none" && before.content !== "normal" && before.position === "absolute") {
+        const edge = (value: string) => (value === "auto" ? null : parseFloat(value));
+        const t = edge(before.top);
+        const r = edge(before.right);
+        const b = edge(before.bottom);
+        const l = edge(before.left);
+        if (t !== null && !Number.isNaN(t)) top = Math.min(top, box.top + t);
+        if (l !== null && !Number.isNaN(l)) left = Math.min(left, box.left + l);
+        if (r !== null && !Number.isNaN(r)) right = Math.max(right, box.right - r);
+        if (b !== null && !Number.isNaN(b)) bottom = Math.max(bottom, box.bottom - b);
+      }
+      return { width: right - left, height: bottom - top };
+    }
+
     function nameOf(el: Element): string {
       const labelled = el.getAttribute("aria-labelledby");
       if (labelled) {
@@ -127,7 +149,7 @@ async function domFindings(page: Page, phone: boolean): Promise<Finding[]> {
       for (const el of controls) {
         if (!visible(el)) continue;
         if (el.tagName === "A" && el.closest("p")) continue;
-        const box = el.getBoundingClientRect();
+        const box = hitBox(el);
         if (box.width < 40 || box.height < 40) {
           small.push(`${el.tagName} ${Math.round(box.width)}×${Math.round(box.height)} «${nameOf(el).slice(0, 40)}»`);
         }
@@ -269,6 +291,14 @@ function writeReport() {
 async function capture(page: Page, bag: Bag, pass: Pass, slug: string) {
   shotNo += 1;
   const file = `${pass.id}-${pass.theme}-${String(shotNo).padStart(2, "0")}-${slug}.png`;
+  // القياس أثناء transition يقرأ لونًا بين الحالتين (ألسنة الإعدادات 1.0–4.4 لنفس اللسان).
+  await page.evaluate(() => {
+    if (document.getElementById("audit-no-motion")) return;
+    const style = document.createElement("style");
+    style.id = "audit-no-motion";
+    style.textContent = "*{transition:none!important;animation:none!important}";
+    document.head.appendChild(style);
+  }).catch(() => undefined);
   await page.evaluate(() => document.fonts?.ready).catch(() => undefined);
   const findings = [...drain(bag), ...(await domFindings(page, pass.phone).catch((error) => [{ kind: "step", detail: `فحص الصفحة: ${(error as Error).message}` }]))];
   await page.screenshot({ path: path.join(SHOTS, file), fullPage: true }).catch((error) => {
@@ -639,7 +669,7 @@ test("تدقيق بصري ووظيفي على عائلة اصطناعية", asyn
 
     await step(bag, "search", async () => {
       await page.getByRole("searchbox", { name: "ابحث عن شخص" }).fill("إبراهيم");
-      await page.locator("div.relative.max-w-xs").getByRole("button", { name: /إبراهيم/ }).first().waitFor({ timeout: 10000 });
+      await page.getByTestId("tree-search").getByRole("button", { name: /إبراهيم/ }).first().waitFor({ timeout: 10000 });
       await capture(page, bag, pass, "search");
       await page.keyboard.press("Escape");
     });

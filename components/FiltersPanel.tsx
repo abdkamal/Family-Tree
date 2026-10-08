@@ -122,9 +122,9 @@ export function FiltersPanel({
                 key={o.v}
                 onClick={() => set("gender", o.v as TreeFilters["gender"])}
                 className={
-                  "flex-1 rounded-lg border px-2 py-2 text-sm " +
+                  "flex-1 rounded-lg border px-2 py-2 text-sm [@media(pointer:coarse)]:min-h-11 " +
                   (value.gender === o.v
-                    ? "border-brand-500 bg-brand-50 text-brand-700"
+                    ? "border-brand-500 bg-brand-50 text-brand-800 dark:bg-brand-900 dark:text-brand-100"
                     : "hover:bg-[var(--surface-2)]")
                 }
               >
@@ -196,9 +196,9 @@ export function FiltersPanel({
                   set("lifeStatus", o.v as TreeFilters["lifeStatus"])
                 }
                 className={
-                  "flex-1 rounded-lg border px-2 py-2 text-sm " +
+                  "flex-1 rounded-lg border px-2 py-2 text-sm [@media(pointer:coarse)]:min-h-11 " +
                   (value.lifeStatus === o.v
-                    ? "border-brand-500 bg-brand-50 text-brand-700"
+                    ? "border-brand-500 bg-brand-50 text-brand-800 dark:bg-brand-900 dark:text-brand-100"
                     : "hover:bg-[var(--surface-2)]")
                 }
               >
@@ -206,12 +206,14 @@ export function FiltersPanel({
               </button>
             ))}
           </div>
-          <label className="mt-2 flex items-center gap-2 text-sm">
+          <label className="relative mt-2 flex min-h-11 items-center gap-2 ps-12 text-sm">
             <input
               type="checkbox"
+              className="peer absolute inset-y-0 start-0 w-11 opacity-0"
               checked={value.lifeStatus === "ALIVE"}
               onChange={(e) => set("lifeStatus", e.target.checked ? "ALIVE" : "")}
             />
+            <span className="pointer-events-none absolute start-3.5 top-1/2 h-4 w-4 -translate-y-1/2 rounded border border-[var(--border)] bg-[var(--surface)] peer-checked:border-brand-700 peer-checked:bg-brand-700" />
             إخفاء المتوفين
           </label>
         </div>
@@ -232,12 +234,14 @@ export function FiltersPanel({
           </Select>
         </div>
 
-        <label className="flex items-center gap-2 text-sm">
+        <label className="relative flex min-h-11 items-center gap-2 ps-12 text-sm">
           <input
             type="checkbox"
+            className="peer absolute inset-y-0 start-0 w-11 opacity-0"
             checked={value.includeUnknownAge}
             onChange={(e) => set("includeUnknownAge", e.target.checked)}
           />
+          <span className="pointer-events-none absolute start-3.5 top-1/2 h-4 w-4 -translate-y-1/2 rounded border border-[var(--border)] bg-[var(--surface)] peer-checked:border-brand-700 peer-checked:bg-brand-700" />
           تضمين من أعمارهم غير معروفة
         </label>
 
@@ -266,9 +270,9 @@ export function FiltersPanel({
                 key={o.v}
                 onClick={() => set("mode", o.v as TreeFilters["mode"])}
                 className={
-                  "flex-1 rounded-lg border px-2 py-2 text-xs " +
+                  "flex-1 rounded-lg border px-2 py-2 text-xs [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:text-sm " +
                   (value.mode === o.v
-                    ? "border-brand-500 bg-brand-50 text-brand-700"
+                    ? "border-brand-500 bg-brand-50 text-brand-800 dark:bg-brand-900 dark:text-brand-100"
                     : "hover:bg-[var(--surface-2)]")
                 }
               >

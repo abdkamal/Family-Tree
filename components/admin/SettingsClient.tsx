@@ -220,7 +220,7 @@ export function SettingsClient({
               <button
                 key={item.id}
                 onClick={() => setTab(item.id)}
-                className={`flex min-h-11 shrink-0 items-center gap-2 rounded-xl px-3 text-sm transition ${active ? "bg-brand-800 text-white shadow-sm" : "border bg-[var(--surface)] text-[var(--text)] hover:bg-[var(--surface-2)]"}`}
+                className={`flex min-h-11 shrink-0 items-center gap-2 rounded-xl px-3 text-sm ${active ? "bg-brand-800 text-white shadow-sm" : "border bg-[var(--surface)] text-[var(--text)] hover:bg-[var(--surface-2)]"}`}
               >
                 <Icon className="h-4 w-4" />
                 {item.label}

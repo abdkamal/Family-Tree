@@ -207,7 +207,7 @@ export function RelationDialog({ open, anchor, onClose, onDone, onBulk }: Props)
             {onBulk && (
               <button
                 onClick={() => onBulk(anchor)}
-                className="mt-2 w-full rounded-xl border border-brand-200 bg-brand-50/50 px-3 py-2.5 text-sm font-medium text-brand-700 hover:bg-brand-50"
+                className="mt-2 w-full rounded-xl border border-brand-200 bg-brand-50 px-3 py-2.5 text-sm font-medium text-brand-800 hover:bg-brand-100 dark:border-brand-700 dark:bg-brand-900 dark:text-brand-100 dark:hover:bg-brand-800"
               >
                 + إضافة عدة أبناء دفعة واحدة
               </button>

@@ -42,8 +42,7 @@ test.describe("mobile-navigation", () => {
     await login(page, ADMIN_USER, ADMIN_PASS);
     const search = page.getByRole("searchbox", { name: "ابحث عن شخص" });
     await search.fill("أ");
-    // القائمة داخل صندوق البحث (relative max-w-xs) فقط. جذر الشجرة relative ويحتوي أزرار الشريط.
-    const result = page.locator("div.relative.max-w-xs div.absolute button").first();
+    const result = page.getByTestId("tree-search").locator("div.absolute button").first();
     await expect(result).toBeVisible();
     await result.click();
     await expect(page.getByRole("dialog").first()).toBeVisible();

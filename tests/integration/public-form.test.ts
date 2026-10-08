@@ -411,6 +411,90 @@ describe("نموذج العائلة على قاعدة الاختبار", () => {
     expect(saved.maritalStatusManual).toBe(true);
   });
 
+  it("يعلّم طلب الحالة الاجتماعية القديمًا ويعرض تسمية المؤنث", async () => {
+    const person = await createPerson(input({
+      firstName: "سلمى", gender: "FEMALE", nationalId: "676767676", birthDate: "1982-02-02", motherName: "فاطمة",
+    }), { isBranchRoot: true });
+    const pending = await submitEditRequest(person.id, { self: { maritalStatus: "WIDOWED" } }, "ip-stale-marital", null);
+    await prisma.person.update({ where: { id: person.id }, data: { maritalStatus: "SINGLE", maritalStatusManual: false } });
+    const detail = await getEditRequestDetail(pending.id);
+    const field = detail.self.find((row) => row.field === "maritalStatus");
+    expect(detail.stale).toBe(true);
+    expect(field?.stale).toBe(true);
+    expect(field?.after).toBe("أرملة");
+  });
+
+  it("اعتماد ابن وأم يعلّم الطرفين دون تثبيت يدوي", async () => {
+    const person = await createPerson(input({
+      firstName: "خالد", nationalId: "616161616", birthDate: "1976-06-06", motherName: "فاطمة",
+    }), { isBranchRoot: true });
+    const wife = await createPerson(input({ firstName: "سعاد", gender: "FEMALE" }));
+    await addSpouse(person.id, wife.id);
+    await prisma.person.updateMany({
+      where: { id: { in: [person.id, wife.id] } },
+      data: { maritalStatus: null, maritalStatusManual: false },
+    });
+    const pending = await submitEditRequest(person.id, {
+      newChildren: [{ firstName: "وليد", gender: "MALE", lifeStatus: "ALIVE", secondaryParentId: wife.id }],
+    }, "ip-mark-child", null);
+    const admin = await reviewer();
+    await reviewEditRequest(pending.id, admin.id, { action: "approve" });
+    const father = await prisma.person.findUniqueOrThrow({ where: { id: person.id } });
+    const mother = await prisma.person.findUniqueOrThrow({ where: { id: wife.id } });
+    const child = await prisma.person.findFirstOrThrow({ where: { firstName: "وليد" } });
+    expect(father.maritalStatus).toBe("MARRIED");
+    expect(father.maritalStatusManual).toBe(false);
+    expect(mother.maritalStatus).toBe("MARRIED");
+    expect(mother.maritalStatusManual).toBe(false);
+    expect(child.maritalStatus).toBeNull();
+    expect(child.maritalStatusManual).toBe(false);
+  });
+
+  it("اعتماد زوجة يعلّم الطرفين دون تثبيت يدوي", async () => {
+    const person = await createPerson(input({
+      nationalId: "626262626", birthDate: "1977-07-07", motherName: "فاطمة",
+    }), { isBranchRoot: true });
+    const pending = await submitEditRequest(person.id, {
+      newSpouses: [{ firstName: "هدى", lifeStatus: "ALIVE" }],
+    }, "ip-mark-spouse", null);
+    const admin = await reviewer();
+    await reviewEditRequest(pending.id, admin.id, { action: "approve" });
+    const subject = await prisma.person.findUniqueOrThrow({ where: { id: person.id } });
+    const spouse = await prisma.person.findFirstOrThrow({ where: { firstName: "هدى" } });
+    expect(subject.maritalStatus).toBe("MARRIED");
+    expect(subject.maritalStatusManual).toBe(false);
+    expect(spouse.maritalStatus).toBe("MARRIED");
+    expect(spouse.maritalStatusManual).toBe(false);
+  });
+
+  it("اعتماد فرد جديد يعلّم الأب والأم دون تثبيت يدوي", async () => {
+    const father = await createPerson(input({
+      firstName: "راشد", fatherName: "علي", familyName: "النجار", nationalId: "636363636", gender: "MALE",
+    }), { isBranchRoot: true });
+    const mother = await createPerson(input({ firstName: "ليلى", gender: "FEMALE", nationalId: "646464646" }));
+    await addSpouse(father.id, mother.id);
+    await prisma.person.updateMany({
+      where: { id: { in: [father.id, mother.id] } },
+      data: { maritalStatus: null, maritalStatusManual: false },
+    });
+    await submitNewMember({
+      firstName: "باسل", gender: "MALE", birthDate: "2012-03-03", nationalId: "656565656",
+      motherName: "ليلى", fatherNationalId: "636363636", phone: "0591002003", lifeStatus: "ALIVE",
+    }, "ip-mark-new");
+    const matched = await prisma.editRequest.findFirstOrThrow({ where: { personId: father.id, kind: "NEW_MEMBER" } });
+    const admin = await reviewer();
+    await reviewEditRequest(matched.id, admin.id, { action: "approve", motherId: mother.id });
+    const dad = await prisma.person.findUniqueOrThrow({ where: { id: father.id } });
+    const mom = await prisma.person.findUniqueOrThrow({ where: { id: mother.id } });
+    const child = await prisma.person.findFirstOrThrow({ where: { nationalId: "656565656" } });
+    expect(dad.maritalStatus).toBe("MARRIED");
+    expect(dad.maritalStatusManual).toBe(false);
+    expect(mom.maritalStatus).toBe("MARRIED");
+    expect(mom.maritalStatusManual).toBe(false);
+    expect(child.maritalStatus).toBeNull();
+    expect(child.maritalStatusManual).toBe(false);
+  });
+
   it("يسجّل فردًا جديدًا تحت الأب ويخفي نتيجة المطابقة عن المرسِل", async () => {
     const father = await createPerson(input({
       firstName: "خالد", fatherName: "علي", familyName: "النجار", nationalId: "111222333", gender: "MALE",

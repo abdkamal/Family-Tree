@@ -431,6 +431,10 @@ describe("Excel import approval", () => {
     expect(son.isBranchRoot).toBe(false);
     const link = await prisma.parentChild.findFirst({ where: { parentId: father.id, childId: son.id, parentRole: "FATHER" } });
     expect(link).not.toBeNull();
+    expect(father.maritalStatus).toBe("MARRIED");
+    expect(father.maritalStatusManual).toBe(false);
+    expect(son.maritalStatus).toBeNull();
+    expect(son.maritalStatusManual).toBe(false);
   });
 
   it("تحديث شخص موجود لا يمحو حقولًا غير واردة في الملف", async () => {
@@ -446,5 +450,21 @@ describe("Excel import approval", () => {
     expect(after.neighborhood).toBe("الرمال");
     expect(after.notes).toBe("ملاحظة قديمة");
     expect(after.educationLevel).toBe("BACHELOR");
+    expect(after.maritalStatus).toBeNull();
+    expect(after.maritalStatusManual).toBe(false);
+  });
+
+  it("قيمة الحالة المكتوبة في الملف تُثبَّت يدويًا", async () => {
+    const { approveImport, userId } = await importAdmin();
+    const existing = await createPerson(base({ firstName: "فارس", nationalId: "321321321" }));
+    await approveImport(userId, "t.xlsx", [{
+      rowNumber: 2,
+      existingId: existing.id,
+      row: row({ "الاسم": "فارس", "رقم الهوية": "321321321", "الحالة الاجتماعية": "متزوج" }),
+      approvedFields: { maritalStatus: true },
+    }]);
+    const written = await prisma.person.findUniqueOrThrow({ where: { id: existing.id } });
+    expect(written.maritalStatus).toBe("MARRIED");
+    expect(written.maritalStatusManual).toBe(true);
   });
 });

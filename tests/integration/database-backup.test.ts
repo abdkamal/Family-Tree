@@ -93,6 +93,27 @@ describe.skipIf(!dbTestsAllowed)("portable database backup on an isolated Postgr
     expect(legacy.maritalStatusManual).toBe(false);
   });
 
+  it("يعيد تعبئة المتزوج بعد إدراج نسخة حالية بلا حالة", async () => {
+    const exported = await exportDatabase();
+    const snapshot = decodeSnapshot(exported.bytes);
+    const people = snapshot.data.Person.map((person) => ({
+      ...person,
+      maritalStatus: null,
+      maritalStatusManual: false,
+    }));
+    const bytes = encodeSnapshot({
+      ...snapshot,
+      data: { ...snapshot.data, Person: people },
+    });
+    await importDatabase(bytes, backupHash(bytes), { username: "admin" });
+    const parent = await prisma.person.findUniqueOrThrow({ where: { id: rootId } });
+    const child = await prisma.person.findFirstOrThrow({ where: { treeParentId: rootId } });
+    expect(parent.maritalStatus).toBe("MARRIED");
+    expect(parent.maritalStatusManual).toBe(false);
+    expect(child.maritalStatus).toBeNull();
+    expect(child.maritalStatusManual).toBe(false);
+  });
+
   it("preserves existing image bytes when an imported image reuses the same identifier", async () => {
     const exported=await exportDatabase();
     const currentPhoto=await sharp({create:{width:2,height:2,channels:3,background:"blue"}}).webp().toBuffer();

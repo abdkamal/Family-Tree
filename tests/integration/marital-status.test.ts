@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/db";
-import { createPerson } from "@/lib/people";
+import { bulkCreateChildren } from "@/lib/bulk";
+import { createPerson, personPatchInput, personToInput, updatePerson } from "@/lib/people";
 import { addSpouse, createChildOf } from "@/lib/relations";
 import { householdSizesFor } from "@/lib/household";
 import { orderedPair } from "@/lib/relationships";
@@ -91,5 +92,55 @@ describe("الحالة الاجتماعية وحجم الأسرة", () => {
     await createChildOf(father.id, input({ firstName: "متوفى", lifeStatus: "DECEASED", deathDate: "2021-01-01" }));
     const size = (await householdSizesFor(prisma, [father.id])).get(father.id);
     expect(size).toEqual({ total: 2, self: 1, spouses: 0, children: 1 });
+  });
+
+  it("الإضافة الجماعية مع والد ثانٍ تعلّم الطرفين", async () => {
+    const father = await createPerson(input({ firstName: "نادر" }), { isBranchRoot: true });
+    const mother = await createPerson(input({ firstName: "نادية", gender: "FEMALE" }));
+    await bulkCreateChildren({
+      parentId: father.id,
+      secondaryParentId: mother.id,
+      children: [input({ firstName: "نور" })],
+    });
+    const dad = await prisma.person.findUniqueOrThrow({ where: { id: father.id } });
+    const mom = await prisma.person.findUniqueOrThrow({ where: { id: mother.id } });
+    const child = await prisma.person.findFirstOrThrow({ where: { firstName: "نور" } });
+    expect(dad.maritalStatus).toBe("MARRIED");
+    expect(dad.maritalStatusManual).toBe(false);
+    expect(mom.maritalStatus).toBe("MARRIED");
+    expect(mom.maritalStatusManual).toBe(false);
+    expect(child.maritalStatus).toBeNull();
+    expect(child.maritalStatusManual).toBe(false);
+  });
+
+  it("تعديل حقل آخر لا يثبّت الحالة، والقيمة الصريحة تثبّتها ولو طابقت", async () => {
+    const person = await createPerson(input({ firstName: "ماجد", phone: "0591000000" }), { isBranchRoot: true });
+    const current = await prisma.person.findUniqueOrThrow({ where: { id: person.id } });
+    const omitted = { ...personToInput(current), phone: "0591000001" };
+    delete omitted.maritalStatus;
+    await updatePerson(person.id, personCreateSchema.parse(omitted));
+    let saved = await prisma.person.findUniqueOrThrow({ where: { id: person.id } });
+    expect(saved.phone).toBe("0591000001");
+    expect(saved.maritalStatus).toBeNull();
+    expect(saved.maritalStatusManual).toBe(false);
+
+    const patched = personPatchInput(saved, { partial: true, city: "غزة" });
+    await updatePerson(person.id, personCreateSchema.parse(patched));
+    saved = await prisma.person.findUniqueOrThrow({ where: { id: person.id } });
+    expect(saved.city).toBe("غزة");
+    expect(saved.maritalStatus).toBeNull();
+    expect(saved.maritalStatusManual).toBe(false);
+
+    await updatePerson(person.id, personCreateSchema.parse(personPatchInput(saved, { maritalStatus: null })));
+    saved = await prisma.person.findUniqueOrThrow({ where: { id: person.id } });
+    expect(saved.maritalStatus).toBeNull();
+    expect(saved.maritalStatusManual).toBe(true);
+
+    await prisma.person.update({ where: { id: person.id }, data: { maritalStatus: "MARRIED", maritalStatusManual: false } });
+    const again = await prisma.person.findUniqueOrThrow({ where: { id: person.id } });
+    await updatePerson(person.id, personCreateSchema.parse(personPatchInput(again, { maritalStatus: "MARRIED" })));
+    saved = await prisma.person.findUniqueOrThrow({ where: { id: person.id } });
+    expect(saved.maritalStatus).toBe("MARRIED");
+    expect(saved.maritalStatusManual).toBe(true);
   });
 });

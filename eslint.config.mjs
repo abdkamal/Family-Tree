@@ -27,6 +27,16 @@ const eslintConfig = [
       ],
     },
   },
+  {
+    // كود المتصفح يعمل أيضًا على http (نسخة الاختبار المحلية) حيث crypto.randomUUID غير موجود.
+    files: ["components/**/*.{ts,tsx}"],
+    rules: {
+      "no-restricted-properties": [
+        "error",
+        { object: "crypto", property: "randomUUID", message: "غير متاح على http. استخدم عدّادًا محليًا للمفاتيح." },
+      ],
+    },
+  },
 ];
 
 export default eslintConfig;

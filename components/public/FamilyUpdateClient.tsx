@@ -81,6 +81,13 @@ interface SpouseDraft {
   phone: string;
 }
 
+// مفتاح React للمسودات فقط. crypto.randomUUID غير متاح على http (سياق غير آمن) فيفشل الزر بصمت.
+let draftSeq = 0;
+function draftKey(): string {
+  draftSeq += 1;
+  return `draft-${draftSeq}`;
+}
+
 async function publicJson<T>(url: string, method: string, body?: unknown): Promise<T> {
   const res = await fetch(url, {
     method,
@@ -524,7 +531,7 @@ export function FamilyUpdateClient({
                 )}
               </div>
             ))}
-            <button type="button" className="min-h-11 w-full rounded-xl border text-sm font-medium" onClick={() => setChildren([...children, { key: crypto.randomUUID(), firstName: "", gender: "MALE", birthDate: "", lifeStatus: "ALIVE", deathDate: "", nationalId: "", phone: "", secondaryParentId: view.mothers.length === 1 ? view.mothers[0]!.id : "" }])}>
+            <button type="button" className="min-h-11 w-full rounded-xl border text-sm font-medium" onClick={() => setChildren([...children, { key: draftKey(), firstName: "", gender: "MALE", birthDate: "", lifeStatus: "ALIVE", deathDate: "", nationalId: "", phone: "", secondaryParentId: view.mothers.length === 1 ? view.mothers[0]!.id : "" }])}>
               إضافة ابن أو ابنة
             </button>
 
@@ -537,7 +544,7 @@ export function FamilyUpdateClient({
                 <Field label="رقم الهوية" value={spouse.nationalId} onChange={(v) => setSpouses(spouses.map((s) => s.key === spouse.key ? { ...s, nationalId: v } : s))} ltr />
               </div>
             ))}
-            <button type="button" className="min-h-11 w-full rounded-xl border text-sm font-medium" onClick={() => setSpouses([...spouses, { key: crypto.randomUUID(), firstName: "", birthDate: "", lifeStatus: "ALIVE", deathDate: "", nationalId: "", phone: "" }])}>
+            <button type="button" className="min-h-11 w-full rounded-xl border text-sm font-medium" onClick={() => setSpouses([...spouses, { key: draftKey(), firstName: "", birthDate: "", lifeStatus: "ALIVE", deathDate: "", nationalId: "", phone: "" }])}>
               إضافة زوج أو زوجة
             </button>
           </section>

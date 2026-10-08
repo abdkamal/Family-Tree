@@ -28,6 +28,30 @@ APP_IMAGE_VALUE="${APP_IMAGE_VALUE:-family-tree-web:latest}"
 # هل نحن في وضع النسخ المتعددة (صورة مثبّتة مشتركة بين عائلات)؟
 is_instance_mode() { [ -f compose.instance.yaml ] && [ -n "${INSTANCE_NAME}" ]; }
 
+# بلا age تبقى صورة postgres:17-bookworm (BACKUP_IMAGE غير مضبوط) فلا نبني.
+# مع مفاتيح عامة: ابنِ Dockerfile.backup وسمًا مستقلًا إن لم يكن موجودًا، وثبّته في .env.
+ensure_age_backup_image() {
+  local recipients file image
+  recipients="$(getenv BACKUP_AGE_RECIPIENTS)"
+  file="$(getenv BACKUP_AGE_RECIPIENTS_FILE)"
+  [ -n "${recipients}${file}" ] || return 0
+  image="$(getenv BACKUP_IMAGE)"
+  if [ -z "${image}" ] || [ "${image}" = "postgres:17-bookworm" ]; then
+    image="family-tree-backup:17"
+    if grep -qE '^BACKUP_IMAGE=' .env 2>/dev/null; then
+      sed -i "s|^BACKUP_IMAGE=.*|BACKUP_IMAGE=${image}|" .env
+    else
+      echo "BACKUP_IMAGE=${image}" >> .env
+    fi
+    echo "[backup-image] BACKUP_IMAGE=${image}"
+  fi
+  if docker image inspect "${image}" >/dev/null 2>&1; then
+    return 0
+  fi
+  echo "[backup-image] بناء ${image} من Dockerfile.backup (لا يُستبدل وسم postgres الرسمي)..."
+  docker build -f Dockerfile.backup -t "${image}" .
+}
+
 service_running() {
   [ -n "$("${COMPOSE[@]}" ps -q --status running "$1" 2>/dev/null | head -n1)" ]
 }

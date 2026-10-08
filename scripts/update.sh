@@ -42,6 +42,7 @@ fi
 export APP_IMAGE="${NEW_IMAGE}"
 "${COMPOSE[@]}" build family-web
 
+ensure_age_backup_image || { echo "[update] فشل تجهيز صورة النسخ — لم يُعاد تشغيل الخدمات." >&2; exit 1; }
 echo "[update] 3/5 تطبيق الهجرات وإعادة التشغيل..."
 # entrypoint يطبّق migrate deploy تلقائيًا عند الإقلاع. family-backup يُعاد إنشاؤه أيضًا
 # ليأخذ أي بيئة جديدة (INSTANCE_NAME...) ويبدأ إن كان متوقفًا.

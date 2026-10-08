@@ -53,9 +53,9 @@ case "${ARCHIVE}" in
       echo "[restore] النسخة مشفّرة. عيّن BACKUP_AGE_IDENTITY لمسار المفتاح الخاص خارج مجلد النسخة (لا يُحفظ على الـ VPS)." >&2
       exit 1
     fi
-    ident_real="$(realpath "${ident}")"
+    ident="$(realpath "${ident}")"
     here="$(realpath .)"
-    case "${ident_real}" in
+    case "${ident}" in
       "${here}"/*)
         echo "[restore] المفتاح الخاص داخل مجلد النسخة. انقله خارجها ولا تتركه على الخادم." >&2
         exit 1

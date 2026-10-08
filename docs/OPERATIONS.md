@@ -109,8 +109,8 @@ docker compose -p "${INSTANCE_NAME}-tree" --env-file .env -f compose.yaml -f com
 
 ## أداة النسخ `ftctl`
 
-`bash scripts/ftctl` تدير عدة نسخ على مضيف واحد. تحتاج `python3` و`docker compose` و`flock`.
-السجل الافتراضي `/opt/family-tree/instances.json` (أو `FTCTL_REGISTRY`) يحفظ الاسم والمجلد والنطاق والمشروع والصورة والحالة ووقت الإنشاء وآخر نسخة، بلا أسرار ولا أسماء أشخاص.
+`bash scripts/ftctl` تدير عدة نسخ على مضيف واحد. تحتاج `python3` (أو `node` إن غاب) و`docker compose` و`flock`.
+السجل الافتراضي `/opt/ftctl/instances.json` (أو `FTCTL_REGISTRY`) والمجلدات تحت `/opt/ftctl/instances` (أو `FTCTL_ROOT`). السجل يحفظ الاسم والمجلد والنطاق والمشروع والصورة والحالة ووقت الإنشاء وآخر نسخة، بلا أسرار ولا أسماء أشخاص. هذه المسارات خارج مجلد العائلة الأولى حتى لا يمسح حذفٌ نهائي السجل أو `/opt/family-tree`.
 الكتابة ذرّية تحت `flock`. كل استدعاء لـ Docker Compose صريح:
 
 ```bash
@@ -122,13 +122,13 @@ docker compose --project-directory <dir> --env-file <dir>/.env -p <name>-tree -f
 | أمر | الأثر |
 |---|---|
 | `list` | اسم، نطاق، صورة، صحة الويب، صحة القاعدة، عمر آخر نسخة، حجم `storage` |
-| `create NAME --domain D --image IMG --from DIR\|tar.gz [--admin-user U]` | مجلد جديد تحت `FTCTL_ROOT` (افتراضي `/opt/family-tree/instances`)، أسرار عشوائية، `up -d`، كتلة Caddy، تسجيل. إعادة الأمر على نسخة صحية لا تُبدّل الأسرار |
-| `upgrade NAME --image IMG` | قفل، نسخة إلزامية (فشلها يلغي الترقية)، حفظ الصورة السابقة، `up -d family-web family-backup`، فحص `/api/health` و`dataIntegrity`. الفشل يعيد الصورة السابقة |
-| `rollback NAME` | الرجوع إلى الصورة المحفوظة |
+| `create NAME --domain D --image IMG --from DIR\|tar.gz [--admin-user U]` | مجلد جديد تحت `FTCTL_ROOT` (افتراضي `/opt/ftctl/instances`). يرفض إن لم تنجح `docker image inspect` للصورة، ثم `up -d --no-build` بلا بناء لـ family-web. أسرار عشوائية، كتلة Caddy، تسجيل. إعادة الأمر على نسخة صحية لا تُبدّل الأسرار |
+| `upgrade NAME --image IMG` | قفل، نسخة إلزامية (فشلها يلغي الترقية)، قراءة الصورة السابقة من `APP_IMAGE` في `.env` وحفظها في `APP_IMAGE_PREVIOUS`، ثم `up -d --no-build`. الفشل يعيد الصورة. الهجرات لا تُرجَع مع الصورة؛ إن تغيّر المخطط فاستعد أرشيف ما قبل الترقية |
+| `rollback NAME` | الرجوع إلى `APP_IMAGE_PREVIOUS` في `.env` عبر `--no-build`. الهجرات لا تُرجَع مع الصورة |
 | `backup NAME` | نسخة داخل حاوية backup وطباعة اسم الأرشيف |
 | `restore NAME ARCHIVE` | `scripts/restore.sh` من مجلد النسخة (يطلب كتابة الاسم) |
-| `destroy NAME` | إيقاف، حذف كتلة Caddy، وسم `archived`، الإبقاء على المجلد والحجم |
-| `destroy NAME --purge` | نسخة أخيرة ثم حذف الحاويات والحجم والمجلد ووسم `purged` |
+| `destroy NAME` | إيقاف، حذف كتلة Caddy، وسم `archived`، الإبقاء على المجلد والحجم. يرفض إن لم يطابق `INSTANCE_NAME` في `.env` |
+| `destroy NAME --purge` | يرفض الأسماء المحجوزة والنسخ المتبنّاة (بلا `.ftctl-managed`) وأي مسار ليس تحت الجذر أو يحتوي السجل. ثم نسخة أخيرة (وإن كانت الحاوية متوقفة عبر `run --rm`)، نسخ الأرشيف و`.sha256` إلى `FTCTL_ARCHIVE_DIR` (افتراضي `/opt/ftctl/archive/<name>/`) والتحقق من البصمة، ثم حذف الحاويات والحجم والمجلد ووسم `purged` |
 | `adopt NAME --dir DIR [--domain D] [--image IMG]` | تسجيل مجلد قائم بعد مطابقة `INSTANCE_NAME` ووجود الحجم `<name>_db_data`، بلا تعديل للبيانات |
 
 `create` يرفض الأسماء `family` و`family2` و`familydemo` حتى لا تُستبدل نسخة قائمة بأسرار جديدة. لتسجيلها:
@@ -143,7 +143,7 @@ bash scripts/ftctl adopt familydemo --dir /opt/family-tree-demo --domain familyd
 
 كلمة المدير الأولية تُكتب في `<dir>/.env` و`<dir>/.admin-initial-password` بصلاحية 600 ولا تُطبع في الطرفية. مجلدات `storage/uploads` و`storage/backups` تُملَّك لـ `1001:1001`.
 
-وكيل Caddy: `FTCTL_EDGE_CADDYFILE` (افتراضي `/opt/edge/Caddyfile`) و`FTCTL_EDGE_CONTAINER` (افتراضي `family-edge-caddy`). تُضاف كتلة النطاق إلى `${INSTANCE}-app:3000`. لا تُعاد تحميل الحاوية إلا إذا كان الملف المركّب داخلها هو نفس الملف الذي عُدّل، وبعد `caddy validate`. إن فشل التحقق يُعاد الملف السابق.
+وكيل Caddy: `FTCTL_EDGE_CADDYFILE` (افتراضي `/opt/edge/Caddyfile`) و`FTCTL_EDGE_CONTAINER` (افتراضي `family-edge-caddy`). تُنسخ نسخة من الملف قبل أي تعديل. المقترح يُتحقق منه عبر `caddy validate --config /dev/stdin` ثم يُكتب في الملف نفسه (`cat`، بلا `mv` حتى لا يتبدل inode الذي تركّبه الحاوية). كتلة الخيارات العامة `{ ... }` في أول الملف تبقى في مكانها وتُدرج المقاطع بعدها. إن غابت علامة `# END` يُلغى الحذف ولا يُمس باقي الملف. لا تُعاد تحميل الحاوية إلا إذا كان الملف المركّب داخلها هو نفس الملف، وإن فشل التحميل يُعاد النص السابق في المكان نفسه.
 
 لا تشغّل `create` على خادم الإنتاج. لتجربة آمنة على خادم الاختبار `192.168.1.3` استخدم سجلًا ومجلدًا وملف Caddy منفصلين عن نسخة QA (المنفذ 8095) وعن `/opt/edge`، واسمًا جديدًا مثل `fttry`، ثم احذفها بـ `--purge`. التفاصيل في تقرير المهمة.
 
@@ -179,14 +179,15 @@ Workflow: نسخة احتياطية (فشلها يلغي التحديث) → و�
 - النسخ تُكتب بصلاحيات `0600`، وتُنشأ باسم مؤقت ثم تُنقل ذرّيًا (لا أرشيف مقطوع باسم صالح).
 - الاحتفاظ متدرّج: كل النسخ لآخر 48 ساعة (`BACKUP_KEEP_ALL_HOURS`)، ثم أحدث نسخة لكل يوم حتى
   `BACKUP_RETENTION_DAYS`، مع حماية أحدث `BACKUP_KEEP_MIN` دائمًا؛ وتُحذف ملفات `.ftbackup` الأقدم.
-- إن لم يُضبط `BACKUP_AGE_RECIPIENTS` تبقى النسخة `.tar.gz` غير مشفّرة بصلاحية 0600، مع تحذير واحد في كل تشغيل.
+- إن لم يُضبط `BACKUP_AGE_RECIPIENTS` تبقى النسخة `.tar.gz` غير مشفّرة بصلاحية 0600، مع تحذير واحد في كل تشغيل. إن ضُبط المتغير أو ملف المفاتيح ولم يُستخرج أي مفتاح `age1` يتوقف النسخ ولا يُكتب أرشيف واضح.
+- قبل تفعيل التشفير حدّث سكربت السحب على جهاز الأرشفة (`scripts/pull-offsite-backups.sh`) حتى يقبل `.tar.gz.age`. الساحب القديم يتجاهل هذه الملفات فيبدو الأرشيف الخارجي متوقفًا.
 - السحب الخارجي: اضبط `VPS_HOST` (و`KEY`/`DEST`) في `/etc/family-tree-offsite.env`؛ لا قيم افتراضية
   للعناوين في المستودع. فشل نسخة واحدة لا يوقف البقية ويُنهي الخدمة بحالة فشل (وحدة `OnFailure=` للتنبيه:
   `deploy/offsite/family-offsite-backup-failed.service.example`).
 
 ## تشفير النسخ بـ age
 
-صورة `family-backup` تُبنى من `Dockerfile.backup` (`postgres:17-bookworm` + حزمة `age`) وتُوسم `family-tree-backup:17` (`BACKUP_IMAGE`). البناء يحصل مع `up` العادي. للإبقاء على صورة postgres الجاهزة بلا age: `BACKUP_IMAGE=postgres:17-bookworm` مع `--no-build`، وعندها يفشل النسخ إذا طُلب التشفير بدل كتابة أرشيف واضح.
+صورة `family-backup` الافتراضية هي `postgres:17-bookworm` (`BACKUP_IMAGE` غير مضبوط) حتى تبقى أوامر `--no-build` كما هي للنسخ الحالية، ومن دون وسم بناء داخل `compose.yaml`. عند ضبط `BACKUP_AGE_RECIPIENTS` أو `BACKUP_AGE_RECIPIENTS_FILE` يبني `install.sh` و`update.sh` صورة `family-tree-backup:17` من `Dockerfile.backup` (postgres + حزمة `age`) ويكتبان `BACKUP_IMAGE` في `.env`. لا يُعاد وسم صورة postgres الرسمية. بلا هذه الصورة يفشل النسخ إذا طُلب التشفير بدل كتابة أرشيف واضح.
 
 ضع المفاتيح **العامة** في `.env` (مفصولة بفاصلة) أو في ملف داخل الحاوية عبر `BACKUP_AGE_RECIPIENTS_FILE`:
 

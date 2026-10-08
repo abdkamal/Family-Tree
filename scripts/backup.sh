@@ -23,9 +23,12 @@ STAGE="${WORK}/${NAME}"
 TMP_FINAL=""
 TMP_SHA=""
 cleanup() {
-  rm -rf -- "${WORK}"
-  [ -n "${TMP_FINAL}" ] && rm -f -- "${TMP_FINAL}"
-  [ -n "${TMP_SHA}" ] && rm -f -- "${TMP_SHA}"
+  # آخر أمر في الفخ كان يُعيد 1 عندما يكون TMP_SHA فارغًا، فيفشل كل نسخ ناجح.
+  local rc=$?
+  rm -rf -- "${WORK}" || true
+  if [ -n "${TMP_FINAL}" ]; then rm -f -- "${TMP_FINAL}" || true; fi
+  if [ -n "${TMP_SHA}" ]; then rm -f -- "${TMP_SHA}" || true; fi
+  exit "${rc}"
 }
 trap cleanup EXIT
 
@@ -51,6 +54,12 @@ if [ -n "${BACKUP_AGE_RECIPIENTS:-}" ]; then
   # المفاتيح بلا مسافات؛ التقسيم على المسافة والفاصلة فقط
   # shellcheck disable=SC2086
   for key in ${raw}; do add_recipient "${key}"; done
+fi
+if [ -n "${BACKUP_AGE_RECIPIENTS:-}" ] || [ -n "${BACKUP_AGE_RECIPIENTS_FILE:-}" ]; then
+  if [ "${#RECIPIENTS[@]}" -eq 0 ]; then
+    echo "[backup] طُلب التشفير ولم يُوجد أي مفتاح age عام. لن يُكتب أرشيف واضح." >&2
+    exit 1
+  fi
 fi
 
 mkdir -p "${STAGE}" "${BACKUP_ROOT}"

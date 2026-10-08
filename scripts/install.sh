@@ -53,6 +53,7 @@ if [ "${BUILD}" -eq 1 ]; then
   "${COMPOSE[@]}" build
 fi
 
+ensure_age_backup_image || { echo "[install] فشل تجهيز صورة النسخ" >&2; exit 1; }
 echo "[install] تشغيل الخدمات..."
 if is_instance_mode && [ "${BUILD}" -eq 0 ]; then
   "${COMPOSE[@]}" up -d --no-build

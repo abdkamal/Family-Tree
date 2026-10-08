@@ -10,6 +10,7 @@ import { hardDeletePerson } from "@/lib/delete";
 import { createPerson, personToInput, updatePerson } from "@/lib/people";
 import { addParent, addSpouse, createChildOf } from "@/lib/relations";
 import { buildTree } from "@/lib/tree-service";
+import { getPersonDetails } from "@/lib/person-details";
 import { getSettings } from "@/lib/settings";
 import { personCreateSchema, type PersonInput } from "@/lib/validation";
 import { pendingPhotoPath } from "@/lib/photos";
@@ -84,6 +85,11 @@ describe("نموذج العائلة على قاعدة الاختبار", () => {
     expect(arabic.view.self.id).toBe(person.id);
     expect(arabic.view.self.nationalIdMasked).toBe("•••• 6778");
     expect(arabic.view.self.phone).toBeNull();
+    expect(arabic.view.self.motherName).toBeNull();
+    expect(arabic.view.self.linkedMotherName).toBe(mother.fullName);
+    const details = await getPersonDetails(person.id, "ADMIN");
+    expect(details.motherName).toBeNull();
+    expect(details.mother?.fullName).toBe(mother.fullName);
   });
 
   it("يقفل الهوية بعد خمس محاولات ويوثّق القفل بلا الرقم كاملًا", async () => {
@@ -478,7 +484,7 @@ describe("نموذج العائلة على قاعدة الاختبار", () => {
       data: { maritalStatus: null, maritalStatusManual: false },
     });
     await submitNewMember({
-      firstName: "باسل", gender: "MALE", birthDate: "2012-03-03", nationalId: "656565656",
+      firstName: "باسل", fatherName: "راشد", grandfatherName: "علي", gender: "MALE", birthDate: "2012-03-03", nationalId: "656565656",
       motherName: "ليلى", fatherNationalId: "636363636", phone: "0591002003", lifeStatus: "ALIVE",
     }, "ip-mark-new");
     const matched = await prisma.editRequest.findFirstOrThrow({ where: { personId: father.id, kind: "NEW_MEMBER" } });
@@ -502,7 +508,7 @@ describe("نموذج العائلة على قاعدة الاختبار", () => {
     const mother = await createPerson(input({ firstName: "سعاد", gender: "FEMALE", nationalId: "333222111" }));
     await addSpouse(father.id, mother.id);
     const matchedBody = {
-      firstName: "وليد", gender: "MALE", birthDate: "2010-04-04", nationalId: "777888999",
+      firstName: "وليد", fatherName: "خالد", grandfatherName: "سعيد", gender: "MALE", birthDate: "2010-04-04", nationalId: "777888999",
       motherName: "سعاد", fatherNationalId: "111222333", phone: "0591234567", lifeStatus: "ALIVE",
     };
     const unmatchedBody = { ...matchedBody, nationalId: "777888998", fatherNationalId: "000111222" };
@@ -538,6 +544,9 @@ describe("نموذج العائلة على قاعدة الاختبار", () => {
 
     const detail = await getEditRequestDetail(matched.id);
     expect(detail.kind).toBe("NEW_MEMBER");
+    expect(detail.newMember?.lines.find((line) => line.label === "اسم الأب")?.value).toBe("خالد");
+    expect(detail.newMember?.lines.find((line) => line.label === "اسم الجد")?.value).toBe("سعيد");
+    expect(detail.newMember?.nameMismatch).toBe(true);
     expect(detail.newMember?.father?.id).toBe(father.id);
     expect(detail.newMember?.suggestedMotherId).toBe(mother.id);
     const admin = await reviewer();
@@ -555,7 +564,7 @@ describe("نموذج العائلة على قاعدة الاختبار", () => {
   it("يرفض اعتماد التسجيل إذا غاب الأب ولا يحفظ هوية مستخدمة والنموذج المغلق والحد", async () => {
     const father = await createPerson(input({ firstName: "سالم", nationalId: "555000111", gender: "MALE" }), { isBranchRoot: true });
     const body = {
-      firstName: "ياسر", gender: "MALE", birthDate: "2011-02-02", nationalId: "444000111",
+      firstName: "ياسر", fatherName: "سالم", grandfatherName: "علي", gender: "MALE", birthDate: "2011-02-02", nationalId: "444000111",
       motherName: "هدى", fatherNationalId: "555000111", phone: "0590001111", lifeStatus: "ALIVE",
     };
     await submitNewMember(body, "ip-missing-father");
@@ -578,7 +587,7 @@ describe("نموذج العائلة على قاعدة الاختبار", () => {
 
   it("لا يخزّن تسجيلًا مكررًا أو طلبًا فوق سقف المعلّق", async () => {
     const body = {
-      firstName: "ياسر", gender: "MALE" as const, birthDate: "2011-02-02", nationalId: "٤٤٤٠٠٠١١١",
+      firstName: "ياسر", fatherName: "سالم", grandfatherName: "علي", gender: "MALE" as const, birthDate: "2011-02-02", nationalId: "٤٤٤٠٠٠١١١",
       motherName: "هدى", fatherNationalId: "000111222", phone: "0590001111", lifeStatus: "ALIVE" as const,
     };
     const first = await submitNewMember(body, "ip-dup-member");
@@ -612,7 +621,7 @@ describe("نموذج العائلة على قاعدة الاختبار", () => {
     await addSpouse(father.id, mother.id);
     await addSpouse(father.id, maleSpouse.id);
     const body = {
-      firstName: "وليد", gender: "MALE" as const, birthDate: "2010-04-04", nationalId: "777888999",
+      firstName: "وليد", fatherName: "خالد", grandfatherName: "علي", gender: "MALE" as const, birthDate: "2010-04-04", nationalId: "777888999",
       motherName: "سعاد", fatherNationalId: "111222333", phone: "0591234567", lifeStatus: "ALIVE" as const,
     };
     await submitNewMember({ ...body, nationalId: "777888991", fatherNationalId: "000111222" }, "ip-unmatched");
@@ -641,6 +650,29 @@ describe("نموذج العائلة على قاعدة الاختبار", () => {
     await expect(reviewEditRequest(kept.id, admin.id, { action: "approve" })).rejects.toMatchObject({ status: 422 });
     expect((await prisma.editRequest.findUniqueOrThrow({ where: { id: kept.id } })).status).toBe("PENDING");
     expect(await prisma.auditLog.count({ where: { entityId: father.id, action: "حذف شخص" } })).toBe(1);
+  });
+
+  it("يرفض هوية التسجيل غير الرقمية ويبقي الهوية القديمة ما لم تتغيّر", async () => {
+    const bad = await registerRoute(postJson("/api/public/form/register", {
+      firstName: "وليد", fatherName: "خالد", grandfatherName: "علي", gender: "MALE", birthDate: "2010-04-04",
+      nationalId: "abc", motherName: "سعاد", fatherNationalId: "111222333", phone: "0591234567", lifeStatus: "ALIVE",
+    }));
+    expect(bad.status).toBe(422);
+    const json = await bad.json();
+    expect(json.error).toBe("رقم الهوية يجب أن يكون 9 أرقام");
+    expect(json.details).toEqual(expect.arrayContaining([
+      expect.objectContaining({ path: ["nationalId"], message: "رقم الهوية يجب أن يكون 9 أرقام" }),
+    ]));
+    expect(await prisma.editRequest.count()).toBe(0);
+
+    const person = await createPerson(input({ nationalId: "ID99887766", phone: "0591111111" }), { isBranchRoot: true });
+    const current = await prisma.person.findUniqueOrThrow({ where: { id: person.id } });
+    await updatePerson(person.id, { ...personToInput(current), phone: "0592222222" });
+    expect((await prisma.person.findUniqueOrThrow({ where: { id: person.id } })).nationalId).toBe("ID99887766");
+    await expect(updatePerson(person.id, { ...personToInput(current), nationalId: "12" })).rejects.toMatchObject({ status: 422 });
+    const kept = await prisma.person.findUniqueOrThrow({ where: { id: person.id } });
+    expect(kept.nationalId).toBe("ID99887766");
+    expect(kept.phone).toBe("0592222222");
   });
 });
 

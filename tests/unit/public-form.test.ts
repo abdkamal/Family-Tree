@@ -7,6 +7,7 @@ import {
   nationalIdsEqual,
   newMemberSchema,
   newPersonLines,
+  typedFatherMismatch,
 } from "@/lib/public-form-match";
 
 describe("مطابقة نموذج العائلة", () => {
@@ -69,6 +70,8 @@ describe("تسجيل فرد جديد", () => {
     firstName: "أحمد",
     gender: "MALE" as const,
     birthDate: "2000-01-02",
+    fatherName: "محمد",
+    grandfatherName: "علي",
     nationalId: "123456789",
     motherName: "فاطمة علي",
     fatherNationalId: "987654321",
@@ -86,5 +89,21 @@ describe("تسجيل فرد جديد", () => {
     expect(newMemberSchema.safeParse({ ...valid, firstName: "  " }).success).toBe(false);
     expect(newMemberSchema.safeParse({ ...valid, lifeStatus: "DECEASED" }).success).toBe(false);
     expect(newMemberSchema.safeParse({ ...valid, lifeStatus: "DECEASED", deathDate: "2020-05-05" }).success).toBe(true);
+    expect(newMemberSchema.parse({ ...valid, nationalId: "١٢٣٤٥٦٧٨٩", phone: "٠٥٩١١١١١١١" })).toMatchObject({
+      nationalId: "123456789",
+      phone: "0591111111",
+    });
+    expect(newMemberSchema.safeParse({ ...valid, nationalId: "12345" }).success).toBe(false);
+    expect(newMemberSchema.safeParse({ ...valid, fatherNationalId: "abc" }).success).toBe(false);
+    expect(newMemberSchema.safeParse({ ...valid, phone: "هاتف" }).success).toBe(false);
+    expect(newMemberSchema.safeParse({ ...valid, birthDate: "2999-01-01" }).success).toBe(false);
+    expect(newMemberSchema.safeParse({ ...valid, lifeStatus: "DECEASED", deathDate: "2999-01-01" }).success).toBe(false);
+  });
+
+  it("يقارن اسم الأب والجد المكتوبين بسجل الأب بعد التطبيع", () => {
+    const record = { firstName: "أحمد", fatherName: "علي" };
+    expect(typedFatherMismatch("احمد", "على", record)).toBe(false);
+    expect(typedFatherMismatch("سعيد", "علي", record)).toBe(true);
+    expect(typedFatherMismatch("أحمد", "حسن", record)).toBe(true);
   });
 });

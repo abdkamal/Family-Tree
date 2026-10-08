@@ -88,6 +88,8 @@ test("تسجيل فرد جديد: إرسال واعتماد تحت الأب", as
     await form.getByRole("button", { name: "لست مسجّلًا في الشجرة؟ سجّل بياناتك" }).click();
     await expect(form.getByRole("heading", { name: "تسجيل فرد جديد" })).toBeVisible();
     await form.getByLabel("الاسم الأول").fill(childName);
+    await form.getByLabel("اسم الأب").fill(fatherName);
+    await form.getByLabel("اسم الجد").fill("علي");
     await form.getByLabel("الجنس").selectOption("MALE");
     await form.getByLabel("يوم تاريخ الميلاد").selectOption("4");
     await form.getByLabel("شهر تاريخ الميلاد").selectOption("4");

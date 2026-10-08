@@ -42,6 +42,7 @@ export const FORM_SESSION_MS = 30 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MAX_NEW_RELATIVES = 20;
 const MAX_PENDING_PER_DAY = 5;
+export const MAX_PENDING_NEW_MEMBERS_PER_DAY = 200;
 const MAX_SESSION_PHOTOS = 10;
 const VERIFY_MIN_MS = 200;
 const DUMMY_PERSON_ID = "00000000-0000-0000-0000-000000000000";
@@ -178,6 +179,7 @@ let newMemberIpLimiter = createRateLimiter({ windowMs: IP_WINDOW_MS, max: 10, ma
 let idLimiter = createRateLimiter({ windowMs: ID_WINDOW_MS, max: 5, maxKeys: 20_000 });
 // عند غياب عنوان العميل (TRUST_PROXY غير مفعّل) يشترك الجميع في دلو واحد محدود.
 let localLimiter = createRateLimiter({ windowMs: IP_WINDOW_MS, max: 30, maxKeys: 4 });
+let newMemberLocalLimiter = createRateLimiter({ windowMs: IP_WINDOW_MS, max: 30, maxKeys: 4 });
 let ipAudit = createRateLimiter({ windowMs: IP_WINDOW_MS, max: 1, maxKeys: 20_000 });
 let idAudit = createRateLimiter({ windowMs: ID_WINDOW_MS, max: 1, maxKeys: 20_000 });
 let lastCleanup = 0;
@@ -187,6 +189,7 @@ export function resetPublicFormLimits() {
   newMemberIpLimiter = createRateLimiter({ windowMs: IP_WINDOW_MS, max: 10, maxKeys: 20_000 });
   idLimiter = createRateLimiter({ windowMs: ID_WINDOW_MS, max: 5, maxKeys: 20_000 });
   localLimiter = createRateLimiter({ windowMs: IP_WINDOW_MS, max: 30, maxKeys: 4 });
+  newMemberLocalLimiter = createRateLimiter({ windowMs: IP_WINDOW_MS, max: 30, maxKeys: 4 });
   ipAudit = createRateLimiter({ windowMs: IP_WINDOW_MS, max: 1, maxKeys: 20_000 });
   idAudit = createRateLimiter({ windowMs: ID_WINDOW_MS, max: 1, maxKeys: 20_000 });
   lastCleanup = 0;
@@ -555,43 +558,71 @@ function genericNewMemberReceipt() {
   return { reference: referenceOf(randomUUID()) };
 }
 
+async function pendingNewMemberIdTaken(nationalId: string) {
+  const rows = await prisma.editRequest.findMany({
+    where: { kind: "NEW_MEMBER", status: "PENDING" },
+    select: { payload: true },
+  });
+  return rows.some((row) => {
+    const payload = row.payload;
+    if (!payload || typeof payload !== "object" || Array.isArray(payload)) return false;
+    const stored = (payload as { newMember?: { nationalId?: unknown } }).newMember?.nationalId;
+    return normalizeNationalId(typeof stored === "string" ? stored : null) === nationalId;
+  });
+}
+
 /** تسجيل فرد غير موجود. الرد واحد سواء طابق الأب أم لا، وبلا أي بيانات عن الأب. */
 export async function submitNewMember(raw: unknown, ip: string) {
-  await assertFormOpen();
-  const input = newMemberSchema.parse(raw);
-  const bucket = ip === "local" ? "local" : ip;
-  if (newMemberIpLimiter.hit(`new-member:${bucket}`)) {
-    throw new AppError("محاولات كثيرة. حاول بعد قليل.", 429);
+  const started = Date.now();
+  try {
+    await assertFormOpen();
+    const input = newMemberSchema.parse(raw);
+    const limited = ip === "local"
+      ? newMemberLocalLimiter.hit("global")
+      : newMemberIpLimiter.hit(`new-member:${ip}`);
+    if (limited) throw new AppError("محاولات كثيرة. حاول بعد قليل.", 429);
+
+    const ownId = normalizeNationalId(input.nationalId) ?? "";
+    const ownTaken = ownId
+      ? await prisma.person.findFirst({ where: { nationalId: ownId }, select: { id: true } })
+      : null;
+    if (ownTaken) return genericNewMemberReceipt();
+    if (ownId && (await pendingNewMemberIdTaken(ownId))) return genericNewMemberReceipt();
+
+    const since = new Date(Date.now() - DAY_MS);
+    const pendingDay = await prisma.editRequest.count({
+      where: { kind: "NEW_MEMBER", status: "PENDING", submittedAt: { gte: since } },
+    });
+    if (pendingDay >= MAX_PENDING_NEW_MEMBERS_PER_DAY) {
+      console.warn("[public-form] تجاوز سقف طلبات التسجيل المعلّقة خلال 24 ساعة");
+      return genericNewMemberReceipt();
+    }
+
+    const fatherId = normalizeNationalId(input.fatherNationalId) ?? "";
+    const father = fatherId
+      ? await prisma.person.findFirst({
+          where: { nationalId: fatherId, isArchived: false, gender: "MALE" },
+          select: { id: true, nationalId: true },
+        })
+      : null;
+    const fatherMatched = !!father && nationalIdsEqual(fatherId, father.nationalId);
+    const { fatherNationalId, ...member } = input;
+    const created = await prisma.editRequest.create({
+      data: {
+        kind: "NEW_MEMBER",
+        personId: fatherMatched && father ? father.id : null,
+        payload: {
+          newMember: member,
+          fatherNationalId,
+          fatherMatched,
+        } as unknown as Prisma.InputJsonValue,
+        ipHash: sha(ip),
+      },
+    });
+    return { reference: referenceOf(created.id) };
+  } finally {
+    await padVerify(started);
   }
-
-  const ownId = normalizeNationalId(input.nationalId) ?? "";
-  const ownTaken = ownId
-    ? await prisma.person.findFirst({ where: { nationalId: ownId }, select: { id: true } })
-    : null;
-  if (ownTaken) return genericNewMemberReceipt();
-
-  const fatherId = normalizeNationalId(input.fatherNationalId) ?? "";
-  const father = fatherId
-    ? await prisma.person.findFirst({
-        where: { nationalId: fatherId, isArchived: false, gender: "MALE" },
-        select: { id: true, nationalId: true },
-      })
-    : null;
-  const fatherMatched = !!father && nationalIdsEqual(fatherId, father.nationalId);
-  const { fatherNationalId, ...member } = input;
-  const created = await prisma.editRequest.create({
-    data: {
-      kind: "NEW_MEMBER",
-      personId: fatherMatched && father ? father.id : null,
-      payload: {
-        newMember: member,
-        fatherNationalId,
-        fatherMatched,
-      } as unknown as Prisma.InputJsonValue,
-      ipHash: sha(ip),
-    },
-  });
-  return { reference: referenceOf(created.id) };
 }
 
 function asPayload(value: Prisma.JsonValue): StoredPayload {
@@ -831,16 +862,17 @@ async function approveNewMember(
       const taken = await tx.person.findFirst({ where: { nationalId: ownId }, select: { id: true } });
       if (taken) throw new AppError("رقم الهوية مستخدم بالفعل", 422);
     }
-    let other: { firstName: string | null; fatherName: string | null; familyName: string | null; gender: "MALE" | "FEMALE" } | null = null;
+    let other: { firstName: string | null; fatherName: string | null; familyName: string | null; gender: "MALE" | "FEMALE"; isArchived: boolean } | null = null;
     if (motherId) {
       if (!(await isSpouse(tx, father.id, motherId))) {
         throw new AppError("الأم المختارة ليست من أزواج هذا الشخص", 422);
       }
       other = await tx.person.findUnique({
         where: { id: motherId },
-        select: { firstName: true, fatherName: true, familyName: true, gender: true },
+        select: { firstName: true, fatherName: true, familyName: true, gender: true, isArchived: true },
       });
       if (!other || other.gender !== "FEMALE") throw new AppError("جنس الوالد الثاني لا يطابق الدور", 422);
+      if (other.isArchived) throw new AppError("الأم المختارة غير متاحة", 422);
     }
     const names = inheritedChildNames(father, other);
     const created = await createChildOf(

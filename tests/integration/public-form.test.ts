@@ -3,9 +3,10 @@ import { access, mkdtemp, mkdir, rm, utimes, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { NextRequest } from "next/server";
-import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/db";
 import { AppError } from "@/lib/api";
+import { hardDeletePerson } from "@/lib/delete";
 import { createPerson, personToInput, updatePerson } from "@/lib/people";
 import { addParent, addSpouse, createChildOf } from "@/lib/relations";
 import { buildTree } from "@/lib/tree-service";
@@ -22,6 +23,7 @@ import {
   formAdminSummary,
   getEditRequestDetail,
   loadFormView,
+  MAX_PENDING_NEW_MEMBERS_PER_DAY,
   resetPublicFormLimits,
   reviewEditRequest,
   submitEditRequest,
@@ -488,6 +490,73 @@ describe("نموذج العائلة على قاعدة الاختبار", () => {
       await submitNewMember({ ...body, nationalId: `80000000${i}`, fatherNationalId: "999000111" }, "ip-new-member-limit");
     }
     await expect(submitNewMember({ ...body, nationalId: "800000099", fatherNationalId: "999000111" }, "ip-new-member-limit")).rejects.toMatchObject({ status: 429 });
+  });
+
+  it("لا يخزّن تسجيلًا مكررًا أو طلبًا فوق سقف المعلّق", async () => {
+    const body = {
+      firstName: "ياسر", gender: "MALE" as const, birthDate: "2011-02-02", nationalId: "٤٤٤٠٠٠١١١",
+      motherName: "هدى", fatherNationalId: "000111222", phone: "0590001111", lifeStatus: "ALIVE" as const,
+    };
+    const first = await submitNewMember(body, "ip-dup-member");
+    const second = await submitNewMember({ ...body, nationalId: "444000111" }, "ip-dup-member-2");
+    expect(first).toEqual({ reference: expect.any(String) });
+    expect(second).toEqual({ reference: expect.any(String) });
+    expect(await prisma.editRequest.count({ where: { kind: "NEW_MEMBER" } })).toBe(1);
+
+    await prisma.editRequest.deleteMany();
+    await prisma.editRequest.createMany({
+      data: Array.from({ length: MAX_PENDING_NEW_MEMBERS_PER_DAY }, (_, i) => ({
+        kind: "NEW_MEMBER" as const,
+        payload: { newMember: { nationalId: `7${String(i).padStart(8, "0")}` }, fatherMatched: false },
+      })),
+    });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const blocked = await submitNewMember({ ...body, nationalId: "444000222" }, "ip-cap-member");
+    expect(blocked).toEqual({ reference: expect.any(String) });
+    expect(await prisma.editRequest.count({ where: { kind: "NEW_MEMBER" } })).toBe(MAX_PENDING_NEW_MEMBERS_PER_DAY);
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it("يرفض اعتماد غير المطابق والأم الخطأ والتكرار، ويبقي الطلب بعد حذف الأب", async () => {
+    const father = await createPerson(input({
+      firstName: "خالد", nationalId: "111222333", gender: "MALE",
+    }), { isBranchRoot: true });
+    const mother = await createPerson(input({ firstName: "سعاد", gender: "FEMALE", nationalId: "333222111" }));
+    const stranger = await createPerson(input({ firstName: "ليلى", gender: "FEMALE", nationalId: "333222000" }));
+    const maleSpouse = await createPerson(input({ firstName: "سامي", gender: "MALE", nationalId: "333222001" }));
+    await addSpouse(father.id, mother.id);
+    await addSpouse(father.id, maleSpouse.id);
+    const body = {
+      firstName: "وليد", gender: "MALE" as const, birthDate: "2010-04-04", nationalId: "777888999",
+      motherName: "سعاد", fatherNationalId: "111222333", phone: "0591234567", lifeStatus: "ALIVE" as const,
+    };
+    await submitNewMember({ ...body, nationalId: "777888991", fatherNationalId: "000111222" }, "ip-unmatched");
+    const unmatched = await prisma.editRequest.findFirstOrThrow({ where: { personId: null, kind: "NEW_MEMBER" } });
+    const admin = await reviewer();
+    await expect(reviewEditRequest(unmatched.id, admin.id, { action: "approve" })).rejects.toMatchObject({ status: 422 });
+    expect((await prisma.editRequest.findUniqueOrThrow({ where: { id: unmatched.id } })).status).toBe("PENDING");
+
+    await submitNewMember(body, "ip-mother-checks");
+    const matched = await prisma.editRequest.findFirstOrThrow({ where: { personId: father.id, kind: "NEW_MEMBER" } });
+    await expect(reviewEditRequest(matched.id, admin.id, { action: "approve", motherId: stranger.id })).rejects.toMatchObject({ status: 422 });
+    await expect(reviewEditRequest(matched.id, admin.id, { action: "approve", motherId: maleSpouse.id })).rejects.toMatchObject({ status: 422 });
+    expect((await prisma.editRequest.findUniqueOrThrow({ where: { id: matched.id } })).status).toBe("PENDING");
+
+    await reviewEditRequest(matched.id, admin.id, { action: "approve", motherId: mother.id });
+    await expect(reviewEditRequest(matched.id, admin.id, { action: "approve", motherId: mother.id })).rejects.toMatchObject({ status: 409 });
+
+    await submitNewMember({ ...body, nationalId: "777888992" }, "ip-delete-father");
+    const pending = await prisma.editRequest.findFirstOrThrow({ where: { personId: father.id, status: "PENDING" } });
+    await hardDeletePerson(father.id);
+    const kept = await prisma.editRequest.findUniqueOrThrow({ where: { id: pending.id } });
+    expect(kept.personId).toBeNull();
+    expect(kept.payload).toMatchObject({ fatherMatched: true });
+    const detail = await getEditRequestDetail(kept.id);
+    expect(detail.newMember?.father).toBeNull();
+    await expect(reviewEditRequest(kept.id, admin.id, { action: "approve" })).rejects.toMatchObject({ status: 422 });
+    expect((await prisma.editRequest.findUniqueOrThrow({ where: { id: kept.id } })).status).toBe("PENDING");
+    expect(await prisma.auditLog.count({ where: { entityId: father.id, action: "حذف شخص" } })).toBe(1);
   });
 });
 

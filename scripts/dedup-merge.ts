@@ -115,8 +115,14 @@ async function main() {
             where: { treeParentId: dup.id, id: { not: keeper.id } },
             data: { treeParentId: keeper.id },
           });
+          // طلبات تسجيل ابن جديد تبقى بعد دمج الأب المحذوف.
+          const detached = await tx.editRequest.updateMany({
+            where: { personId: dup.id, kind: "NEW_MEMBER" },
+            data: { personId: null },
+          });
           // حذف المكرّرة (بقية علاقاتها تُحذف Cascade)
           await tx.person.delete({ where: { id: dup.id } });
+          if (detached.count) log.push(`فُصلت طلبات تسجيل أفراد جدد عن ${dup.fullName}`);
           summary.merged++;
           log.push(`دمج: ${dup.fullName}  →  الأصل ${keeper.fullName}`);
         }

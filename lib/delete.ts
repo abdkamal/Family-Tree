@@ -1,5 +1,6 @@
 import { prisma } from "./db";
 import { AppError } from "./api";
+import { recordAudit } from "./audit";
 import { deletePhoto } from "./photos";
 import { setRootPerson } from "./settings";
 import { recomputeKunyaFor } from "./kunya-service";
@@ -117,7 +118,7 @@ export interface DeleteOptions {
  * والأبناء الظاهرون تحته يُعاد ربطهم (لشخص محدّد) أو يصبحون بلا أب شجري.
  */
 export async function hardDeletePerson(id: string, opts: DeleteOptions = {}) {
-  const photoId = await prisma.$transaction(async (tx) => {
+  const outcome = await prisma.$transaction(async (tx) => {
     const person = await tx.person.findUnique({ where: { id } });
     if (!person) throw new AppError("الشخص غير موجود", 404);
 
@@ -207,15 +208,28 @@ export async function hardDeletePerson(id: string, opts: DeleteOptions = {}) {
       select: { parentId: true },
     });
 
+    // طلبات تسجيل ابن جديد تبقى بعد حذف الأب، بلا ربط، حتى يرفضها المراجع.
+    const detached = await tx.editRequest.updateMany({
+      where: { personId: id, kind: "NEW_MEMBER" },
+      data: { personId: null },
+    });
     // حذف الشخص — علاقاته تُحذف تلقائيًا عبر Cascade (لا تمسّ أشخاصًا آخرين)
     await tx.person.delete({ where: { id } });
     for (const l of parentLinks) await recomputeKunyaFor(l.parentId, tx);
-    return person.photoId;
+    return { photoId: person.photoId, detachedNewMembers: detached.count };
   });
 
   // تنظيف الصورة بعد نجاح المعاملة
-  if (photoId) {
-    await deletePhoto(photoId).catch(() => {});
+  if (outcome.photoId) {
+    await deletePhoto(outcome.photoId).catch(() => {});
+  }
+  if (outcome.detachedNewMembers > 0) {
+    await recordAudit({
+      action: "حذف شخص",
+      entityType: "person",
+      entityId: id,
+      summary: "بقيت طلبات تسجيل الأفراد الجدد بعد حذف الأب، ولا تُعتمد إلا بإعادة الإرسال",
+    });
   }
   return { deleted: true };
 }

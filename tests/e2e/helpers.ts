@@ -129,7 +129,8 @@ export async function openAddNew(page: Page, parentName: string, kind: string) {
   for (let attempt = 1; ; attempt++) {
     await closeOverlays(page);
     await fitIfHidden(page, target);
-    await target.getByTestId("node-add").click({ force: true });
+    // حدث مباشر على زر هذه العقدة: النقر بالإحداثيات قد يصيب منطقة اللمس الموسّعة لعقدة مجاورة.
+    await target.getByTestId("node-add").dispatchEvent("click");
     const opened = await kindButton.waitFor({ state: "visible", timeout: 5000 }).then(() => true, () => false);
     if (opened) break;
     if (attempt >= 4) await expect(kindButton).toBeVisible({ timeout: 1000 });

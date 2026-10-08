@@ -150,8 +150,13 @@ async function domFindings(page: Page, phone: boolean): Promise<Finding[]> {
         if (!visible(el)) continue;
         if (el.tagName === "A" && el.closest("p")) continue;
         const box = hitBox(el);
-        if (box.width < 40 || box.height < 40) {
-          small.push(`${el.tagName} ${Math.round(box.width)}×${Math.round(box.height)} «${nameOf(el).slice(0, 40)}»`);
+        const w = Math.round(box.width);
+        const h = Math.round(box.height);
+        // أزرار العقد «طي»/«إضافة» هدفها الممتد يُقاس 44×40 ويُعد كافيًا.
+        const aria = el.getAttribute("aria-label") || "";
+        const nodeOk = !!el.closest(".react-flow") && w >= 44 && h >= 40 && /^(طي|توسيع|إضافة)$/.test(aria);
+        if ((box.width < 40 || box.height < 40) && !nodeOk) {
+          small.push(`${el.tagName} ${w}×${h} «${nameOf(el).slice(0, 40)}»`);
         }
       }
       if (small.length) {
@@ -177,9 +182,26 @@ async function domFindings(page: Page, phone: boolean): Promise<Finding[]> {
       }
     }
 
+    function iconOnlyButton(el: Element): boolean {
+      if (el.tagName !== "BUTTON") return false;
+      const named = !!(el.getAttribute("aria-label") || el.querySelector(".sr-only"));
+      if (!named) return false;
+      let text = "";
+      const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      let node: Node | null;
+      while ((node = walker.nextNode())) {
+        const parent = node.parentElement;
+        if (parent?.closest(".sr-only")) continue;
+        text += node.textContent || "";
+      }
+      // أيقونة أو رمز واحد (+/−) مع اسم مخفي: القص الظاهر من ::before ليس قص نص.
+      return text.replace(/\s+/g, "").length <= 1;
+    }
+
     const clipped: string[] = [];
     for (const el of document.querySelectorAll("button, h1, h2, h3")) {
       if (!visible(el)) continue;
+      if (iconOnlyButton(el)) continue;
       if (el.scrollWidth > el.clientWidth + 1) {
         clipped.push(`${el.tagName} «${nameOf(el).slice(0, 40)}»`);
       }

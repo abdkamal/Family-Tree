@@ -435,6 +435,7 @@ export function PersonDrawer({
                     <Button
                       size="sm"
                       variant="secondary"
+                      className="[@media(pointer:coarse)]:min-h-11"
                       onClick={() => onFocusDescendants(data.id)}
                     >
                       <GitBranch className="h-4 w-4" />
@@ -444,6 +445,7 @@ export function PersonDrawer({
                       <Button
                         size="sm"
                         variant="secondary"
+                        className="[@media(pointer:coarse)]:min-h-11"
                         onClick={() => onToggleCollapse(data.id)}
                       >
                         {collapsed ? <ChevronsUpDown className="h-4 w-4" /> : <ChevronsDownUp className="h-4 w-4" />}
@@ -451,13 +453,13 @@ export function PersonDrawer({
                       </Button>
                     )}
                     {isAdmin && data.photoId && (
-                      <Button size="sm" variant="ghost" onClick={removePhoto}>
+                      <Button size="sm" variant="ghost" className="[@media(pointer:coarse)]:min-h-11" onClick={removePhoto}>
                         <Trash2 className="h-4 w-4" />
                         حذف الصورة
                       </Button>
                     )}
                     {isAdmin && data.isBranchRoot && (
-                      <Button size="sm" variant="secondary" onClick={() => setMerging(true)}>
+                      <Button size="sm" variant="secondary" className="[@media(pointer:coarse)]:min-h-11" onClick={() => setMerging(true)}>
                         <Link2 className="h-4 w-4" />
                         ربط الفرع بأب
                       </Button>
@@ -480,12 +482,13 @@ export function PersonDrawer({
                 {isAdmin && (
                   <div className="border-t p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
                     <div className="grid grid-cols-3 gap-2">
-                      <Button size="sm" variant="secondary" onClick={() => setEditing(true)}>
+                      <Button size="sm" variant="secondary" className="[@media(pointer:coarse)]:min-h-11" onClick={() => setEditing(true)}>
                         <Pencil className="h-4 w-4" />
                         تعديل
                       </Button>
                       <Button
                         size="sm"
+                        className="[@media(pointer:coarse)]:min-h-11"
                         onClick={() =>
                           onAdd({
                             id: data.id,
@@ -497,7 +500,7 @@ export function PersonDrawer({
                         <Plus className="h-4 w-4" />
                         إضافة
                       </Button>
-                      <Button size="sm" variant="ghost" onClick={openArchive}>
+                      <Button size="sm" variant="ghost" className="[@media(pointer:coarse)]:min-h-11" onClick={openArchive}>
                         <Archive className="h-4 w-4" />
                         أرشفة
                       </Button>

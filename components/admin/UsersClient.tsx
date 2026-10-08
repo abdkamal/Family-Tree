@@ -106,7 +106,7 @@ export function UsersClient({
       <div className="mb-4 flex items-center justify-between">
         {!embedded && <h1 className="text-xl font-bold">المستخدمون</h1>}
         {embedded && <div />}
-        <Button size="sm" onClick={() => setCreateOpen(true)}>
+        <Button size="sm" className="[@media(pointer:coarse)]:min-h-11" onClick={() => setCreateOpen(true)}>
           <UserPlus className="h-4 w-4" />
           مستخدم جديد
         </Button>
@@ -137,7 +137,7 @@ export function UsersClient({
                     "تم تغيير الصلاحية",
                   )
                 }
-                className="rounded-lg border px-2.5 py-1.5 text-xs hover:bg-[var(--surface-2)]"
+                className="inline-flex min-h-9 items-center rounded-lg border px-2.5 py-1.5 text-xs hover:bg-[var(--surface-2)] [@media(pointer:coarse)]:min-h-11"
               >
                 {u.role === "ADMIN" ? (
                   <span className="flex items-center gap-1">
@@ -153,7 +153,7 @@ export function UsersClient({
                 onClick={() =>
                   patch(u.id, { isActive: !u.isActive }, "تم التحديث")
                 }
-                className="rounded-lg border px-2.5 py-1.5 text-xs hover:bg-[var(--surface-2)]"
+                className="inline-flex min-h-9 items-center rounded-lg border px-2.5 py-1.5 text-xs hover:bg-[var(--surface-2)] [@media(pointer:coarse)]:min-h-11"
               >
                 <span className="flex items-center gap-1">
                   <Power className="h-3.5 w-3.5" />
@@ -163,7 +163,7 @@ export function UsersClient({
               {canResetPasswords && (
                 <button
                   onClick={() => setResetFor(u)}
-                  className="rounded-lg border px-2.5 py-1.5 text-xs hover:bg-[var(--surface-2)]"
+                  className="inline-flex min-h-9 items-center rounded-lg border px-2.5 py-1.5 text-xs hover:bg-[var(--surface-2)] [@media(pointer:coarse)]:min-h-11"
                 >
                   <span className="flex items-center gap-1">
                     <KeyRound className="h-3.5 w-3.5" /> كلمة مرور

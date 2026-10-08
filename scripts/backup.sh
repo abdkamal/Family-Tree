@@ -20,10 +20,39 @@ if [ "${INSTANCE}" = "family" ]; then PREFIX="family-tree"; else PREFIX="family-
 NAME="${PREFIX}-${TS}"
 WORK="$(mktemp -d)"
 STAGE="${WORK}/${NAME}"
-FINAL="${BACKUP_ROOT}/${NAME}.tar.gz"
-TMP_FINAL="${BACKUP_ROOT}/.${NAME}.tar.gz.tmp"
-# تنظيف عند أي خروج: لا يبقى أرشيف ناقص باسم صالح ولا مجلد عمل
-trap 'rm -rf -- "${WORK}" "${TMP_FINAL}"' EXIT
+TMP_FINAL=""
+TMP_SHA=""
+cleanup() {
+  rm -rf -- "${WORK}"
+  [ -n "${TMP_FINAL}" ] && rm -f -- "${TMP_FINAL}"
+  [ -n "${TMP_SHA}" ] && rm -f -- "${TMP_SHA}"
+}
+trap cleanup EXIT
+
+RECIPIENTS=()
+add_recipient() {
+  local key="$1"
+  case "${key}" in
+    age1*) RECIPIENTS+=("${key}") ;;
+    "") ;;
+    *) echo "[backup] مفتاح age عام غير صالح" >&2; exit 1 ;;
+  esac
+}
+if [ -n "${BACKUP_AGE_RECIPIENTS_FILE:-}" ]; then
+  [ -f "${BACKUP_AGE_RECIPIENTS_FILE}" ] || { echo "[backup] ملف المستلمين غير موجود" >&2; exit 1; }
+  while IFS= read -r line || [ -n "${line}" ]; do
+    line="${line%%#*}"
+    line="$(printf '%s' "${line}" | tr -d '[:space:]')"
+    add_recipient "${line}"
+  done < "${BACKUP_AGE_RECIPIENTS_FILE}"
+fi
+if [ -n "${BACKUP_AGE_RECIPIENTS:-}" ]; then
+  raw="${BACKUP_AGE_RECIPIENTS//,/ }"
+  # المفاتيح بلا مسافات؛ التقسيم على المسافة والفاصلة فقط
+  # shellcheck disable=SC2086
+  for key in ${raw}; do add_recipient "${key}"; done
+fi
+
 mkdir -p "${STAGE}" "${BACKUP_ROOT}"
 
 echo "[backup] dumping database '${DB}'..."
@@ -56,9 +85,33 @@ echo "[backup] computing checksums..."
 ( cd "${STAGE}" && sha256sum database.dump uploads.tar.gz manifest.json > checksums.sha256 )
 
 echo "[backup] packaging archive..."
-# نكتب باسم مؤقت ثم mv ذرّي: لا يظهر أرشيف مقطوع باسم نسخة صالحة
-tar czf "${TMP_FINAL}" -C "${WORK}" "${NAME}"
-mv -- "${TMP_FINAL}" "${FINAL}"
+# نكتب باسم مؤقت ثم mv ذرّي: لا يظهر أرشيف مقطوع باسم نسخة صالحة.
+# مع age يُبثّ tar إلى age مباشرة فلا يبقى أرشيف واضح على القرص.
+if [ "${#RECIPIENTS[@]}" -gt 0 ]; then
+  command -v age >/dev/null 2>&1 || { echo "[backup] age غير مثبت في صورة النسخ" >&2; exit 1; }
+  FINAL="${BACKUP_ROOT}/${NAME}.tar.gz.age"
+  TMP_FINAL="${BACKUP_ROOT}/.${NAME}.tar.gz.age.tmp"
+  TMP_SHA="${BACKUP_ROOT}/.${NAME}.tar.gz.age.sha256.tmp"
+  SHA_FINAL="${FINAL}.sha256"
+  age_args=()
+  for key in "${RECIPIENTS[@]}"; do age_args+=(-r "${key}"); done
+  tar czf - -C "${WORK}" "${NAME}" | age "${age_args[@]}" -o "${TMP_FINAL}"
+  hash="$(sha256sum "${TMP_FINAL}" | awk '{print $1}')"
+  printf '%s  %s\n' "${hash}" "$(basename "${FINAL}")" > "${TMP_SHA}"
+  mv -- "${TMP_FINAL}" "${FINAL}"
+  TMP_FINAL=""
+  mv -- "${TMP_SHA}" "${SHA_FINAL}"
+  TMP_SHA=""
+  chmod 600 "${FINAL}" "${SHA_FINAL}"
+else
+  echo "[backup] warning: BACKUP_AGE_RECIPIENTS غير مضبوط — الأرشيف غير مشفّر (0600)." >&2
+  FINAL="${BACKUP_ROOT}/${NAME}.tar.gz"
+  TMP_FINAL="${BACKUP_ROOT}/.${NAME}.tar.gz.tmp"
+  tar czf "${TMP_FINAL}" -C "${WORK}" "${NAME}"
+  mv -- "${TMP_FINAL}" "${FINAL}"
+  TMP_FINAL=""
+  chmod 600 "${FINAL}"
+fi
 
 echo "[backup] applying tiered retention (all for ${RECENT_HOURS}h, then 1/day up to ${RETENTION} days, newest ${KEEP_MIN} always kept)..."
 # نرتّب الأحدث أولًا: نُبقي كل ما هو أحدث من RECENT_HOURS، ثم أحدث نسخة لكل يوم،
@@ -66,11 +119,12 @@ echo "[backup] applying tiered retention (all for ${RECENT_HOURS}h, then 1/day u
 declare -A kept_day=()
 now="$(date +%s)"
 idx=0
-while read -r f; do
+while IFS= read -r f; do
   [ -n "${f}" ] || continue
   idx=$((idx + 1))
   base="$(basename "${f}")"
-  stamp="$(printf '%s' "${base}" | sed -n 's/.*\([0-9]\{4\}-[0-9]\{2\}-[0-9]\{2\}\)-\([0-9]\{2\}\)\([0-9]\{2\}\)\([0-9]\{2\}\)\.tar\.gz$/\1 \2:\3:\4/p')"
+  plain="${base%.age}"
+  stamp="$(printf '%s' "${plain}" | sed -n 's/.*\([0-9]\{4\}-[0-9]\{2\}-[0-9]\{2\}\)-\([0-9]\{2\}\)\([0-9]\{2\}\)\([0-9]\{2\}\)\.tar\.gz$/\1 \2:\3:\4/p')"
   [ -n "${stamp}" ] || continue
   day="${stamp%% *}"
   epoch="$(date -d "${stamp}" +%s 2>/dev/null || echo "${now}")"
@@ -80,11 +134,11 @@ while read -r f; do
     continue
   fi
   if [ "${age}" -gt $(( RETENTION * 86400 )) ] || [ -n "${kept_day[${day}]:-}" ]; then
-    rm -f -- "${f}" && echo "[backup] pruned ${base}"
+    rm -f -- "${f}" "${f}.sha256" && echo "[backup] pruned ${base}"
   else
     kept_day["${day}"]=1
   fi
-done < <(ls -1 "${BACKUP_ROOT}/${PREFIX}"-[0-9]*.tar.gz 2>/dev/null | sort -r) || true
+done < <(find "${BACKUP_ROOT}" -maxdepth 1 -type f \( -name "${PREFIX}-[0-9]*.tar.gz" -o -name "${PREFIX}-[0-9]*.tar.gz.age" \) | sort -r) || true
 
 # نسخ .ftbackup (تصدير/استيراد قاعدة البيانات من الواجهة) لا يحذفها أحد غيرنا
 find "${BACKUP_ROOT}" -maxdepth 1 -type f -name '*.ftbackup' -mtime "+${RETENTION}" -print -delete 2>/dev/null || true

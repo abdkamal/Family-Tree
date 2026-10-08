@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # استعادة نسخة احتياطية. يُشغَّل من مضيف المشروع (يحتاج docker compose).
-# الاستخدام: ./scripts/restore.sh [--force-instance] /path/to/family-tree-....tar.gz
+# الاستخدام: ./scripts/restore.sh [--force-instance] /path/to/family-tree-....tar.gz[.age]
 #
 # تحذير: هذا يستبدل بيانات قاعدة البيانات والوسائط الحالية. لا تُشغّله على
 # الإنتاج إلا بقصد. يستهدف مشروع compose الخاص بهذا المجلد فقط، ويطلب كتابة
@@ -17,7 +17,7 @@ for arg in "$@"; do
 done
 
 if [ -z "${ARCHIVE_ARG}" ] || [ ! -f "${ARCHIVE_ARG}" ]; then
-  echo "الاستخدام: $0 [--force-instance] <archive.tar.gz>" >&2
+  echo "الاستخدام: $0 [--force-instance] <archive.tar.gz أو archive.tar.gz.age>" >&2
   exit 1
 fi
 # مسار مطلق قبل الانتقال لجذر المشروع (المسار النسبي كان يُفحص من مجلد آخر)
@@ -46,7 +46,36 @@ cleanup() {
 trap cleanup EXIT
 
 echo "[restore] extracting archive..."
-tar xzf "${ARCHIVE}" -C "${WORK}"
+case "${ARCHIVE}" in
+  *.tar.gz.age)
+    ident="${BACKUP_AGE_IDENTITY:-}"
+    if [ -z "${ident}" ] || [ ! -f "${ident}" ]; then
+      echo "[restore] النسخة مشفّرة. عيّن BACKUP_AGE_IDENTITY لمسار المفتاح الخاص خارج مجلد النسخة (لا يُحفظ على الـ VPS)." >&2
+      exit 1
+    fi
+    ident_real="$(realpath "${ident}")"
+    here="$(realpath .)"
+    case "${ident_real}" in
+      "${here}"/*)
+        echo "[restore] المفتاح الخاص داخل مجلد النسخة. انقله خارجها ولا تتركه على الخادم." >&2
+        exit 1
+        ;;
+    esac
+    if command -v age >/dev/null 2>&1; then
+      age -d -i "${ident}" -- "${ARCHIVE}" | tar xz -C "${WORK}"
+    else
+      image="${BACKUP_IMAGE:-family-tree-backup:17}"
+      docker run --rm -i --entrypoint age -v "${ident}:/run/age/key:ro" "${image}" -d -i /run/age/key < "${ARCHIVE}" | tar xz -C "${WORK}"
+    fi
+    ;;
+  *.tar.gz)
+    tar xzf "${ARCHIVE}" -C "${WORK}"
+    ;;
+  *)
+    echo "[restore] الامتداد يجب أن يكون .tar.gz أو .tar.gz.age" >&2
+    exit 1
+    ;;
+esac
 DIR="$(find "${WORK}" -maxdepth 1 -type d -name 'family-tree-*' | head -n1)"
 if [ -z "${DIR}" ]; then echo "[restore] أرشيف غير صالح" >&2; exit 1; fi
 

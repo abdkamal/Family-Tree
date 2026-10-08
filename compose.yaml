@@ -87,7 +87,10 @@ services:
       start_period: 20s
 
   family-backup:
-    image: postgres:17-bookworm
+    image: ${BACKUP_IMAGE:-family-tree-backup:17}
+    build:
+      context: .
+      dockerfile: Dockerfile.backup
     container_name: family-backup
     restart: unless-stopped
     depends_on:
@@ -105,6 +108,9 @@ services:
       # يُسجَّل في manifest واسم الأرشيف؛ "family" = النسخة الأصلية
       INSTANCE_NAME: ${INSTANCE_NAME:-family}
       BACKUP_KEEP_MIN: ${BACKUP_KEEP_MIN:-10}
+      # مفاتيح age العامة فقط. المفتاح الخاص لا يُوضع هنا ولا على الـ VPS.
+      BACKUP_AGE_RECIPIENTS: ${BACKUP_AGE_RECIPIENTS:-}
+      BACKUP_AGE_RECIPIENTS_FILE: ${BACKUP_AGE_RECIPIENTS_FILE:-}
     logging: *default-logging
     mem_limit: ${BACKUP_MEM_LIMIT:-256m}
     volumes:

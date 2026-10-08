@@ -17,21 +17,39 @@ KEY="${KEY:-/root/.ssh/family_vps_backup}"
 DEST="${DEST:-/opt/family-tree-offsite/backups}"
 KEEP_DAYS="${KEEP_DAYS:-90}"
 KEEP_MIN="${KEEP_MIN:-20}"
-# family-tree-[<instance>-]YYYY-MM-DD-HHMMSS.tar.gz
-NAME_RE='^family-tree-([a-z0-9][a-z0-9_-]*-)?[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]{6}\.tar\.gz$'
+# family-tree-[<instance>-]YYYY-MM-DD-HHMMSS.tar.gz أو .tar.gz.age
+NAME_RE='^family-tree-([a-z0-9][a-z0-9_-]*-)?[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]{6}\.tar\.gz(\.age)?$'
 
 SSH=(ssh -i "${KEY}" -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=20 "${VPS_HOST}")
 
 mkdir -p "${DEST}"
-tmp=""; work=""
-cleanup() { [ -n "${tmp}" ] && rm -f -- "${tmp}"; [ -n "${work}" ] && rm -rf -- "${work}"; return 0; }
+tmp=""; work=""; side=""
+cleanup() {
+  [ -n "${tmp}" ] && rm -f -- "${tmp}"
+  [ -n "${side}" ] && rm -f -- "${side}"
+  [ -n "${work}" ] && rm -rf -- "${work}"
+  return 0
+}
 trap cleanup EXIT
 
-# يسحب نسخة واحدة ويتحقق منها؛ أي فشل يُسجَّل ولا يوقف بقية النسخ
+# يسحب نسخة واحدة ويتحقق منها؛ أي فشل يُسجَّل ولا يوقف بقية النسخ.
+# الأرشيف المشفّر يُتحقق من بصمته دون فك التشفير.
 pull_one() {
-  local name="$1" inner
+  local name="$1" inner expect got
   tmp="${DEST}/.${name}.part"
   "${SSH[@]}" get "${name}" > "${tmp}" || return 1
+  case "${name}" in
+    *.age)
+      side="${DEST}/.${name}.sha256.part"
+      "${SSH[@]}" get "${name}.sha256" > "${side}" || return 1
+      expect="$(awk 'NR==1{print $1}' "${side}")"
+      got="$(sha256sum "${tmp}" | awk '{print $1}')"
+      [ -n "${expect}" ] && [ "${expect}" = "${got}" ] || return 1
+      mv -- "${tmp}" "${DEST}/${name}"; tmp=""
+      mv -- "${side}" "${DEST}/${name}.sha256"; side=""
+      return 0
+      ;;
+  esac
   work="$(mktemp -d)"
   tar xzf "${tmp}" -C "${work}" || return 1
   inner="$(find "${work}" -mindepth 1 -maxdepth 1 -type d -name 'family-tree-*' | head -n1)"
@@ -57,18 +75,19 @@ for name in ${names}; do
     failed+=("${name}")
     # ننظّف بقايا المحاولة الفاشلة قبل التالية
     [ -n "${tmp}" ] && rm -f -- "${tmp}"; tmp=""
+    [ -n "${side}" ] && rm -f -- "${side}"; side=""
     [ -n "${work}" ] && rm -rf -- "${work}"; work=""
   fi
 done
 
 # الاحتفاظ المحلي: نُبقي أحدث KEEP_MIN دائمًا، ونحذف الأقدم من KEEP_DAYS فقط.
-ls -1 "${DEST}"/family-tree-*.tar.gz 2>/dev/null | sort -r | tail -n "+$((KEEP_MIN + 1))" | while read -r old; do
+find "${DEST}" -maxdepth 1 -type f \( -name 'family-tree-*.tar.gz' -o -name 'family-tree-*.tar.gz.age' \) | sort -r | tail -n "+$((KEEP_MIN + 1))" | while read -r old; do
   if [ -n "$(find "${old}" -maxdepth 0 -mtime "+${KEEP_DAYS}" 2>/dev/null)" ]; then
-    rm -f -- "${old}" && echo "[offsite] retention removed $(basename "${old}")"
+    rm -f -- "${old}" "${old}.sha256" && echo "[offsite] retention removed $(basename "${old}")"
   fi
 done || true
 
-echo "[offsite] done: ${pulled} new backup(s); latest local: $(ls -1 "${DEST}"/family-tree-*.tar.gz 2>/dev/null | sort | tail -n1 | xargs -r basename)"
+echo "[offsite] done: ${pulled} new backup(s); latest local: $(find "${DEST}" -maxdepth 1 -type f \( -name 'family-tree-*.tar.gz' -o -name 'family-tree-*.tar.gz.age' \) | sort | tail -n1 | xargs -r basename)"
 if [ "${#failed[@]}" -gt 0 ]; then
   echo "[offsite] ${#failed[@]} backup(s) failed: ${failed[*]}" >&2
   exit 1

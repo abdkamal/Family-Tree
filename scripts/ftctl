@@ -320,6 +320,7 @@ COMPOSE_FILE=compose.yaml:compose.instance.yaml
 BACKUP_RETENTION_DAYS=30
 BACKUP_TIME=02:00
 BACKUP_KEEP_MIN=10
+# BACKUP_AGE_RECIPIENTS=age1...
 EOF
   chmod 600 "$dest/.env"
   printf 'ADMIN_USERNAME=%s\nADMIN_INITIAL_PASSWORD=%s\n' "$admin" "$admin_pass" > "$dest/.admin-initial-password"

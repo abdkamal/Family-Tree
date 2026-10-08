@@ -1,0 +1,5 @@
+# صورة النسخ: postgres 17 مع age حتى يُشفَّر الأرشيف داخل الحاوية دون أرشيف واضح.
+FROM postgres:17-bookworm
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends age \
+  && rm -rf /var/lib/apt/lists/*

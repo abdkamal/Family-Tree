@@ -125,3 +125,25 @@ export function valuesStale(
   if (!before) return false;
   return Object.keys(before).some((key) => canonValue(before[key]) !== canonValue(current[key]));
 }
+
+export interface NewPersonInput {
+  gender?: string | null;
+  birthDate?: string | null;
+  lifeStatus?: string | null;
+  deathDate?: string | null;
+  phone?: string | null;
+  nationalId?: string | null;
+}
+
+/** تفاصيل شخص جديد (ابن أو زوج) كأسطر جاهزة للعرض في المراجعة؛ الحقول الفارغة لا تظهر. */
+export function newPersonLines(p: NewPersonInput, motherName?: string | null): { label: string; value: string }[] {
+  const lines: { label: string; value: string }[] = [];
+  if (p.gender) lines.push({ label: "الجنس", value: p.gender === "FEMALE" ? "أنثى" : "ذكر" });
+  if (p.birthDate) lines.push({ label: "تاريخ الميلاد", value: p.birthDate });
+  lines.push({ label: "الحالة", value: p.lifeStatus === "DECEASED" ? "متوفى" : "حي" });
+  if (p.lifeStatus === "DECEASED" && p.deathDate) lines.push({ label: "تاريخ الوفاة", value: p.deathDate });
+  if (motherName) lines.push({ label: "الأم", value: motherName });
+  if (p.phone) lines.push({ label: "الهاتف", value: p.phone });
+  if (p.nationalId) lines.push({ label: "رقم الهوية", value: p.nationalId });
+  return lines;
+}

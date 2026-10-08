@@ -11,6 +11,7 @@ import {
   RELATIVE_FIELDS,
   SELF_FIELDS,
   diffFields,
+  newPersonLines,
 } from "@/lib/public-form-match";
 
 type Prefill = Record<string, string | null>;
@@ -325,26 +326,24 @@ export function FamilyUpdateClient({
       }));
       if (lines.length) rows.push({ title: card.fullName, lines });
     }
-    if (children.some((c) => c.firstName.trim())) {
-      rows.push({
-        title: "أبناء جدد",
-        lines: children.filter((c) => c.firstName.trim()).map((c) => ({
-          label: c.gender === "FEMALE" ? "ابنة" : "ابن",
-          from: "—",
-          to: c.firstName.trim(),
-        })),
+    // كل ابن أو زوج جديد في مجموعة مستقلة بكل تفاصيله، لا الاسم وحده.
+    children
+      .filter((c) => c.firstName.trim())
+      .forEach((c, i) => {
+        const mother = view.mothers.find((m) => m.id === c.secondaryParentId)?.fullName ?? null;
+        rows.push({
+          title: `${c.gender === "FEMALE" ? "ابنة جديدة" : "ابن جديد"} ${i + 1}: ${c.firstName.trim()}`,
+          lines: newPersonLines(c, mother).map((l) => ({ label: l.label, from: "", to: l.value })),
+        });
       });
-    }
-    if (spouses.some((s) => s.firstName.trim())) {
-      rows.push({
-        title: "أزواج جدد",
-        lines: spouses.filter((s) => s.firstName.trim()).map((s) => ({
-          label: view.self.gender === "MALE" ? "زوجة" : "زوج",
-          from: "—",
-          to: s.firstName.trim(),
-        })),
+    spouses
+      .filter((sp) => sp.firstName.trim())
+      .forEach((sp, i) => {
+        rows.push({
+          title: `${view.self.gender === "MALE" ? "زوجة جديدة" : "زوج جديد"} ${i + 1}: ${sp.firstName.trim()}`,
+          lines: newPersonLines(sp).map((l) => ({ label: l.label, from: "", to: l.value })),
+        });
       });
-    }
     return rows;
     // relativeDiff يعتمد على relatives؛ ندرجه صراحة.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -561,7 +560,7 @@ export function FamilyUpdateClient({
               <h3 className="text-sm font-semibold">{group.title}</h3>
               <ul className="mt-1 space-y-1 text-sm">
                 {group.lines.map((line, i) => (
-                  <li key={`${group.title}-${i}`}>{line.label}: {line.from} ← {line.to}</li>
+                  <li key={`${group.title}-${i}`}>{line.from ? `${line.label}: ${line.from} ← ${line.to}` : `${line.label}: ${line.to}`}</li>
                 ))}
               </ul>
             </div>

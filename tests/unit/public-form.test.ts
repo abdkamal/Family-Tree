@@ -5,6 +5,7 @@ import {
   maskSensitive,
   motherNameMatches,
   nationalIdsEqual,
+  newPersonLines,
 } from "@/lib/public-form-match";
 
 describe("مطابقة نموذج العائلة", () => {
@@ -39,5 +40,25 @@ describe("مطابقة نموذج العائلة", () => {
     );
     expect(diff.changes).toEqual({ phone: "0591111111" });
     expect(diff.before).toEqual({ phone: "0590000000" });
+  });
+});
+
+describe("تفاصيل الأشخاص الجدد في المراجعة", () => {
+  it("تعرض الجنس والميلاد والأم لا الاسم وحده", () => {
+    const lines = newPersonLines(
+      { gender: "FEMALE", birthDate: "2022-08-08", lifeStatus: "ALIVE", deathDate: "", phone: "", nationalId: "" },
+      "مريم",
+    );
+    expect(lines).toEqual([
+      { label: "الجنس", value: "أنثى" },
+      { label: "تاريخ الميلاد", value: "2022-08-08" },
+      { label: "الحالة", value: "حي" },
+      { label: "الأم", value: "مريم" },
+    ]);
+  });
+
+  it("تُظهر تاريخ الوفاة للمتوفى فقط", () => {
+    expect(newPersonLines({ lifeStatus: "DECEASED", deathDate: "2001-01-01" })).toContainEqual({ label: "تاريخ الوفاة", value: "2001-01-01" });
+    expect(newPersonLines({ lifeStatus: "ALIVE", deathDate: "2001-01-01" }).map((l) => l.label)).not.toContain("تاريخ الوفاة");
   });
 });

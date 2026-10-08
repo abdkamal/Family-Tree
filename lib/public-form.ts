@@ -654,11 +654,19 @@ export async function getEditRequestDetail(id: string) {
     submittedAt: row.submittedAt.toISOString(),
     reviewedAt: row.reviewedAt?.toISOString() ?? null,
     reviewNote: row.reviewNote,
-    person: { id: row.person.id, fullName: row.person.fullName },
+    person: { id: row.person.id, fullName: row.person.fullName, gender: row.person.gender },
     stale,
     self: selfRows,
     relatives,
-    newChildren: payload.newChildren ?? [],
+    newChildren: await Promise.all(
+      (payload.newChildren ?? []).map(async (child) => ({
+        ...child,
+        motherName: child.secondaryParentId
+          ? (await prisma.person.findUnique({ where: { id: child.secondaryParentId }, select: { fullName: true } }))
+              ?.fullName ?? null
+          : null,
+      })),
+    ),
     newSpouses: payload.newSpouses ?? [],
     hasPhoto: !!row.photoUploadId,
   };

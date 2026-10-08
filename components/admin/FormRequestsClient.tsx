@@ -5,6 +5,17 @@ import { Button } from "@/components/ui/Button";
 import { Input, Label } from "@/components/ui/Field";
 import { useToast } from "@/components/ui/Toast";
 import { api } from "@/lib/client-api";
+import { newPersonLines, type NewPersonInput } from "@/lib/public-form-match";
+
+function NewPersonDetails({ lines }: { lines: { label: string; value: string }[] }) {
+  return (
+    <ul className="ms-12 -mt-1 mb-2 space-y-0.5 text-xs text-[var(--text-muted)]">
+      {lines.map((l) => (
+        <li key={l.label}>{l.label}: {l.value}</li>
+      ))}
+    </ul>
+  );
+}
 
 interface Row {
   id: string;
@@ -30,12 +41,12 @@ interface Detail {
   status: string;
   submittedAt: string;
   reviewNote: string | null;
-  person: { id: string; fullName: string };
+  person: { id: string; fullName: string; gender?: string | null };
   stale: boolean;
   self: FieldRow[];
   relatives: { personId: string; fullName: string; missing: boolean; fields: FieldRow[] }[];
-  newChildren: { firstName: string; gender: string }[];
-  newSpouses: { firstName: string }[];
+  newChildren: (NewPersonInput & { firstName: string; gender: string; motherName?: string | null })[];
+  newSpouses: (NewPersonInput & { firstName: string })[];
   hasPhoto: boolean;
 }
 
@@ -203,18 +214,24 @@ export function FormRequestsClient() {
               </div>
             ))}
             {detail.newChildren.map((child, i) => (
-              <label key={`c${i}`} className="relative flex min-h-11 items-center gap-2 ps-12 text-sm">
+              <div key={`c${i}`}>
+              <label className="relative flex min-h-11 items-center gap-2 ps-12 text-sm">
                 <input type="checkbox" className="peer absolute inset-y-0 start-0 w-11 opacity-0" checked={!!checked[keyOf("child", String(i))]} disabled={detail.status !== "PENDING"} onChange={(e) => setChecked({ ...checked, [keyOf("child", String(i))]: e.target.checked })} />
                 <span aria-hidden className="pointer-events-none absolute start-3 h-4 w-4 rounded border border-[var(--border)] bg-[var(--surface)] peer-checked:bg-brand-700" />
                 {child.gender === "FEMALE" ? "ابنة جديدة" : "ابن جديد"}: {child.firstName}
               </label>
+              <NewPersonDetails lines={newPersonLines(child, child.motherName)} />
+              </div>
             ))}
             {detail.newSpouses.map((spouse, i) => (
-              <label key={`s${i}`} className="relative flex min-h-11 items-center gap-2 ps-12 text-sm">
+              <div key={`s${i}`}>
+              <label className="relative flex min-h-11 items-center gap-2 ps-12 text-sm">
                 <input type="checkbox" className="peer absolute inset-y-0 start-0 w-11 opacity-0" checked={!!checked[keyOf("spouse", String(i))]} disabled={detail.status !== "PENDING"} onChange={(e) => setChecked({ ...checked, [keyOf("spouse", String(i))]: e.target.checked })} />
                 <span aria-hidden className="pointer-events-none absolute start-3 h-4 w-4 rounded border border-[var(--border)] bg-[var(--surface)] peer-checked:bg-brand-700" />
-                زوج/زوجة جديدة: {spouse.firstName}
+                {detail.person.gender === "MALE" ? "زوجة جديدة" : detail.person.gender === "FEMALE" ? "زوج جديد" : "زوج/زوجة جديدة"}: {spouse.firstName}
               </label>
+              <NewPersonDetails lines={newPersonLines(spouse)} />
+              </div>
             ))}
             {detail.hasPhoto && (
               <div>

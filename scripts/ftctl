@@ -13,7 +13,6 @@ EDGE_CADDY="${FTCTL_EDGE_CADDYFILE:-${FTCTL_EDGE_DIR:-/opt/edge}/Caddyfile}"
 EDGE_CONTAINER="${FTCTL_EDGE_CONTAINER:-family-edge-caddy}"
 DRY=0
 NO_VALIDATE_CADDY=0
-PURGE_WEB_RESTARTED=0
 
 usage() {
   cat <<'EOF'
@@ -970,7 +969,7 @@ run_backup() {
       if [ -n "$web_cid" ]; then
         echo "فشلت النسخة الأخيرة. إعادة تشغيل family-web." >&2
         if compose "$dir" "$name" start family-web; then
-          PURGE_WEB_RESTARTED=1
+          echo "أُعيد تشغيل family-web." >&2
         else
           echo "تعذّر إعادة تشغيل family-web." >&2
         fi
@@ -1282,12 +1281,8 @@ cmd_destroy() {
   if [ "$purge" -eq 1 ]; then
     local archive_line=""
     if [ "$DRY" -eq 0 ]; then
-      archive_line="$(run_backup "$dir" "$name" 1)" || {
-        if [ "$PURGE_WEB_RESTARTED" -eq 1 ]; then
-          die "فشلت النسخة الأخيرة. أُعيد تشغيل family-web. لم يُحذف شيء." 5
-        fi
-        die "فشلت النسخة الأخيرة. لم يُحذف شيء." 5
-      }
+      # run_backup runs in a subshell; it reports a web restart on stderr itself.
+      archive_line="$(run_backup "$dir" "$name" 1)" || die "فشلت النسخة الأخيرة. لم يُحذف شيء." 5
       [ -n "$archive_line" ] || die "النسخة الأخيرة بلا مسار. لم يُحذف شيء." 5
       stage_final_backup "$name" "$dir" "$archive_line"
     else

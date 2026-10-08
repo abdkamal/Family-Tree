@@ -794,11 +794,10 @@ if [ -f ${shQuote(calls)} ]; then n=$(/bin/cat ${shQuote(calls)}); fi
 n=$((n + 1))
 printf '%s\\n' "$n" > ${shQuote(calls)}
 if [ "$n" -eq 1 ]; then
-  /bin/cat >/dev/null
+  /bin/cat "$@" | head -c 3
   exit 1
 fi
-/bin/cat
-exit 0
+exec /bin/cat "$@"
 `);
     const unwritable = run(["--no-validate-caddy", "__test", "caddy-add", "fttry", "fttry.test"], {
       FTCTL_TEST_HOOK: "1",

@@ -28,7 +28,7 @@ services:
       TZ: ${APP_TIMEZONE:-Asia/Gaza}
       APP_TITLE: ${APP_TITLE:-شجرة العائلة}
       APP_TIMEZONE: ${APP_TIMEZONE:-Asia/Gaza}
-      APP_VERSION: ${APP_VERSION:-1.5.0}
+      APP_VERSION: ${APP_VERSION:-1.6.0}
       APP_BUILD_COMMIT: ${APP_BUILD_COMMIT:-unknown}
       APP_BUILD_DATE: ${APP_BUILD_DATE:-unknown}
       MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-5}
@@ -103,7 +103,7 @@ services:
       TZ: ${APP_TIMEZONE:-Asia/Gaza}
       BACKUP_TIME: ${BACKUP_TIME:-02:00}
       BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-30}
-      APP_VERSION: ${APP_VERSION:-1.5.0}
+      APP_VERSION: ${APP_VERSION:-1.6.0}
       # يُسجَّل في manifest واسم الأرشيف؛ "family" = النسخة الأصلية
       INSTANCE_NAME: ${INSTANCE_NAME:-family}
       BACKUP_KEEP_MIN: ${BACKUP_KEEP_MIN:-10}

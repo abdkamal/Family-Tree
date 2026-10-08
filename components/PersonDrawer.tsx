@@ -20,6 +20,7 @@ import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
 import { PersonForm } from "@/components/PersonForm";
 import { maritalStatusLabel } from "@/lib/marital";
+import { shownMotherName } from "@/lib/names";
 import { DeletePersonDialog } from "@/components/DeletePersonDialog";
 import { useToast } from "@/components/ui/Toast";
 import { api } from "@/lib/client-api";
@@ -345,7 +346,7 @@ export function PersonDrawer({
                       <InfoRow label="الاسم" value={data.firstName} />
                       <InfoRow label="الأب" value={data.fatherName} />
                       <InfoRow label="الجد" value={data.grandfatherName} />
-                      <InfoRow label="اسم الأم" value={data.motherName} />
+                      <InfoRow label="اسم الأم" value={shownMotherName(data.motherName, data.mother?.fullName)} />
                       <InfoRow label="العائلة" value={data.familyName} />
                     </div>
                   )}
@@ -542,7 +543,7 @@ export function PersonDrawer({
               firstName: data.firstName ?? "",
               fatherName: data.fatherName ?? "",
               grandfatherName: data.grandfatherName ?? "",
-              motherName: data.motherName ?? "",
+              motherName: shownMotherName(data.motherName, data.mother?.fullName) ?? "",
               familyName: data.familyName ?? "",
               gender: data.gender,
               nationalId: data.nationalId ?? "",
@@ -574,6 +575,8 @@ export function PersonDrawer({
                 </>
               ) : undefined
             }
+            autofilledKeys={!data.motherName && data.mother ? ["motherName"] : []}
+            dropUntouchedAuto
             submitLabel="حفظ التعديلات"
             onSubmit={saveEdit}
             onCancel={() => setEditing(false)}

@@ -9,6 +9,17 @@ export interface NameParts {
   legacyFullName?: string | null;
 }
 
+/** اسم الأم المعروض: النص المخزّن إن وُجد، وإلا اسم الأم المرتبطة. */
+export function shownMotherName(
+  stored: string | null | undefined,
+  linkedFullName: string | null | undefined,
+): string | null {
+  const text = stored?.trim();
+  if (text) return text;
+  const linked = linkedFullName?.trim();
+  return linked || null;
+}
+
 /** يقصّ القيمة ويدمج المسافات المتعددة إلى واحدة، أو null إن أصبحت فارغة. */
 export function normalizeNamePart(
   value: string | null | undefined,

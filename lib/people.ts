@@ -11,6 +11,7 @@ import {
 import { buildPersonDisplayName, normalizeNamePart } from "./names";
 import type { PersonInput } from "./validation";
 import { maritalFieldsForCreate, maritalFieldsForUpdate } from "./marital";
+import { nationalIdProblem, phoneProblem } from "./contact";
 
 export type Db = Prisma.TransactionClient | typeof prisma;
 
@@ -149,6 +150,19 @@ export async function updatePerson(id: string, input: PersonInput, db: Db = pris
   await assertNationalIdUnique(db, data.nationalId, id);
   const existing = await db.person.findUnique({ where: { id } });
   if (!existing) throw new AppError("الشخص غير موجود", 404);
+  // الهوية والهاتف القديمان يبقيان كما هما. الصيغة تُفحص فقط إذا تغيّرت القيمة.
+  const prevId = normalizeNationalId(existing.nationalId) ?? "";
+  const nextId = normalizeNationalId(input.nationalId ?? null) ?? "";
+  if (nextId !== prevId) {
+    const err = nationalIdProblem(input.nationalId, false);
+    if (err) throw new AppError(err, 422);
+  }
+  const prevPhone = (existing.phone ?? "").trim();
+  const nextPhone = (input.phone ?? "").trim();
+  if (nextPhone !== prevPhone) {
+    const err = phoneProblem(input.phone, false);
+    if (err) throw new AppError(err, 422);
+  }
   // تغيير الجنس يقلب دور الأب/الأم في روابط أبنائه (أب يصبح أمًّا بلا تحقق): نمنعه
   if (existing.gender !== data.gender) {
     const asParent = await db.parentChild.count({ where: { parentId: id } });

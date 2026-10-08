@@ -11,7 +11,7 @@ const HAMZA_STANDALONE = /[ءؤئ]/g; // ء ؤ ئ
 const ARABIC_INDIC = "٠١٢٣٤٥٦٧٨٩";
 const EASTERN_ARABIC_INDIC = "۰۱۲۳۴۵۶۷۸۹";
 
-function normalizeDigits(input: string): string {
+export function normalizeDigits(input: string): string {
   let out = "";
   for (const ch of input) {
     const ai = ARABIC_INDIC.indexOf(ch);

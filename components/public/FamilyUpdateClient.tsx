@@ -14,6 +14,13 @@ import {
   newPersonLines,
 } from "@/lib/public-form-match";
 import { maritalStatusLabel } from "@/lib/marital";
+import {
+  birthDateProblem,
+  deathDateProblem,
+  nationalIdProblem,
+  optionalDraftErrors,
+  phoneProblem,
+} from "@/lib/contact";
 
 type Prefill = Record<string, string | null>;
 
@@ -38,6 +45,7 @@ interface SelfView {
   grandfatherName: string | null;
   familyName: string | null;
   motherName: string | null;
+  linkedMotherName?: string | null;
   birthDate: string | null;
   lifeStatus: string | null;
   maritalStatus: string | null;
@@ -91,6 +99,27 @@ function draftKey(): string {
   return `draft-${draftSeq}`;
 }
 
+class FormRequestError extends Error {
+  fields: Record<string, string>;
+  constructor(message: string, fields: Record<string, string>) {
+    super(message);
+    this.fields = fields;
+  }
+}
+
+function issuesToFields(details: unknown): Record<string, string> {
+  if (!Array.isArray(details)) return {};
+  const fields: Record<string, string> = {};
+  for (const issue of details) {
+    if (!issue || typeof issue !== "object") continue;
+    const row = issue as { path?: unknown; message?: unknown };
+    const path = Array.isArray(row.path) ? row.path.map(String).join(".") : "";
+    if (!path || typeof row.message !== "string" || fields[path]) continue;
+    fields[path] = row.message;
+  }
+  return fields;
+}
+
 async function publicJson<T>(url: string, method: string, body?: unknown): Promise<T> {
   const res = await fetch(url, {
     method,
@@ -99,7 +128,10 @@ async function publicJson<T>(url: string, method: string, body?: unknown): Promi
     credentials: "same-origin",
   });
   const data = await res.json().catch(() => null);
-  if (!res.ok) throw new Error((data && (data.error as string)) || "حدث خطأ");
+  if (!res.ok) {
+    const fields = issuesToFields(data && data.details);
+    throw new FormRequestError((data && (data.error as string)) || "حدث خطأ", fields);
+  }
   return data as T;
 }
 
@@ -117,11 +149,15 @@ function DateParts({
   value,
   onChange,
   legend,
+  required,
+  error,
 }: {
   id: string;
   value: string;
   onChange: (next: string) => void;
   legend: string;
+  required?: boolean;
+  error?: string;
 }) {
   // نحتفظ بالأجزاء محليًا: التاريخ الناقص (يوم بلا شهر/سنة) يُرسَل للأب كقيمة فارغة،
   // ولو اشتققنا الأجزاء من value وحده لمُسح كل اختيار جزئي فورًا.
@@ -147,7 +183,10 @@ function DateParts({
   const select = "min-h-11 text-base";
   return (
     <fieldset>
-      <legend className="mb-1.5 text-sm font-medium">{legend}</legend>
+      <legend className="mb-1.5 text-sm font-medium">
+        {legend}
+        {required && <span className="text-red-500" aria-hidden="true"> *</span>}
+      </legend>
       <div className="grid grid-cols-3 gap-2">
         <Select id={`${id}-day`} aria-label={`يوم ${legend}`} className={select} value={day ? String(Number(day)) : ""} onChange={(e) => set("d", e.target.value)}>
           <option value="">يوم</option>
@@ -168,6 +207,7 @@ function DateParts({
           ))}
         </Select>
       </div>
+      {error && <p className="mt-1 text-xs text-red-600">{error}</p>}
     </fieldset>
   );
 }
@@ -209,10 +249,19 @@ export function FamilyUpdateClient({
   const [spouses, setSpouses] = useState<SpouseDraft[]>([]);
   const [photoName, setPhotoName] = useState("");
   const [reference, setReference] = useState("");
+  const [memberTouched, setMemberTouched] = useState<Record<string, boolean>>({});
+  const [memberAttempt, setMemberAttempt] = useState(false);
+  const [serverFields, setServerFields] = useState<Record<string, string>>({});
+  const [motherDirty, setMotherDirty] = useState(false);
+  const [extraOpen, setExtraOpen] = useState(true);
+  const [updateErrors, setUpdateErrors] = useState<Record<string, string>>({});
   const [member, setMember] = useState({
     firstName: "",
     gender: "MALE" as "MALE" | "FEMALE",
     birthDate: "",
+    fatherName: "",
+    grandfatherName: "",
+    familyName: familyName ?? "",
     nationalId: "",
     motherName: "",
     fatherNationalId: "",
@@ -231,6 +280,10 @@ export function FamilyUpdateClient({
     skills: "",
     hobbies: "",
   });
+
+  useEffect(() => {
+    if (window.matchMedia("(max-width: 639px)").matches) setExtraOpen(false);
+  }, []);
 
   useEffect(() => {
     const hinted = document.cookie.split(";").some((part) => part.trim().startsWith("ft_form_hint="));
@@ -377,22 +430,74 @@ export function FamilyUpdateClient({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [view, selfDiff, relatives, children, spouses, photoName]);
 
-  function memberProblem() {
-    if (!member.firstName.trim()) return "الاسم الأول مطلوب";
-    if (!member.gender) return "الجنس مطلوب";
-    if (!member.birthDate) return "تاريخ الميلاد مطلوب";
-    if (!member.nationalId.trim()) return "رقم الهوية مطلوب";
-    if (!member.motherName.trim()) return "اسم الأم مطلوب";
-    if (!member.fatherNationalId.trim()) return "رقم هوية الأب مطلوب";
-    if (!member.phone.trim()) return "رقم الهاتف مطلوب";
-    if (member.lifeStatus === "DECEASED" && !member.deathDate) return "تاريخ الوفاة مطلوب";
-    return "";
+  function touchMember(key: string) {
+    setMemberTouched((prev) => ({ ...prev, [key]: true }));
+  }
+
+  function memberFieldErrors(): Record<string, string> {
+    const errors: Record<string, string> = {};
+    if (!member.firstName.trim()) errors.firstName = "الاسم الأول مطلوب";
+    if (!member.fatherName.trim()) errors.fatherName = "اسم الأب مطلوب";
+    if (!member.grandfatherName.trim()) errors.grandfatherName = "اسم الجد مطلوب";
+    if (!member.birthDate) errors.birthDate = "تاريخ الميلاد مطلوب";
+    else {
+      const birth = birthDateProblem(member.birthDate);
+      if (birth) errors.birthDate = birth;
+    }
+    const id = nationalIdProblem(member.nationalId, true);
+    if (id) errors.nationalId = id;
+    if (!member.motherName.trim()) errors.motherName = "اسم الأم مطلوب";
+    const fatherId = nationalIdProblem(member.fatherNationalId, true);
+    if (fatherId) errors.fatherNationalId = fatherId;
+    const phone = phoneProblem(member.phone, true);
+    if (phone) errors.phone = phone;
+    if (member.lifeStatus === "DECEASED") {
+      if (!member.deathDate) errors.deathDate = "تاريخ الوفاة مطلوب";
+      else {
+        const death = deathDateProblem(member.deathDate, member.birthDate);
+        if (death) errors.deathDate = death;
+      }
+    }
+    return errors;
+  }
+
+  function memberError(key: string) {
+    return serverFields[key] || ((memberAttempt || memberTouched[key]) ? memberFieldErrors()[key] : "");
+  }
+
+  function collectUpdateErrors(): Record<string, string> {
+    if (!view) return {};
+    const errors: Record<string, string> = {};
+    const put = (key: string, message: string | null | undefined) => {
+      if (message) errors[key] = message;
+    };
+    if ((self.phone ?? "").trim() !== (view.self.phone ?? "").trim()) put("self.phone", phoneProblem(self.phone, false));
+    if (self.birthDate && self.birthDate !== (view.self.birthDate ?? "")) put("self.birthDate", birthDateProblem(self.birthDate));
+    if (self.deathDate) put("self.deathDate", deathDateProblem(self.deathDate, self.birthDate));
+    for (const card of [...view.children, ...view.spouses]) {
+      const draft = relatives[card.id];
+      if (!draft) continue;
+      put(`rel.${card.id}.nationalId`, nationalIdProblem(draft.nationalId, false));
+      put(`rel.${card.id}.phone`, phoneProblem(draft.phone, false));
+      if (draft.birthDate) put(`rel.${card.id}.birthDate`, birthDateProblem(draft.birthDate));
+      if (draft.deathDate) put(`rel.${card.id}.deathDate`, deathDateProblem(draft.deathDate, draft.birthDate));
+    }
+    children.forEach((child, index) => {
+      for (const [key, message] of Object.entries(optionalDraftErrors(child))) errors[`child.${index}.${key}`] = message;
+    });
+    spouses.forEach((spouse, index) => {
+      for (const [key, message] of Object.entries(optionalDraftErrors(spouse))) errors[`spouse.${index}.${key}`] = message;
+    });
+    return errors;
   }
 
   async function submitRegistration() {
-    const problem = memberProblem();
-    if (problem) {
-      setError(problem);
+    const errors = memberFieldErrors();
+    const first = Object.values(errors)[0];
+    setMemberAttempt(true);
+    setServerFields({});
+    if (first) {
+      setError(first);
       return;
     }
     setBusy(true);
@@ -400,6 +505,9 @@ export function FamilyUpdateClient({
     try {
       const result = await publicJson<{ reference: string }>("/api/public/form/register", "POST", {
         firstName: member.firstName.trim(),
+        fatherName: member.fatherName.trim(),
+        grandfatherName: member.grandfatherName.trim(),
+        familyName: member.familyName.trim() || null,
         gender: member.gender,
         birthDate: member.birthDate,
         nationalId: member.nationalId.trim(),
@@ -423,6 +531,7 @@ export function FamilyUpdateClient({
       setReference(result.reference);
       setStep("done");
     } catch (err) {
+      if (err instanceof FormRequestError) setServerFields(err.fields);
       setError(err instanceof Error ? err.message : "حدث خطأ");
     } finally {
       setBusy(false);
@@ -439,6 +548,7 @@ export function FamilyUpdateClient({
       setReference(result.reference);
       setStep("done");
     } catch (err) {
+      if (err instanceof FormRequestError) setUpdateErrors(err.fields);
       setError((err as Error).message);
     } finally {
       setBusy(false);
@@ -489,7 +599,11 @@ export function FamilyUpdateClient({
         <section className="space-y-4 rounded-2xl border bg-[var(--surface)] p-4 shadow-sm">
           <h2 className="font-semibold">تسجيل فرد جديد</h2>
           <p className="text-sm leading-6">إن كنت مسجّلًا فاستخدم خيار التحقق أعلاه. يراجع مسؤول العائلة بياناتك قبل إضافتها، ولا تُنشر مباشرة.</p>
-          <Field id="memberFirstName" label="الاسم الأول" value={member.firstName} onChange={(v) => setMember({ ...member, firstName: v })} />
+          <h3 className="text-sm font-semibold">البيانات الأساسية (إلزامية)</h3>
+          <Field id="memberFirstName" label="الاسم الأول" required error={memberError("firstName")} value={member.firstName} onBlur={() => touchMember("firstName")} onChange={(v) => setMember({ ...member, firstName: v })} />
+          <Field id="memberFatherName" label="اسم الأب" required error={memberError("fatherName")} value={member.fatherName} onBlur={() => touchMember("fatherName")} onChange={(v) => setMember({ ...member, fatherName: v })} />
+          <Field id="memberGrandfatherName" label="اسم الجد" required error={memberError("grandfatherName")} value={member.grandfatherName} onBlur={() => touchMember("grandfatherName")} onChange={(v) => setMember({ ...member, grandfatherName: v })} />
+          <Field id="memberFamilyName" label="العائلة" value={member.familyName} readOnly onChange={() => {}} />
           <div>
             <Label htmlFor="memberGender" required>الجنس</Label>
             <Select id="memberGender" className="min-h-11 text-base" value={member.gender} onChange={(e) => setMember({ ...member, gender: e.target.value as "MALE" | "FEMALE" })}>
@@ -497,45 +611,56 @@ export function FamilyUpdateClient({
               <option value="FEMALE">أنثى</option>
             </Select>
           </div>
-          <DateParts id="member-birth" legend="تاريخ الميلاد" value={member.birthDate} onChange={(v) => setMember({ ...member, birthDate: v })} />
-          <Field id="memberNationalId" label="رقم الهوية" value={member.nationalId} onChange={(v) => setMember({ ...member, nationalId: v })} ltr />
-          <Field id="memberMother" label="اسم الأم" value={member.motherName} onChange={(v) => setMember({ ...member, motherName: v })} />
-          <Field id="fatherNationalId" label="رقم هوية الأب" value={member.fatherNationalId} onChange={(v) => setMember({ ...member, fatherNationalId: v })} ltr />
-          <Field id="memberPhone" label="رقم الهاتف" value={member.phone} onChange={(v) => setMember({ ...member, phone: v })} ltr />
+          <DateParts id="member-birth" legend="تاريخ الميلاد" required error={memberError("birthDate")} value={member.birthDate} onChange={(v) => { touchMember("birthDate"); setMember({ ...member, birthDate: v }); }} />
+          <Field id="memberNationalId" label="رقم الهوية" required kind="id" error={memberError("nationalId")} value={member.nationalId} onBlur={() => touchMember("nationalId")} onChange={(v) => setMember({ ...member, nationalId: v })} />
+          <Field id="memberMother" label="اسم الأم" required error={memberError("motherName")} value={member.motherName} onBlur={() => touchMember("motherName")} onChange={(v) => setMember({ ...member, motherName: v })} />
+          <Field id="fatherNationalId" label="رقم هوية الأب" required kind="id" error={memberError("fatherNationalId")} value={member.fatherNationalId} onBlur={() => touchMember("fatherNationalId")} onChange={(v) => setMember({ ...member, fatherNationalId: v })} />
+          <Field id="memberPhone" label="رقم الهاتف" required kind="tel" error={memberError("phone")} value={member.phone} onBlur={() => touchMember("phone")} onChange={(v) => setMember({ ...member, phone: v })} />
           <StatusFields
             id="member"
+            required
+            deathError={memberError("deathDate")}
             life={member.lifeStatus}
             death={member.deathDate}
             onLife={(v) => setMember({ ...member, lifeStatus: v as "ALIVE" | "DECEASED" })}
-            onDeath={(v) => setMember({ ...member, deathDate: v })}
+            onDeath={(v) => { touchMember("deathDate"); setMember({ ...member, deathDate: v }); }}
           />
-          <div>
-            <Label htmlFor="memberMarital">الحالة الاجتماعية</Label>
-            <Select id="memberMarital" className="min-h-11 text-base" value={member.maritalStatus} onChange={(e) => setMember({ ...member, maritalStatus: e.target.value })}>
-              <option value="">غير محدد</option>
-              {(["SINGLE", "MARRIED", "DIVORCED", "WIDOWED"] as const).map((status) => (
-                <option key={status} value={status}>{maritalStatusLabel(status, member.gender)}</option>
-              ))}
-            </Select>
-          </div>
-          <Field label="واتساب" value={member.whatsapp} onChange={(v) => setMember({ ...member, whatsapp: v })} ltr />
-          <Field label="الدولة" value={member.country} onChange={(v) => setMember({ ...member, country: v })} />
-          <Field label="المنطقة" value={member.districtRegion} onChange={(v) => setMember({ ...member, districtRegion: v })} />
-          <Field label="المحافظة" value={member.governorate} onChange={(v) => setMember({ ...member, governorate: v })} />
-          <Field label="المدينة" value={member.city} onChange={(v) => setMember({ ...member, city: v })} />
-          <Field label="الحي" value={member.neighborhood} onChange={(v) => setMember({ ...member, neighborhood: v })} />
-          <div>
-            <Label htmlFor="memberEducation">آخر شهادة</Label>
-            <Select id="memberEducation" className="min-h-11 text-base" value={member.educationLevel} onChange={(e) => setMember({ ...member, educationLevel: e.target.value })}>
-              <option value="">غير محدد</option>
-              {EDUCATION_LEVELS.map((level) => (
-                <option key={level} value={level}>{EDUCATION_LABELS[level]}</option>
-              ))}
-            </Select>
-          </div>
-          <Field label="التخصص" value={member.universitySpecialization} onChange={(v) => setMember({ ...member, universitySpecialization: v })} />
-          <Field label="المهارات" value={member.skills} onChange={(v) => setMember({ ...member, skills: v })} />
-          <Field label="الهوايات" value={member.hobbies} onChange={(v) => setMember({ ...member, hobbies: v })} />
+          <details
+            className="rounded-xl border"
+            open={extraOpen}
+            onToggle={(e) => setExtraOpen((e.currentTarget as HTMLDetailsElement).open)}
+          >
+            <summary className="min-h-11 cursor-pointer px-3 py-3 text-sm font-semibold">بيانات إضافية (اختيارية)</summary>
+            <div className="space-y-4 p-3">
+              <div>
+                <Label htmlFor="memberMarital">الحالة الاجتماعية</Label>
+                <Select id="memberMarital" className="min-h-11 text-base" value={member.maritalStatus} onChange={(e) => setMember({ ...member, maritalStatus: e.target.value })}>
+                  <option value="">غير محدد</option>
+                  {(["SINGLE", "MARRIED", "DIVORCED", "WIDOWED"] as const).map((status) => (
+                    <option key={status} value={status}>{maritalStatusLabel(status, member.gender)}</option>
+                  ))}
+                </Select>
+              </div>
+              <Field label="واتساب" kind="tel" value={member.whatsapp} onChange={(v) => setMember({ ...member, whatsapp: v })} />
+              <Field label="الدولة" value={member.country} onChange={(v) => setMember({ ...member, country: v })} />
+              <Field label="المنطقة" value={member.districtRegion} onChange={(v) => setMember({ ...member, districtRegion: v })} />
+              <Field label="المحافظة" value={member.governorate} onChange={(v) => setMember({ ...member, governorate: v })} />
+              <Field label="المدينة" value={member.city} onChange={(v) => setMember({ ...member, city: v })} />
+              <Field label="الحي" value={member.neighborhood} onChange={(v) => setMember({ ...member, neighborhood: v })} />
+              <div>
+                <Label htmlFor="memberEducation">آخر شهادة</Label>
+                <Select id="memberEducation" className="min-h-11 text-base" value={member.educationLevel} onChange={(e) => setMember({ ...member, educationLevel: e.target.value })}>
+                  <option value="">غير محدد</option>
+                  {EDUCATION_LEVELS.map((level) => (
+                    <option key={level} value={level}>{EDUCATION_LABELS[level]}</option>
+                  ))}
+                </Select>
+              </div>
+              <Field label="التخصص" value={member.universitySpecialization} onChange={(v) => setMember({ ...member, universitySpecialization: v })} />
+              <Field label="المهارات" value={member.skills} onChange={(v) => setMember({ ...member, skills: v })} />
+              <Field label="الهوايات" value={member.hobbies} onChange={(v) => setMember({ ...member, hobbies: v })} />
+            </div>
+          </details>
           {error && <p className="text-sm text-red-600">{error}</p>}
         </section>
       )}
@@ -550,9 +675,9 @@ export function FamilyUpdateClient({
             <Field label="اسم الأب" value={self.fatherName ?? ""} onChange={(v) => setSelf({ ...self, fatherName: v })} />
             <Field label="اسم الجد" value={self.grandfatherName ?? ""} onChange={(v) => setSelf({ ...self, grandfatherName: v })} />
             <Field label="اسم العائلة" value={self.familyName ?? ""} onChange={(v) => setSelf({ ...self, familyName: v })} />
-            <Field label="اسم الأم" value={self.motherName ?? ""} onChange={(v) => setSelf({ ...self, motherName: v })} />
-            <DateParts id="self-birth" legend="تاريخ الميلاد" value={self.birthDate ?? ""} onChange={(v) => setSelf({ ...self, birthDate: v })} />
-            <StatusFields id="self" life={self.lifeStatus ?? "ALIVE"} death={self.deathDate ?? ""} onLife={(v) => setSelf({ ...self, lifeStatus: v })} onDeath={(v) => setSelf({ ...self, deathDate: v })} />
+            <Field label="اسم الأم" value={motherDirty ? (self.motherName ?? "") : (self.motherName || view.self.linkedMotherName || "")} onChange={(v) => { setMotherDirty(true); setSelf({ ...self, motherName: v }); }} />
+            <DateParts id="self-birth" legend="تاريخ الميلاد" error={updateErrors["self.birthDate"]} value={self.birthDate ?? ""} onChange={(v) => setSelf({ ...self, birthDate: v })} />
+            <StatusFields id="self" deathError={updateErrors["self.deathDate"]} life={self.lifeStatus ?? "ALIVE"} death={self.deathDate ?? ""} onLife={(v) => setSelf({ ...self, lifeStatus: v })} onDeath={(v) => setSelf({ ...self, deathDate: v })} />
             <div>
               <Label htmlFor="selfMarital">الحالة الاجتماعية</Label>
               <Select id="selfMarital" className="min-h-11 text-base" value={self.maritalStatus ?? ""} onChange={(e) => setSelf({ ...self, maritalStatus: e.target.value || null })}>
@@ -566,7 +691,7 @@ export function FamilyUpdateClient({
 
           <section className="space-y-3 rounded-2xl border bg-[var(--surface)] p-4">
             <h2 className="font-semibold">التواصل والسكن</h2>
-            <Field label="الهاتف" id="phone" value={self.phone ?? ""} onChange={(v) => setSelf({ ...self, phone: v })} ltr />
+            <Field label="الهاتف" id="phone" kind="tel" error={updateErrors["self.phone"]} value={self.phone ?? ""} onChange={(v) => setSelf({ ...self, phone: v })} />
             <Field label="واتساب" value={self.whatsapp ?? ""} onChange={(v) => setSelf({ ...self, whatsapp: v })} ltr />
             <Field label="الدولة" value={self.country ?? ""} onChange={(v) => setSelf({ ...self, country: v })} />
             <Field label="المنطقة" value={self.districtRegion ?? ""} onChange={(v) => setSelf({ ...self, districtRegion: v })} />
@@ -622,9 +747,9 @@ export function FamilyUpdateClient({
                     <Field label="اسم الجد" value={relatives[card.id]!.grandfatherName ?? ""} onChange={(v) => setRelatives({ ...relatives, [card.id]: { ...relatives[card.id]!, grandfatherName: v } })} />
                     <Field label="العائلة" value={relatives[card.id]!.familyName ?? ""} onChange={(v) => setRelatives({ ...relatives, [card.id]: { ...relatives[card.id]!, familyName: v } })} />
                     <Field label="اسم الأم" value={relatives[card.id]!.motherName ?? ""} onChange={(v) => setRelatives({ ...relatives, [card.id]: { ...relatives[card.id]!, motherName: v } })} />
-                    <DateParts id={`rel-${card.id}`} legend="تاريخ الميلاد" value={relatives[card.id]!.birthDate ?? ""} onChange={(v) => setRelatives({ ...relatives, [card.id]: { ...relatives[card.id]!, birthDate: v } })} />
-                    <StatusFields id={`rel-${card.id}`} life={relatives[card.id]!.lifeStatus ?? "ALIVE"} death={relatives[card.id]!.deathDate ?? ""} onLife={(v) => setRelatives({ ...relatives, [card.id]: { ...relatives[card.id]!, lifeStatus: v } })} onDeath={(v) => setRelatives({ ...relatives, [card.id]: { ...relatives[card.id]!, deathDate: v } })} />
-                    <Field label="هاتف جديد" value={relatives[card.id]!.phone ?? ""} onChange={(v) => setRelatives({ ...relatives, [card.id]: { ...relatives[card.id]!, phone: v } })} ltr />
+                    <DateParts id={`rel-${card.id}`} legend="تاريخ الميلاد" error={updateErrors[`rel.${card.id}.birthDate`]} value={relatives[card.id]!.birthDate ?? ""} onChange={(v) => setRelatives({ ...relatives, [card.id]: { ...relatives[card.id]!, birthDate: v } })} />
+                    <StatusFields id={`rel-${card.id}`} deathError={updateErrors[`rel.${card.id}.deathDate`]} life={relatives[card.id]!.lifeStatus ?? "ALIVE"} death={relatives[card.id]!.deathDate ?? ""} onLife={(v) => setRelatives({ ...relatives, [card.id]: { ...relatives[card.id]!, lifeStatus: v } })} onDeath={(v) => setRelatives({ ...relatives, [card.id]: { ...relatives[card.id]!, deathDate: v } })} />
+                    <Field label="هاتف جديد" kind="tel" error={updateErrors[`rel.${card.id}.phone`]} value={relatives[card.id]!.phone ?? ""} onChange={(v) => setRelatives({ ...relatives, [card.id]: { ...relatives[card.id]!, phone: v } })} />
                     <Field label="واتساب" value={relatives[card.id]!.whatsapp ?? ""} onChange={(v) => setRelatives({ ...relatives, [card.id]: { ...relatives[card.id]!, whatsapp: v } })} ltr />
                     <Field label="الدولة" value={relatives[card.id]!.country ?? ""} onChange={(v) => setRelatives({ ...relatives, [card.id]: { ...relatives[card.id]!, country: v } })} />
                     <Field label="المنطقة" value={relatives[card.id]!.districtRegion ?? ""} onChange={(v) => setRelatives({ ...relatives, [card.id]: { ...relatives[card.id]!, districtRegion: v } })} />
@@ -644,7 +769,7 @@ export function FamilyUpdateClient({
                     <Field label="المهارات" value={relatives[card.id]!.skills ?? ""} onChange={(v) => setRelatives({ ...relatives, [card.id]: { ...relatives[card.id]!, skills: v } })} />
                     <Field label="الهوايات" value={relatives[card.id]!.hobbies ?? ""} onChange={(v) => setRelatives({ ...relatives, [card.id]: { ...relatives[card.id]!, hobbies: v } })} />
                     {card.nationalIdEmpty && (
-                      <Field label="رقم الهوية" value={relatives[card.id]!.nationalId ?? ""} onChange={(v) => setRelatives({ ...relatives, [card.id]: { ...relatives[card.id]!, nationalId: v } })} ltr />
+                      <Field label="رقم الهوية" kind="id" error={updateErrors[`rel.${card.id}.nationalId`]} value={relatives[card.id]!.nationalId ?? ""} onChange={(v) => setRelatives({ ...relatives, [card.id]: { ...relatives[card.id]!, nationalId: v } })} />
                     )}
                   </div>
                 )}
@@ -664,10 +789,10 @@ export function FamilyUpdateClient({
                     <option value="FEMALE">أنثى</option>
                   </Select>
                 </div>
-                <DateParts id={`child-${child.key}`} legend="تاريخ الميلاد" value={child.birthDate} onChange={(v) => setChildren(children.map((c) => c.key === child.key ? { ...c, birthDate: v } : c))} />
-                <StatusFields id={`child-${child.key}`} life={child.lifeStatus} death={child.deathDate} onLife={(v) => setChildren(children.map((c) => c.key === child.key ? { ...c, lifeStatus: v as "ALIVE" | "DECEASED" } : c))} onDeath={(v) => setChildren(children.map((c) => c.key === child.key ? { ...c, deathDate: v } : c))} />
-                <Field label="الهاتف" value={child.phone} onChange={(v) => setChildren(children.map((c) => c.key === child.key ? { ...c, phone: v } : c))} ltr />
-                <Field label="رقم الهوية" value={child.nationalId} onChange={(v) => setChildren(children.map((c) => c.key === child.key ? { ...c, nationalId: v } : c))} ltr />
+                <DateParts id={`child-${child.key}`} legend="تاريخ الميلاد" error={updateErrors[`child.${index}.birthDate`]} value={child.birthDate} onChange={(v) => setChildren(children.map((c) => c.key === child.key ? { ...c, birthDate: v } : c))} />
+                <StatusFields id={`child-${child.key}`} deathError={updateErrors[`child.${index}.deathDate`]} life={child.lifeStatus} death={child.deathDate} onLife={(v) => setChildren(children.map((c) => c.key === child.key ? { ...c, lifeStatus: v as "ALIVE" | "DECEASED" } : c))} onDeath={(v) => setChildren(children.map((c) => c.key === child.key ? { ...c, deathDate: v } : c))} />
+                <Field label="الهاتف" kind="tel" error={updateErrors[`child.${index}.phone`]} value={child.phone} onChange={(v) => setChildren(children.map((c) => c.key === child.key ? { ...c, phone: v } : c))} />
+                <Field label="رقم الهوية" kind="id" error={updateErrors[`child.${index}.nationalId`]} value={child.nationalId} onChange={(v) => setChildren(children.map((c) => c.key === child.key ? { ...c, nationalId: v } : c))} />
                 {view.mothers.length > 1 && (
                   <div>
                     <Label>الأم</Label>
@@ -685,13 +810,13 @@ export function FamilyUpdateClient({
               إضافة ابن أو ابنة
             </button>
 
-            {spouses.map((spouse) => (
+            {spouses.map((spouse, index) => (
               <div key={spouse.key} className="space-y-3 rounded-xl bg-[var(--surface-2)] p-3">
                 <Field label={view.self.gender === "MALE" ? "اسم الزوجة" : "اسم الزوج"} value={spouse.firstName} onChange={(v) => setSpouses(spouses.map((s) => s.key === spouse.key ? { ...s, firstName: v } : s))} />
-                <DateParts id={`spouse-${spouse.key}`} legend="تاريخ الميلاد" value={spouse.birthDate} onChange={(v) => setSpouses(spouses.map((s) => s.key === spouse.key ? { ...s, birthDate: v } : s))} />
-                <StatusFields id={`spouse-${spouse.key}`} life={spouse.lifeStatus} death={spouse.deathDate} onLife={(v) => setSpouses(spouses.map((s) => s.key === spouse.key ? { ...s, lifeStatus: v as "ALIVE" | "DECEASED" } : s))} onDeath={(v) => setSpouses(spouses.map((s) => s.key === spouse.key ? { ...s, deathDate: v } : s))} />
-                <Field label="الهاتف" value={spouse.phone} onChange={(v) => setSpouses(spouses.map((s) => s.key === spouse.key ? { ...s, phone: v } : s))} ltr />
-                <Field label="رقم الهوية" value={spouse.nationalId} onChange={(v) => setSpouses(spouses.map((s) => s.key === spouse.key ? { ...s, nationalId: v } : s))} ltr />
+                <DateParts id={`spouse-${spouse.key}`} legend="تاريخ الميلاد" error={updateErrors[`spouse.${index}.birthDate`]} value={spouse.birthDate} onChange={(v) => setSpouses(spouses.map((s) => s.key === spouse.key ? { ...s, birthDate: v } : s))} />
+                <StatusFields id={`spouse-${spouse.key}`} deathError={updateErrors[`spouse.${index}.deathDate`]} life={spouse.lifeStatus} death={spouse.deathDate} onLife={(v) => setSpouses(spouses.map((s) => s.key === spouse.key ? { ...s, lifeStatus: v as "ALIVE" | "DECEASED" } : s))} onDeath={(v) => setSpouses(spouses.map((s) => s.key === spouse.key ? { ...s, deathDate: v } : s))} />
+                <Field label="الهاتف" kind="tel" error={updateErrors[`spouse.${index}.phone`]} value={spouse.phone} onChange={(v) => setSpouses(spouses.map((s) => s.key === spouse.key ? { ...s, phone: v } : s))} />
+                <Field label="رقم الهوية" kind="id" error={updateErrors[`spouse.${index}.nationalId`]} value={spouse.nationalId} onChange={(v) => setSpouses(spouses.map((s) => s.key === spouse.key ? { ...s, nationalId: v } : s))} />
               </div>
             ))}
             <button type="button" className="min-h-11 w-full rounded-xl border text-sm font-medium" onClick={() => setSpouses([...spouses, { key: draftKey(), firstName: "", birthDate: "", lifeStatus: "ALIVE", deathDate: "", nationalId: "", phone: "" }])}>
@@ -745,7 +870,14 @@ export function FamilyUpdateClient({
               <Button type="button" className="min-h-11 flex-1 text-base" loading={busy} onClick={() => void submitRegistration()}>إرسال الطلب</Button>
             )}
             {step === "form" && (
-              <Button type="button" className="min-h-11 w-full text-base" onClick={() => { setError(""); setStep("review"); }}>مراجعة التغييرات</Button>
+              <Button type="button" className="min-h-11 w-full text-base" onClick={() => {
+                const errors = collectUpdateErrors();
+                setUpdateErrors(errors);
+                const first = Object.values(errors)[0];
+                if (first) { setError(first); return; }
+                setError("");
+                setStep("review");
+              }}>مراجعة التغييرات</Button>
             )}
             {step === "review" && (
               <Button type="button" className="min-h-11 flex-1 text-base" loading={busy} disabled={reviewRows.length === 0} onClick={() => void submit()}>إرسال الطلب</Button>
@@ -763,18 +895,40 @@ function Field({
   onChange,
   id,
   ltr,
+  kind,
+  required,
+  error,
+  onBlur,
+  readOnly,
 }: {
   label: string;
   value: string;
   onChange: (value: string) => void;
   id?: string;
   ltr?: boolean;
+  kind?: "id" | "tel";
+  required?: boolean;
+  error?: string;
+  onBlur?: () => void;
+  readOnly?: boolean;
 }) {
   const inputId = id ?? label;
+  const numeric = kind === "id" || kind === "tel" || ltr;
   return (
     <div>
-      <Label htmlFor={inputId}>{label}</Label>
-      <Input id={inputId} className={ltr ? "min-h-11 ltr-nums" : "min-h-11"} value={value} onChange={(e) => onChange(e.target.value)} />
+      <Label htmlFor={inputId} required={required}>{label}</Label>
+      <Input
+        id={inputId}
+        readOnly={readOnly}
+        inputMode={kind === "id" ? "numeric" : kind === "tel" ? "tel" : undefined}
+        dir={numeric ? "ltr" : undefined}
+        aria-invalid={error ? true : undefined}
+        className={numeric ? "min-h-11 ltr-nums" : "min-h-11"}
+        value={value}
+        onBlur={onBlur}
+        onChange={(e) => onChange(e.target.value)}
+      />
+      {error && <p className="mt-1 text-xs text-red-600">{error}</p>}
     </div>
   );
 }
@@ -785,23 +939,27 @@ function StatusFields({
   death,
   onLife,
   onDeath,
+  required,
+  deathError,
 }: {
   id: string;
   life: string;
   death: string;
   onLife: (value: string) => void;
   onDeath: (value: string) => void;
+  required?: boolean;
+  deathError?: string;
 }) {
   return (
     <>
       <div>
-        <Label htmlFor={`${id}-life`}>الحالة</Label>
+        <Label htmlFor={`${id}-life`} required={required}>الحالة</Label>
         <Select id={`${id}-life`} aria-label="الحالة" className="min-h-11 text-base" value={life} onChange={(e) => onLife(e.target.value)}>
           <option value="ALIVE">حي</option>
           <option value="DECEASED">متوفى</option>
         </Select>
       </div>
-      {life === "DECEASED" && <DateParts id={`${id}-death`} legend="تاريخ الوفاة" value={death} onChange={onDeath} />}
+      {life === "DECEASED" && <DateParts id={`${id}-death`} legend="تاريخ الوفاة" required={required} error={deathError} value={death} onChange={onDeath} />}
     </>
   );
 }

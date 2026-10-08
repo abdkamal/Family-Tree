@@ -41,6 +41,7 @@ interface NewMemberDetail {
   father: { id: string; fullName: string } | null;
   spouses: { id: string; fullName: string }[];
   suggestedMotherId: string | null;
+  nameMismatch?: boolean;
 }
 
 interface Detail {
@@ -228,6 +229,9 @@ export function FormRequestsClient() {
                     <a className="font-medium text-brand-800 underline dark:text-brand-200" href={`/?person=${detail.newMember.father.id}`}>
                       {detail.newMember.father.fullName}
                     </a>
+                    {detail.newMember.nameMismatch && (
+                      <span className="mt-1 block text-amber-900">اسم الأب المكتوب لا يطابق السجل</span>
+                    )}
                   </p>
                 ) : (
                   <p className="text-sm text-amber-900">لم يُعثر على الأب برقم الهوية</p>

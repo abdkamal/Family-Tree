@@ -6,6 +6,15 @@ import { prisma } from "./db";
 import { AppError } from "./api";
 import { toISODate } from "./age";
 import { normalizeNationalId } from "./arabic";
+import {
+  birthDateProblem,
+  canonicalPhone,
+  deathDateProblem,
+  nationalIdProblem,
+  optionalNationalIdField,
+  optionalPhoneField,
+  phoneProblem,
+} from "./contact";
 import { generateSessionToken, hashSessionToken } from "./auth";
 import { recordAudit } from "./audit";
 import { clientIp, createRateLimiter } from "./rate-limit";
@@ -30,6 +39,7 @@ import {
   SELF_FIELDS,
   VERIFY_ERROR,
   diffFields,
+  typedFatherMismatch,
   valuesStale,
   maskSensitive,
   motherNameMatches,
@@ -124,9 +134,14 @@ export const publicSubmitSchema = z.object({
         birthDate: dateOnly.optional().nullable(),
         lifeStatus: lifeStatusSchema.optional(),
         deathDate: dateOnly.optional().nullable(),
-        nationalId: z.string().trim().max(40).optional().nullable(),
-        phone: z.string().trim().max(40).optional().nullable(),
+        nationalId: optionalNationalIdField,
+        phone: optionalPhoneField,
         secondaryParentId: z.string().uuid().optional().nullable(),
+      }).superRefine((row, ctx) => {
+        const birth = birthDateProblem(row.birthDate);
+        if (birth) ctx.addIssue({ code: "custom", message: birth, path: ["birthDate"] });
+        const death = deathDateProblem(row.deathDate, row.birthDate);
+        if (death) ctx.addIssue({ code: "custom", message: death, path: ["deathDate"] });
       }),
     )
     .max(MAX_NEW_RELATIVES)
@@ -138,8 +153,13 @@ export const publicSubmitSchema = z.object({
         birthDate: dateOnly.optional().nullable(),
         lifeStatus: lifeStatusSchema.optional(),
         deathDate: dateOnly.optional().nullable(),
-        nationalId: z.string().trim().max(40).optional().nullable(),
-        phone: z.string().trim().max(40).optional().nullable(),
+        nationalId: optionalNationalIdField,
+        phone: optionalPhoneField,
+      }).superRefine((row, ctx) => {
+        const birth = birthDateProblem(row.birthDate);
+        if (birth) ctx.addIssue({ code: "custom", message: birth, path: ["birthDate"] });
+        const death = deathDateProblem(row.deathDate, row.birthDate);
+        if (death) ctx.addIssue({ code: "custom", message: death, path: ["deathDate"] });
       }),
     )
     .max(MAX_NEW_RELATIVES)
@@ -374,6 +394,12 @@ export async function loadFormView(personId: string) {
   if (!person || person.isArchived) throw new AppError("انتهت جلسة النموذج. أعد التحقق.", 401);
   const { children, spouses } = await familyOf(personId);
   const input = personToInput(person);
+  const motherLink = input.motherName
+    ? null
+    : await prisma.parentChild.findFirst({
+        where: { childId: personId, parentRole: "MOTHER", parent: { isArchived: false } },
+        select: { parent: { select: { fullName: true } } },
+      });
   return {
     self: {
       id: person.id,
@@ -385,6 +411,7 @@ export async function loadFormView(personId: string) {
       grandfatherName: input.grandfatherName,
       familyName: input.familyName,
       motherName: input.motherName,
+      linkedMotherName: motherLink?.parent.fullName ?? null,
       birthDate: input.birthDate,
       lifeStatus: input.lifeStatus,
       maritalStatus: input.maritalStatus ?? null,
@@ -437,10 +464,25 @@ function parsePatch(
   const parsed = schema.parse(sent);
   const out: Record<string, unknown> = {};
   for (const key of Object.keys(sent)) out[key] = parsed[key];
+  if (typeof out.phone === "string") {
+    const err = phoneProblem(out.phone, false);
+    if (err) throw new AppError(err, 422);
+    out.phone = canonicalPhone(out.phone);
+  }
+  if (typeof out.nationalId === "string") {
+    const err = nationalIdProblem(out.nationalId, false);
+    if (err) throw new AppError(err, 422);
+    out.nationalId = normalizeNationalId(out.nationalId);
+  }
+  if (typeof out.birthDate === "string") {
+    const err = birthDateProblem(out.birthDate);
+    if (err) throw new AppError(err, 422);
+  }
   const birth = "birthDate" in out ? out.birthDate : current.birthDate;
   const death = "deathDate" in out ? out.deathDate : current.deathDate;
-  if (typeof birth === "string" && typeof death === "string" && death < birth) {
-    throw new AppError("تاريخ الوفاة لا يمكن أن يسبق تاريخ الميلاد", 422);
+  if (typeof death === "string") {
+    const err = deathDateProblem(death, typeof birth === "string" ? birth : null);
+    if (err) throw new AppError(err, 422);
   }
   return out;
 }
@@ -746,6 +788,11 @@ async function newMemberDetail(payload: StoredPayload, fatherId: string | null) 
   const member = payload.newMember!;
   const lines: { label: string; value: string }[] = [
     { label: "الاسم الأول", value: member.firstName },
+    { label: "اسم الأب", value: member.fatherName ?? "" },
+    { label: "اسم الجد", value: member.grandfatherName ?? "" },
+  ];
+  if (member.familyName) lines.push({ label: "العائلة", value: member.familyName });
+  lines.push(
     { label: "الجنس", value: member.gender === "FEMALE" ? "أنثى" : "ذكر" },
     { label: "تاريخ الميلاد", value: member.birthDate },
     { label: "رقم الهوية", value: member.nationalId },
@@ -753,7 +800,7 @@ async function newMemberDetail(payload: StoredPayload, fatherId: string | null) 
     { label: "رقم هوية الأب", value: payload.fatherNationalId ?? "" },
     { label: "الهاتف", value: member.phone },
     { label: "الحالة", value: member.lifeStatus === "DECEASED" ? "متوفى" : "حي" },
-  ];
+  );
   if (member.lifeStatus === "DECEASED" && member.deathDate) lines.push({ label: "تاريخ الوفاة", value: member.deathDate });
   if (member.maritalStatus) lines.push({ label: "الحالة الاجتماعية", value: maritalStatusLabel(member.maritalStatus, member.gender) });
   if (member.educationLevel) {
@@ -764,15 +811,17 @@ async function newMemberDetail(payload: StoredPayload, fatherId: string | null) 
     if (value) lines.push({ label: FIELD_LABELS[key] ?? key, value });
   }
   let father: { id: string; fullName: string } | null = null;
+  let matchedFather: { firstName: string | null; fatherName: string | null } | null = null;
   let spouses: { id: string; fullName: string }[] = [];
   let suggestedMotherId: string | null = null;
   if (payload.fatherMatched && fatherId) {
     const person = await prisma.person.findUnique({
       where: { id: fatherId },
-      select: { id: true, fullName: true, gender: true, isArchived: true },
+      select: { id: true, fullName: true, firstName: true, fatherName: true, gender: true, isArchived: true },
     });
     if (person && !person.isArchived && person.gender === "MALE") {
       father = { id: person.id, fullName: person.fullName };
+      matchedFather = person;
       const family = await familyOf(fatherId);
       const mothers = family.spouses.filter((s) => s.gender === "FEMALE");
       spouses = mothers.map((s) => ({ id: s.id, fullName: s.fullName }));
@@ -783,6 +832,7 @@ async function newMemberDetail(payload: StoredPayload, fatherId: string | null) 
     lines,
     fatherMatched: !!father,
     father,
+    nameMismatch: typedFatherMismatch(member.fatherName, member.grandfatherName, matchedFather),
     spouses,
     suggestedMotherId,
   };

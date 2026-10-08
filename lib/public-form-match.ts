@@ -2,6 +2,7 @@
 // دوال نقية بلا قاعدة بيانات حتى تُختبر وحديًا.
 import { z } from "zod";
 import { normalizeArabicName, normalizeNationalId } from "./arabic";
+import { birthDateProblem, deathDateProblem, requiredNationalIdField, requiredPhoneField } from "./contact";
 import { educationLevelSchema, genderSchema, lifeStatusSchema, maritalStatusSchema } from "./validation";
 
 export const VERIFY_ERROR = "تعذّر التحقق من البيانات. تأكد منها أو تواصل مع مسؤول العائلة.";
@@ -166,16 +167,30 @@ const optionalMemberText = (max: number) =>
     .nullable()
     .transform((v) => (v && v.trim().length > 0 ? v.trim() : null));
 
+/** الاسم المكتوب للأب/الجد لا يطابق سجل الأب بعد التطبيع العربي. */
+export function typedFatherMismatch(
+  fatherName: string | null | undefined,
+  grandfatherName: string | null | undefined,
+  record: { firstName: string | null; fatherName: string | null } | null,
+): boolean {
+  if (!record) return false;
+  return normalizeArabicName(fatherName ?? "") !== normalizeArabicName(record.firstName ?? "")
+    || normalizeArabicName(grandfatherName ?? "") !== normalizeArabicName(record.fatherName ?? "");
+}
+
 /** تسجيل فرد غير موجود في الشجرة. الحقول الأساسية كلها مطلوبة. */
 export const newMemberSchema = z
   .object({
     firstName: z.string().trim().min(1, "الاسم الأول مطلوب").max(150),
+    fatherName: z.string().trim().min(1, "اسم الأب مطلوب").max(150),
+    grandfatherName: z.string().trim().min(1, "اسم الجد مطلوب").max(150),
+    familyName: optionalMemberText(150),
     gender: genderSchema,
     birthDate: memberDate,
-    nationalId: z.string().trim().min(1, "رقم الهوية مطلوب").max(40),
+    nationalId: requiredNationalIdField,
     motherName: z.string().trim().min(1, "اسم الأم مطلوب").max(150),
-    fatherNationalId: z.string().trim().min(1, "رقم هوية الأب مطلوب").max(40),
-    phone: z.string().trim().min(1, "رقم الهاتف مطلوب").max(40),
+    fatherNationalId: requiredNationalIdField,
+    phone: requiredPhoneField,
     lifeStatus: lifeStatusSchema,
     deathDate: memberDate.optional().nullable(),
     maritalStatus: maritalStatusSchema.optional().nullable(),
@@ -191,12 +206,13 @@ export const newMemberSchema = z
     hobbies: optionalMemberText(2000),
   })
   .superRefine((data, ctx) => {
+    const birth = birthDateProblem(data.birthDate);
+    if (birth) ctx.addIssue({ code: "custom", message: birth, path: ["birthDate"] });
     if (data.lifeStatus === "DECEASED" && !data.deathDate) {
       ctx.addIssue({ code: "custom", message: "تاريخ الوفاة مطلوب", path: ["deathDate"] });
     }
-    if (data.birthDate && data.deathDate && data.deathDate < data.birthDate) {
-      ctx.addIssue({ code: "custom", message: "تاريخ الوفاة لا يمكن أن يسبق تاريخ الميلاد", path: ["deathDate"] });
-    }
+    const death = deathDateProblem(data.deathDate, data.birthDate);
+    if (death) ctx.addIssue({ code: "custom", message: death, path: ["deathDate"] });
   })
   .transform((data) => ({
     ...data,

@@ -5,6 +5,8 @@ import { Button } from "@/components/ui/Button";
 import { Input, Label, Select, Textarea, FieldError } from "@/components/ui/Field";
 import { EDUCATION_LABELS, EDUCATION_LEVELS, type EducationLevelValue } from "@/lib/education";
 import { maritalStatusLabel } from "@/lib/marital";
+import { nationalIdProblem, phoneProblem } from "@/lib/contact";
+import { normalizeNationalId } from "@/lib/arabic";
 
 export interface PersonFormValues {
   firstName: string;
@@ -68,7 +70,7 @@ export interface PersonPayload {
   firstName: string;
   fatherName: string | null;
   grandfatherName: string | null;
-  motherName: string | null;
+  motherName?: string | null;
   familyName: string | null;
   gender: "MALE" | "FEMALE";
   nationalId: string | null;
@@ -93,10 +95,13 @@ export interface PersonPayload {
   notes: string | null;
 }
 
-export function toPayload(v: PersonFormValues, opts?: { includeMarital?: boolean }): PersonPayload {
+export function toPayload(
+  v: PersonFormValues,
+  opts?: { includeMarital?: boolean; omitKeys?: ("motherName")[] },
+): PersonPayload {
   const t = (s: string) => s.replace(/\s+/g, " ").trim();
   const orNull = (s: string) => (t(s).length > 0 ? t(s) : null);
-  return {
+  const payload: PersonPayload = {
     firstName: t(v.firstName),
     fatherName: orNull(v.fatherName),
     grandfatherName: orNull(v.grandfatherName),
@@ -124,6 +129,8 @@ export function toPayload(v: PersonFormValues, opts?: { includeMarital?: boolean
     hobbies: orNull(v.hobbies),
     notes: orNull(v.notes),
   };
+  if (opts?.omitKeys?.includes("motherName")) delete payload.motherName;
+  return payload;
 }
 
 /**
@@ -180,6 +187,8 @@ interface Props {
   /** ملاحظة تظهر أعلى النموذج (مثل الاسم القديم أو اقتراح الأب). */
   hint?: React.ReactNode;
   submitLabel?: string;
+  /** حقول التعبئة التلقائية التي لم يمسّها المدير لا تُكتب (مثل اسم الأم المرتبطة). */
+  dropUntouchedAuto?: boolean;
   onSubmit: (payload: PersonPayload) => Promise<void>;
   onCancel?: () => void;
 }
@@ -190,6 +199,7 @@ export function PersonForm({
   genderLocked,
   hint,
   submitLabel = "حفظ",
+  dropUntouchedAuto = false,
   onSubmit,
   onCancel,
 }: Props) {
@@ -197,6 +207,8 @@ export function PersonForm({
   const [maritalDirty, setMaritalDirty] = useState(false);
   const [auto, setAuto] = useState<Set<string>>(new Set(autofilledKeys as string[]));
   const [error, setError] = useState<string | null>(null);
+  const [idError, setIdError] = useState<string | null>(null);
+  const [phoneError, setPhoneError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
   function set<K extends keyof PersonFormValues>(k: K, val: PersonFormValues[K]) {
@@ -217,6 +229,13 @@ export function PersonForm({
       setError("الاسم مطلوب");
       return;
     }
+    const nextId = normalizeNationalId(v.nationalId) ?? "";
+    const prevId = normalizeNationalId(initial?.nationalId) ?? "";
+    const idProblem = nextId !== prevId ? nationalIdProblem(v.nationalId, false) : null;
+    const phoneProblemText = v.phone.trim() !== (initial?.phone ?? "").trim() ? phoneProblem(v.phone, false) : null;
+    setIdError(idProblem);
+    setPhoneError(phoneProblemText);
+    if (idProblem || phoneProblemText) return;
     if (
       v.birthDate &&
       v.lifeStatus === "DECEASED" &&
@@ -228,7 +247,8 @@ export function PersonForm({
     }
     setLoading(true);
     try {
-      await onSubmit(toPayload(v, { includeMarital: maritalDirty }));
+      const omitKeys: ("motherName")[] = dropUntouchedAuto && auto.has("motherName") ? ["motherName"] : [];
+      await onSubmit(toPayload(v, { includeMarital: maritalDirty, omitKeys }));
     } catch (err) {
       setError((err as Error).message || "تعذّر الحفظ");
     } finally {
@@ -345,10 +365,18 @@ export function PersonForm({
           <Input
             id="nationalId"
             value={v.nationalId}
-            onChange={(e) => set("nationalId", e.target.value)}
+            onChange={(e) => { setIdError(null); set("nationalId", e.target.value); }}
+            onBlur={() => {
+              const nextId = normalizeNationalId(v.nationalId) ?? "";
+              const prevId = normalizeNationalId(initial?.nationalId) ?? "";
+              setIdError(nextId !== prevId ? nationalIdProblem(v.nationalId, false) : null);
+            }}
             className="ltr-nums"
+            dir="ltr"
             inputMode="numeric"
+            aria-invalid={!!idError}
           />
+          {idError && <p className="mt-1 text-xs text-red-600">{idError}</p>}
         </div>
       </div>
 
@@ -410,10 +438,16 @@ export function PersonForm({
           <Input
             id="phone"
             value={v.phone}
-            onChange={(e) => set("phone", e.target.value)}
+            onChange={(e) => { setPhoneError(null); set("phone", e.target.value); }}
+            onBlur={() => {
+              setPhoneError(v.phone.trim() !== (initial?.phone ?? "").trim() ? phoneProblem(v.phone, false) : null);
+            }}
             className="ltr-nums"
+            dir="ltr"
             inputMode="tel"
+            aria-invalid={!!phoneError}
           />
+          {phoneError && <p className="mt-1 text-xs text-red-600">{phoneError}</p>}
         </div>
         <div>
           <Label htmlFor="residence">مكان الإقامة (قديم)</Label>

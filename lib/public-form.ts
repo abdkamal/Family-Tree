@@ -1,5 +1,5 @@
 // النموذج العام: تحقق، جلسة قصيرة، طلب مراجعة، ثم اعتماد عبر دوال الشجرة القائمة.
-import { createHash } from "crypto";
+import { createHash, randomUUID } from "crypto";
 import { z } from "zod";
 import type { Person, Prisma } from "@prisma/client";
 import { prisma } from "./db";
@@ -33,6 +33,8 @@ import {
   maskSensitive,
   motherNameMatches,
   nationalIdsEqual,
+  newMemberSchema,
+  type NewMemberInput,
 } from "./public-form-match";
 
 export const FORM_SESSION_MS = 30 * 60 * 1000;
@@ -151,6 +153,7 @@ export const reviewSchema = z.object({
   newChildIndexes: z.array(z.number().int().nonnegative()).max(MAX_NEW_RELATIVES).optional(),
   newSpouseIndexes: z.array(z.number().int().nonnegative()).max(MAX_NEW_RELATIVES).optional(),
   photo: z.boolean().optional(),
+  motherId: z.string().uuid().nullable().optional(),
 });
 
 type SubmitInput = z.infer<typeof publicSubmitSchema>;
@@ -160,11 +163,15 @@ interface StoredPayload {
   relativesEdits?: { personId: string; changes: Record<string, string | null>; before: Record<string, string | null> }[];
   newChildren?: SubmitInput["newChildren"];
   newSpouses?: SubmitInput["newSpouses"];
+  newMember?: NewMemberInput;
+  fatherNationalId?: string;
+  fatherMatched?: boolean;
 }
 
 const IP_WINDOW_MS = 15 * 60 * 1000;
 const ID_WINDOW_MS = 30 * 60 * 1000;
 let ipLimiter = createRateLimiter({ windowMs: IP_WINDOW_MS, max: 10, maxKeys: 20_000 });
+let newMemberIpLimiter = createRateLimiter({ windowMs: IP_WINDOW_MS, max: 10, maxKeys: 20_000 });
 let idLimiter = createRateLimiter({ windowMs: ID_WINDOW_MS, max: 5, maxKeys: 20_000 });
 // عند غياب عنوان العميل (TRUST_PROXY غير مفعّل) يشترك الجميع في دلو واحد محدود.
 let localLimiter = createRateLimiter({ windowMs: IP_WINDOW_MS, max: 30, maxKeys: 4 });
@@ -174,6 +181,7 @@ let lastCleanup = 0;
 
 export function resetPublicFormLimits() {
   ipLimiter = createRateLimiter({ windowMs: IP_WINDOW_MS, max: 10, maxKeys: 20_000 });
+  newMemberIpLimiter = createRateLimiter({ windowMs: IP_WINDOW_MS, max: 10, maxKeys: 20_000 });
   idLimiter = createRateLimiter({ windowMs: ID_WINDOW_MS, max: 5, maxKeys: 20_000 });
   localLimiter = createRateLimiter({ windowMs: IP_WINDOW_MS, max: 30, maxKeys: 4 });
   ipAudit = createRateLimiter({ windowMs: IP_WINDOW_MS, max: 1, maxKeys: 20_000 });
@@ -539,6 +547,49 @@ export function referenceOf(id: string) {
   return `FT-${id.slice(0, 8).toUpperCase()}`;
 }
 
+function genericNewMemberReceipt() {
+  return { reference: referenceOf(randomUUID()) };
+}
+
+/** تسجيل فرد غير موجود. الرد واحد سواء طابق الأب أم لا، وبلا أي بيانات عن الأب. */
+export async function submitNewMember(raw: unknown, ip: string) {
+  await assertFormOpen();
+  const input = newMemberSchema.parse(raw);
+  const bucket = ip === "local" ? "local" : ip;
+  if (newMemberIpLimiter.hit(`new-member:${bucket}`)) {
+    throw new AppError("محاولات كثيرة. حاول بعد قليل.", 429);
+  }
+
+  const ownId = normalizeNationalId(input.nationalId) ?? "";
+  const ownTaken = ownId
+    ? await prisma.person.findFirst({ where: { nationalId: ownId }, select: { id: true } })
+    : null;
+  if (ownTaken) return genericNewMemberReceipt();
+
+  const fatherId = normalizeNationalId(input.fatherNationalId) ?? "";
+  const father = fatherId
+    ? await prisma.person.findFirst({
+        where: { nationalId: fatherId, isArchived: false, gender: "MALE" },
+        select: { id: true, nationalId: true },
+      })
+    : null;
+  const fatherMatched = !!father && nationalIdsEqual(fatherId, father.nationalId);
+  const { fatherNationalId, ...member } = input;
+  const created = await prisma.editRequest.create({
+    data: {
+      kind: "NEW_MEMBER",
+      personId: fatherMatched && father ? father.id : null,
+      payload: {
+        newMember: member,
+        fatherNationalId,
+        fatherMatched,
+      } as unknown as Prisma.InputJsonValue,
+      ipHash: sha(ip),
+    },
+  });
+  return { reference: referenceOf(created.id) };
+}
+
 function asPayload(value: Prisma.JsonValue): StoredPayload {
   if (!value || typeof value !== "object" || Array.isArray(value)) return {};
   return value as StoredPayload;
@@ -589,12 +640,19 @@ export async function listEditRequests(opts: { status?: string; q?: string }) {
       ...(status ? { status: status as "PENDING" } : {}),
       ...(q
         ? {
-            person: {
-              OR: [
-                { fullName: { contains: q, mode: "insensitive" } },
-                { firstName: { contains: q, mode: "insensitive" } },
-              ],
-            },
+            OR: [
+              {
+                person: {
+                  is: {
+                    OR: [
+                      { fullName: { contains: q, mode: "insensitive" } },
+                      { firstName: { contains: q, mode: "insensitive" } },
+                    ],
+                  },
+                },
+              },
+              { payload: { path: ["newMember", "firstName"], string_contains: q } },
+            ],
           }
         : {}),
     },
@@ -626,6 +684,65 @@ function fieldRows(
   }));
 }
 
+function bestMotherId(
+  motherName: string,
+  spouses: { id: string; fullName: string; firstName: string | null }[],
+) {
+  let best: { id: string; score: number } | null = null;
+  for (const spouse of spouses) {
+    let score = 0;
+    if (motherNameMatches(motherName, spouse.fullName, spouse.firstName)) score += 2;
+    if (motherNameMatches(motherName, spouse.firstName, null)) score += 1;
+    if (score > (best?.score ?? 0)) best = { id: spouse.id, score };
+  }
+  return best && best.score > 0 ? best.id : null;
+}
+
+async function newMemberDetail(payload: StoredPayload, fatherId: string | null) {
+  const member = payload.newMember!;
+  const lines: { label: string; value: string }[] = [
+    { label: "الاسم الأول", value: member.firstName },
+    { label: "الجنس", value: member.gender === "FEMALE" ? "أنثى" : "ذكر" },
+    { label: "تاريخ الميلاد", value: member.birthDate },
+    { label: "رقم الهوية", value: member.nationalId },
+    { label: "اسم الأم", value: member.motherName },
+    { label: "رقم هوية الأب", value: payload.fatherNationalId ?? "" },
+    { label: "الهاتف", value: member.phone },
+    { label: "الحالة", value: member.lifeStatus === "DECEASED" ? "متوفى" : "حي" },
+  ];
+  if (member.lifeStatus === "DECEASED" && member.deathDate) lines.push({ label: "تاريخ الوفاة", value: member.deathDate });
+  if (member.educationLevel) {
+    lines.push({ label: FIELD_LABELS.educationLevel ?? "آخر شهادة", value: EDUCATION_LABELS[member.educationLevel] ?? member.educationLevel });
+  }
+  for (const key of ["whatsapp", "country", "districtRegion", "governorate", "city", "neighborhood", "universitySpecialization", "skills", "hobbies"] as const) {
+    const value = member[key];
+    if (value) lines.push({ label: FIELD_LABELS[key] ?? key, value });
+  }
+  let father: { id: string; fullName: string } | null = null;
+  let spouses: { id: string; fullName: string }[] = [];
+  let suggestedMotherId: string | null = null;
+  if (payload.fatherMatched && fatherId) {
+    const person = await prisma.person.findUnique({
+      where: { id: fatherId },
+      select: { id: true, fullName: true, gender: true, isArchived: true },
+    });
+    if (person && !person.isArchived && person.gender === "MALE") {
+      father = { id: person.id, fullName: person.fullName };
+      const family = await familyOf(fatherId);
+      const mothers = family.spouses.filter((s) => s.gender === "FEMALE");
+      spouses = mothers.map((s) => ({ id: s.id, fullName: s.fullName }));
+      suggestedMotherId = bestMotherId(member.motherName, mothers);
+    }
+  }
+  return {
+    lines,
+    fatherMatched: !!father,
+    father,
+    spouses,
+    suggestedMotherId,
+  };
+}
+
 export async function getEditRequestDetail(id: string) {
   const row = await prisma.editRequest.findUnique({
     where: { id },
@@ -633,7 +750,7 @@ export async function getEditRequestDetail(id: string) {
   });
   if (!row) throw new AppError("الطلب غير موجود", 404);
   const payload = asPayload(row.payload);
-  const selfRows = payload.self
+  const selfRows = payload.self && row.person
     ? fieldRows(payload.self.changes, payload.self.before, currentMap(row.person))
     : [];
   const relatives = [];
@@ -647,14 +764,24 @@ export async function getEditRequestDetail(id: string) {
     });
   }
   const stale = selfRows.some((f) => f.stale) || relatives.some((r) => r.fields.some((f) => f.stale));
+  const newMemberView = payload.newMember ? await newMemberDetail(payload, row.personId) : null;
+  const heading = payload.newMember
+    ? `تسجيل فرد جديد: ${payload.newMember.firstName}`
+    : row.person?.fullName ?? "شخص محذوف";
   return {
     id: row.id,
+    kind: row.kind,
     reference: referenceOf(row.id),
     status: row.status,
     submittedAt: row.submittedAt.toISOString(),
     reviewedAt: row.reviewedAt?.toISOString() ?? null,
     reviewNote: row.reviewNote,
-    person: { id: row.person.id, fullName: row.person.fullName, gender: row.person.gender },
+    person: {
+      id: row.person?.id ?? "",
+      fullName: heading,
+      gender: payload.newMember?.gender ?? row.person?.gender ?? null,
+    },
+    newMember: newMemberView,
     stale,
     self: selfRows,
     relatives,
@@ -674,6 +801,87 @@ export async function getEditRequestDetail(id: string) {
 
 function selectedOrAll<T>(explicit: T[] | undefined, all: T[]): T[] {
   return explicit ?? all;
+}
+
+async function approveNewMember(
+  id: string,
+  payload: StoredPayload,
+  fatherPersonId: string | null,
+  reviewerUserId: string,
+  note: string | null,
+  motherId: string | null,
+) {
+  if (!payload.fatherMatched || !fatherPersonId || !payload.newMember) {
+    throw new AppError("لم يُعثر على الأب برقم الهوية", 422);
+  }
+  const member = payload.newMember;
+  const ownId = normalizeNationalId(member.nationalId) ?? "";
+  await prisma.$transaction(async (tx) => {
+    const father = await tx.person.findUnique({ where: { id: fatherPersonId } });
+    if (!father || father.isArchived || father.gender !== "MALE") {
+      throw new AppError("الأب لم يعد متاحًا. لا يمكن اعتماد التسجيل.", 422);
+    }
+    if (ownId) {
+      const taken = await tx.person.findFirst({ where: { nationalId: ownId }, select: { id: true } });
+      if (taken) throw new AppError("رقم الهوية مستخدم بالفعل", 422);
+    }
+    let other: { firstName: string | null; fatherName: string | null; familyName: string | null; gender: "MALE" | "FEMALE" } | null = null;
+    if (motherId) {
+      if (!(await isSpouse(tx, father.id, motherId))) {
+        throw new AppError("الأم المختارة ليست من أزواج هذا الشخص", 422);
+      }
+      other = await tx.person.findUnique({
+        where: { id: motherId },
+        select: { firstName: true, fatherName: true, familyName: true, gender: true },
+      });
+      if (!other || other.gender !== "FEMALE") throw new AppError("جنس الوالد الثاني لا يطابق الدور", 422);
+    }
+    const names = inheritedChildNames(father, other);
+    const created = await createChildOf(
+      father.id,
+      personCreateSchema.parse({
+        firstName: member.firstName,
+        gender: member.gender,
+        lifeStatus: member.lifeStatus,
+        birthDate: member.birthDate,
+        deathDate: member.deathDate ?? null,
+        nationalId: member.nationalId,
+        phone: member.phone,
+        whatsapp: member.whatsapp ?? null,
+        country: member.country ?? null,
+        districtRegion: member.districtRegion ?? null,
+        governorate: member.governorate ?? null,
+        city: member.city ?? null,
+        neighborhood: member.neighborhood ?? null,
+        educationLevel: member.educationLevel ?? null,
+        universitySpecialization: member.universitySpecialization ?? null,
+        skills: member.skills ?? null,
+        hobbies: member.hobbies ?? null,
+        fatherName: names.fatherName ?? null,
+        grandfatherName: names.grandfatherName ?? null,
+        familyName: names.familyName ?? null,
+        motherName: names.motherName ?? member.motherName,
+      }),
+      tx,
+    );
+    if (motherId && other) {
+      await linkParentChild(tx, motherId, created.id, parentRoleFromGender(other.gender));
+      await recomputeKunyaFor(motherId, tx);
+    }
+    const claimed = await tx.editRequest.updateMany({
+      where: { id, status: "PENDING" },
+      data: { status: "APPROVED", reviewedAt: new Date(), reviewerUserId, reviewNote: note },
+    });
+    if (claimed.count !== 1) throw new AppError("هذا الطلب رُوجع مسبقًا", 409);
+  }, { timeout: 20_000 });
+  await recordAudit({
+    actorUserId: reviewerUserId,
+    action: "اعتماد طلب تحديث",
+    entityType: "editRequest",
+    entityId: id,
+    summary: "اعتُمد تسجيل فرد جديد من النموذج العام",
+  });
+  return { status: "APPROVED" as const };
 }
 
 function inheritedChildNames(
@@ -719,6 +927,12 @@ export async function reviewEditRequest(id: string, reviewerUserId: string, raw:
     });
     return { status: "REJECTED" as const };
   }
+
+  if (row.kind === "NEW_MEMBER") {
+    return approveNewMember(id, payload, row.personId, reviewerUserId, note, decision.motherId ?? null);
+  }
+  const subjectId = row.personId;
+  if (!row.person || !subjectId) throw new AppError("الشخص غير موجود", 404);
 
   const explicit =
     decision.selfFields !== undefined ||
@@ -782,19 +996,19 @@ export async function reviewEditRequest(id: string, reviewerUserId: string, raw:
       });
       if (claimed.count !== 1) throw new AppError("هذا الطلب رُوجع مسبقًا", 409);
       if (selfKeys.length && payload.self) {
-        const subject = await tx.person.findUnique({ where: { id: row.personId } });
+        const subject = await tx.person.findUnique({ where: { id: subjectId } });
         if (!subject) throw new AppError("الشخص غير موجود", 404);
         const merged = { ...personToInput(subject) } as Record<string, unknown>;
         for (const key of selfKeys) merged[key] = payload.self.changes[key];
         await updatePerson(subject.id, personCreateSchema.parse(merged), tx);
       }
       if (promoted) {
-        const subject = await tx.person.findUnique({ where: { id: row.personId }, select: { photoId: true } });
+        const subject = await tx.person.findUnique({ where: { id: subjectId }, select: { photoId: true } });
         oldPhoto = subject?.photoId ?? null;
-        await tx.person.update({ where: { id: row.personId }, data: { photoId: promoted } });
+        await tx.person.update({ where: { id: subjectId }, data: { photoId: promoted } });
       }
       for (const item of relativePlan) {
-        await assertOwnRelative(tx, row.personId, item.edit.personId);
+        await assertOwnRelative(tx, subjectId, item.edit.personId);
         const relative = await tx.person.findUnique({ where: { id: item.edit.personId } });
         if (!relative) throw new AppError("القريب غير موجود", 404);
         const merged = { ...personToInput(relative) } as Record<string, unknown>;
@@ -804,7 +1018,7 @@ export async function reviewEditRequest(id: string, reviewerUserId: string, raw:
         }
         await updatePerson(relative.id, personCreateSchema.parse(merged), tx);
       }
-      const subject = await tx.person.findUnique({ where: { id: row.personId } });
+      const subject = await tx.person.findUnique({ where: { id: subjectId } });
       if (!subject) throw new AppError("الشخص غير موجود", 404);
       for (const index of childIndexes) {
         const child = payload.newChildren![index]!;

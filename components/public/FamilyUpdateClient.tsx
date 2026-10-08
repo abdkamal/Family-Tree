@@ -189,7 +189,7 @@ export function FamilyUpdateClient({
   message: string | null;
   maxUploadMb: number;
 }) {
-  const [step, setStep] = useState<"verify" | "form" | "review" | "done">("verify");
+  const [step, setStep] = useState<"verify" | "register" | "form" | "review" | "done">("verify");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [nationalId, setNationalId] = useState("");
@@ -203,6 +203,27 @@ export function FamilyUpdateClient({
   const [spouses, setSpouses] = useState<SpouseDraft[]>([]);
   const [photoName, setPhotoName] = useState("");
   const [reference, setReference] = useState("");
+  const [member, setMember] = useState({
+    firstName: "",
+    gender: "MALE" as "MALE" | "FEMALE",
+    birthDate: "",
+    nationalId: "",
+    motherName: "",
+    fatherNationalId: "",
+    phone: "",
+    lifeStatus: "ALIVE" as "ALIVE" | "DECEASED",
+    deathDate: "",
+    whatsapp: "",
+    country: "",
+    districtRegion: "",
+    governorate: "",
+    city: "",
+    neighborhood: "",
+    educationLevel: "",
+    universitySpecialization: "",
+    skills: "",
+    hobbies: "",
+  });
 
   useEffect(() => {
     const hinted = document.cookie.split(";").some((part) => part.trim().startsWith("ft_form_hint="));
@@ -349,6 +370,57 @@ export function FamilyUpdateClient({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [view, selfDiff, relatives, children, spouses, photoName]);
 
+  function memberProblem() {
+    if (!member.firstName.trim()) return "الاسم الأول مطلوب";
+    if (!member.gender) return "الجنس مطلوب";
+    if (!member.birthDate) return "تاريخ الميلاد مطلوب";
+    if (!member.nationalId.trim()) return "رقم الهوية مطلوب";
+    if (!member.motherName.trim()) return "اسم الأم مطلوب";
+    if (!member.fatherNationalId.trim()) return "رقم هوية الأب مطلوب";
+    if (!member.phone.trim()) return "رقم الهاتف مطلوب";
+    if (member.lifeStatus === "DECEASED" && !member.deathDate) return "تاريخ الوفاة مطلوب";
+    return "";
+  }
+
+  async function submitRegistration() {
+    const problem = memberProblem();
+    if (problem) {
+      setError(problem);
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      const result = await publicJson<{ reference: string }>("/api/public/form/register", "POST", {
+        firstName: member.firstName.trim(),
+        gender: member.gender,
+        birthDate: member.birthDate,
+        nationalId: member.nationalId.trim(),
+        motherName: member.motherName.trim(),
+        fatherNationalId: member.fatherNationalId.trim(),
+        phone: member.phone.trim(),
+        lifeStatus: member.lifeStatus,
+        deathDate: member.lifeStatus === "DECEASED" ? member.deathDate : null,
+        whatsapp: member.whatsapp.trim() || null,
+        country: member.country.trim() || null,
+        districtRegion: member.districtRegion.trim() || null,
+        governorate: member.governorate.trim() || null,
+        city: member.city.trim() || null,
+        neighborhood: member.neighborhood.trim() || null,
+        educationLevel: member.educationLevel || null,
+        universitySpecialization: member.universitySpecialization.trim() || null,
+        skills: member.skills.trim() || null,
+        hobbies: member.hobbies.trim() || null,
+      });
+      setReference(result.reference);
+      setStep("done");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "حدث خطأ");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function submit() {
     const body = payload();
     if (!body) return;
@@ -394,6 +466,59 @@ export function FamilyUpdateClient({
             <Label htmlFor="motherName" required>اسم الأم</Label>
             <Input id="motherName" autoComplete="name" className="min-h-11" value={motherName} onChange={(e) => setMotherName(e.target.value)} />
           </div>
+          {error && <p className="text-sm text-red-600">{error}</p>}
+          <button
+            type="button"
+            className="min-h-11 w-full rounded-xl border border-brand-700 px-3 text-sm font-medium text-brand-800 dark:text-brand-200"
+            onClick={() => { setError(""); setStep("register"); }}
+          >
+            لست مسجّلًا في الشجرة؟ سجّل بياناتك
+          </button>
+        </section>
+      )}
+
+      {step === "register" && (
+        <section className="space-y-4 rounded-2xl border bg-[var(--surface)] p-4 shadow-sm">
+          <h2 className="font-semibold">تسجيل فرد جديد</h2>
+          <p className="text-sm leading-6">إن كنت مسجّلًا فاستخدم خيار التحقق أعلاه. يراجع مسؤول العائلة بياناتك قبل إضافتها، ولا تُنشر مباشرة.</p>
+          <Field id="memberFirstName" label="الاسم الأول" value={member.firstName} onChange={(v) => setMember({ ...member, firstName: v })} />
+          <div>
+            <Label htmlFor="memberGender" required>الجنس</Label>
+            <Select id="memberGender" className="min-h-11 text-base" value={member.gender} onChange={(e) => setMember({ ...member, gender: e.target.value as "MALE" | "FEMALE" })}>
+              <option value="MALE">ذكر</option>
+              <option value="FEMALE">أنثى</option>
+            </Select>
+          </div>
+          <DateParts id="member-birth" legend="تاريخ الميلاد" value={member.birthDate} onChange={(v) => setMember({ ...member, birthDate: v })} />
+          <Field id="memberNationalId" label="رقم الهوية" value={member.nationalId} onChange={(v) => setMember({ ...member, nationalId: v })} ltr />
+          <Field id="memberMother" label="اسم الأم" value={member.motherName} onChange={(v) => setMember({ ...member, motherName: v })} />
+          <Field id="fatherNationalId" label="رقم هوية الأب" value={member.fatherNationalId} onChange={(v) => setMember({ ...member, fatherNationalId: v })} ltr />
+          <Field id="memberPhone" label="رقم الهاتف" value={member.phone} onChange={(v) => setMember({ ...member, phone: v })} ltr />
+          <StatusFields
+            id="member"
+            life={member.lifeStatus}
+            death={member.deathDate}
+            onLife={(v) => setMember({ ...member, lifeStatus: v as "ALIVE" | "DECEASED" })}
+            onDeath={(v) => setMember({ ...member, deathDate: v })}
+          />
+          <Field label="واتساب" value={member.whatsapp} onChange={(v) => setMember({ ...member, whatsapp: v })} ltr />
+          <Field label="الدولة" value={member.country} onChange={(v) => setMember({ ...member, country: v })} />
+          <Field label="المنطقة" value={member.districtRegion} onChange={(v) => setMember({ ...member, districtRegion: v })} />
+          <Field label="المحافظة" value={member.governorate} onChange={(v) => setMember({ ...member, governorate: v })} />
+          <Field label="المدينة" value={member.city} onChange={(v) => setMember({ ...member, city: v })} />
+          <Field label="الحي" value={member.neighborhood} onChange={(v) => setMember({ ...member, neighborhood: v })} />
+          <div>
+            <Label htmlFor="memberEducation">آخر شهادة</Label>
+            <Select id="memberEducation" className="min-h-11 text-base" value={member.educationLevel} onChange={(e) => setMember({ ...member, educationLevel: e.target.value })}>
+              <option value="">غير محدد</option>
+              {EDUCATION_LEVELS.map((level) => (
+                <option key={level} value={level}>{EDUCATION_LABELS[level]}</option>
+              ))}
+            </Select>
+          </div>
+          <Field label="التخصص" value={member.universitySpecialization} onChange={(v) => setMember({ ...member, universitySpecialization: v })} />
+          <Field label="المهارات" value={member.skills} onChange={(v) => setMember({ ...member, skills: v })} />
+          <Field label="الهوايات" value={member.hobbies} onChange={(v) => setMember({ ...member, hobbies: v })} />
           {error && <p className="text-sm text-red-600">{error}</p>}
         </section>
       )}
@@ -586,6 +711,12 @@ export function FamilyUpdateClient({
             )}
             {step === "verify" && (
               <Button type="button" className="min-h-11 w-full text-base" loading={busy} onClick={() => void verify()}>تحقق</Button>
+            )}
+            {step === "register" && (
+              <Button type="button" variant="secondary" className="min-h-11 flex-1" onClick={() => { setStep("verify"); setError(""); }}>رجوع</Button>
+            )}
+            {step === "register" && (
+              <Button type="button" className="min-h-11 flex-1 text-base" loading={busy} onClick={() => void submitRegistration()}>إرسال الطلب</Button>
             )}
             {step === "form" && (
               <Button type="button" className="min-h-11 w-full text-base" onClick={() => { setError(""); setStep("review"); }}>مراجعة التغييرات</Button>

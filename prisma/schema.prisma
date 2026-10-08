@@ -51,6 +51,11 @@ enum EditRequestStatus {
   PARTIAL
 }
 
+enum EditRequestKind {
+  UPDATE
+  NEW_MEMBER
+}
+
 model Person {
   id             String     @id @default(uuid()) @db.Uuid
   nationalId     String?    @unique
@@ -259,7 +264,8 @@ model PublicFormSession {
 /// طلب تعديل من النموذج العام. لا يُطبَّق على السجل حتى يراجعه المدير.
 model EditRequest {
   id             String            @id @default(uuid()) @db.Uuid
-  personId       String            @db.Uuid
+  kind           EditRequestKind   @default(UPDATE)
+  personId       String?           @db.Uuid
   status         EditRequestStatus @default(PENDING)
   payload        Json
   photoUploadId  String?
@@ -269,8 +275,8 @@ model EditRequest {
   reviewNote     String?
   ipHash         String?
 
-  person   Person @relation(fields: [personId], references: [id], onDelete: Cascade)
-  reviewer User?  @relation("EditRequestReviewer", fields: [reviewerUserId], references: [id], onDelete: SetNull)
+  person   Person? @relation(fields: [personId], references: [id], onDelete: Cascade)
+  reviewer User?   @relation("EditRequestReviewer", fields: [reviewerUserId], references: [id], onDelete: SetNull)
 
   @@index([personId])
   @@index([status])

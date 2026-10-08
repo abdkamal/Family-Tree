@@ -1,6 +1,8 @@
 // مطابقة التحقق من النموذج العام، وإخفاء الحقول، وفرق القيم المقترحة.
 // دوال نقية بلا قاعدة بيانات حتى تُختبر وحديًا.
+import { z } from "zod";
 import { normalizeArabicName, normalizeNationalId } from "./arabic";
+import { educationLevelSchema, genderSchema, lifeStatusSchema } from "./validation";
 
 export const VERIFY_ERROR = "تعذّر التحقق من البيانات. تأكد منها أو تواصل مع مسؤول العائلة.";
 
@@ -147,3 +149,55 @@ export function newPersonLines(p: NewPersonInput, motherName?: string | null): {
   if (p.nationalId) lines.push({ label: "رقم الهوية", value: p.nationalId });
   return lines;
 }
+
+const memberDate = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, "صيغة التاريخ يجب أن تكون YYYY-MM-DD")
+  .refine((s) => !Number.isNaN(Date.parse(s + "T00:00:00Z")), "تاريخ غير صالح");
+
+const optionalMemberText = (max: number) =>
+  z
+    .string()
+    .trim()
+    .max(max)
+    .optional()
+    .nullable()
+    .transform((v) => (v && v.trim().length > 0 ? v.trim() : null));
+
+/** تسجيل فرد غير موجود في الشجرة. الحقول الأساسية كلها مطلوبة. */
+export const newMemberSchema = z
+  .object({
+    firstName: z.string().trim().min(1, "الاسم الأول مطلوب").max(150),
+    gender: genderSchema,
+    birthDate: memberDate,
+    nationalId: z.string().trim().min(1, "رقم الهوية مطلوب").max(40),
+    motherName: z.string().trim().min(1, "اسم الأم مطلوب").max(150),
+    fatherNationalId: z.string().trim().min(1, "رقم هوية الأب مطلوب").max(40),
+    phone: z.string().trim().min(1, "رقم الهاتف مطلوب").max(40),
+    lifeStatus: lifeStatusSchema,
+    deathDate: memberDate.optional().nullable(),
+    whatsapp: optionalMemberText(40),
+    country: optionalMemberText(120),
+    districtRegion: optionalMemberText(120),
+    governorate: optionalMemberText(120),
+    city: optionalMemberText(120),
+    neighborhood: optionalMemberText(120),
+    educationLevel: educationLevelSchema.optional().nullable(),
+    universitySpecialization: optionalMemberText(200),
+    skills: optionalMemberText(2000),
+    hobbies: optionalMemberText(2000),
+  })
+  .superRefine((data, ctx) => {
+    if (data.lifeStatus === "DECEASED" && !data.deathDate) {
+      ctx.addIssue({ code: "custom", message: "تاريخ الوفاة مطلوب", path: ["deathDate"] });
+    }
+    if (data.birthDate && data.deathDate && data.deathDate < data.birthDate) {
+      ctx.addIssue({ code: "custom", message: "تاريخ الوفاة لا يمكن أن يسبق تاريخ الميلاد", path: ["deathDate"] });
+    }
+  })
+  .transform((data) => ({
+    ...data,
+    deathDate: data.lifeStatus === "DECEASED" ? data.deathDate ?? null : null,
+  }));
+
+export type NewMemberInput = z.infer<typeof newMemberSchema>;

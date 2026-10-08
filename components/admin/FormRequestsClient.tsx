@@ -35,8 +35,17 @@ interface FieldRow {
   stale: boolean;
 }
 
+interface NewMemberDetail {
+  lines: { label: string; value: string }[];
+  fatherMatched: boolean;
+  father: { id: string; fullName: string } | null;
+  spouses: { id: string; fullName: string }[];
+  suggestedMotherId: string | null;
+}
+
 interface Detail {
   id: string;
+  kind?: "UPDATE" | "NEW_MEMBER";
   reference: string;
   status: string;
   submittedAt: string;
@@ -48,6 +57,7 @@ interface Detail {
   newChildren: (NewPersonInput & { firstName: string; gender: string; motherName?: string | null })[];
   newSpouses: (NewPersonInput & { firstName: string })[];
   hasPhoto: boolean;
+  newMember?: NewMemberDetail | null;
 }
 
 const STATUS_LABEL: Record<string, string> = {
@@ -65,6 +75,7 @@ export function FormRequestsClient() {
   const [detail, setDetail] = useState<Detail | null>(null);
   const [checked, setChecked] = useState<Record<string, boolean>>({});
   const [note, setNote] = useState("");
+  const [motherId, setMotherId] = useState("");
   const [busy, setBusy] = useState(false);
   const loadSeq = useRef(0);
 
@@ -107,6 +118,7 @@ export function FormRequestsClient() {
     if (data.hasPhoto) next[keyOf("photo", "photo")] = true;
     setChecked(next);
     setNote("");
+    setMotherId(data.newMember?.suggestedMotherId ?? "");
     setDetail(data);
   }
 
@@ -202,10 +214,47 @@ export function FormRequestsClient() {
             {detail.stale && (
               <p className="rounded-xl bg-amber-100 p-3 text-sm text-amber-950">تغيّر السجل بعد إرسال الطلب. القيمة الحالية ظاهرة بجانب القديمة.</p>
             )}
-            {detail.self.map((field) => (
+            {detail.kind === "NEW_MEMBER" && detail.newMember && (
+              <div className="space-y-3 rounded-xl bg-[var(--surface-2)] p-3">
+                <h3 className="text-sm font-semibold">تسجيل فرد جديد</h3>
+                <ul className="space-y-1 text-sm">
+                  {detail.newMember.lines.map((line) => (
+                    <li key={line.label}>{line.label}: {line.value}</li>
+                  ))}
+                </ul>
+                {detail.newMember.father ? (
+                  <p className="text-sm">
+                    الأب:{" "}
+                    <a className="font-medium text-brand-800 underline dark:text-brand-200" href={`/?person=${detail.newMember.father.id}`}>
+                      {detail.newMember.father.fullName}
+                    </a>
+                  </p>
+                ) : (
+                  <p className="text-sm text-amber-900">لم يُعثر على الأب برقم الهوية</p>
+                )}
+                {detail.newMember.fatherMatched && (
+                  <div>
+                    <Label htmlFor="memberMotherPick">الأم</Label>
+                    <select
+                      id="memberMotherPick"
+                      aria-label="اختيار الأم"
+                      className="min-h-11 w-full rounded-xl border bg-[var(--surface)] px-3 text-base"
+                      value={motherId}
+                      onChange={(e) => setMotherId(e.target.value)}
+                    >
+                      <option value="">بدون تحديد</option>
+                      {detail.newMember.spouses.map((spouse) => (
+                        <option key={spouse.id} value={spouse.id}>{spouse.fullName}</option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+              </div>
+            )}
+            {detail.kind !== "NEW_MEMBER" && detail.self.map((field) => (
               <FieldCheck key={field.field} field={field} checked={!!checked[keyOf("self", field.field)]} onChange={(v) => setChecked({ ...checked, [keyOf("self", field.field)]: v })} disabled={detail.status !== "PENDING"} />
             ))}
-            {detail.relatives.map((rel) => (
+            {detail.kind !== "NEW_MEMBER" && detail.relatives.map((rel) => (
               <div key={rel.personId} className="space-y-2">
                 <h3 className="text-sm font-semibold">{rel.fullName}</h3>
                 {rel.fields.map((field) => (
@@ -251,6 +300,17 @@ export function FormRequestsClient() {
                   <Input id="reviewNote" className="min-h-11" value={note} onChange={(e) => setNote(e.target.value)} />
                 </div>
                 <div className="flex flex-col gap-2 sm:flex-row">
+                  {detail.kind === "NEW_MEMBER" ? (
+                    <Button
+                      className="min-h-11 flex-1"
+                      loading={busy}
+                      disabled={!detail.newMember?.fatherMatched}
+                      onClick={() => void review({ action: "approve", note: note || null, motherId: motherId || null })}
+                    >
+                      اعتماد
+                    </Button>
+                  ) : (
+                  <>
                   <Button className="min-h-11 flex-1" loading={busy} onClick={() => void review(detail.hasPhoto ? {
                     action: "approve",
                     note: note || null,
@@ -261,6 +321,8 @@ export function FormRequestsClient() {
                     photo: true,
                   } : { action: "approve", note: note || null })}>اعتماد الكل</Button>
                   <Button variant="secondary" className="min-h-11 flex-1" loading={busy} onClick={() => void review(selectionBody())}>اعتماد المحدد</Button>
+                  </>
+                  )}
                   <Button variant="danger" className="min-h-11 flex-1" loading={busy} onClick={() => void review({ action: "reject", note: note || null })}>رفض</Button>
                 </div>
               </>
